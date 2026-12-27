@@ -1,0 +1,245 @@
+namespace blood_live.stage
+
+pub const STAGE_W: u64 = 1280u64
+pub const STAGE_H: u64 = 720u64
+
+@derive(Copy, Eq, Show) pub enum Msg { None }
+
+/// Everything the broadcast stage needs to draw one frame. Owned by the render loop;
+/// the brain worker never touches it directly.
+pub struct OnAir {
+    pub caption: str = "Waiting for comments…"
+    pub handle: str = ""
+    pub comment: str = ""
+    pub speaking: bool = false
+    pub live: bool = false
+    pub tick: u64 = 0u64
+}
+
+fn col(r: u8, g: u8, b: u8) -> ui.Color {
+    ui.Color.srgb(r, g, b, 1.0)
+}
+
+pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
+    let bg = col(9u8, 10u8, 18u8)
+    let panel = col(20u8, 23u8, 38u8)
+    let panel2 = col(28u8, 32u8, 52u8)
+    let gold = col(232u8, 184u8, 64u8)
+    let soft = col(190u8, 196u8, 214u8)
+    let ink = col(244u8, 246u8, 252u8)
+    let live_red = col(238u8, 64u8, 72u8)
+    let orb_a = if s.speaking { col(244u8, 152u8, 82u8) } else { col(232u8, 120u8, 64u8) }
+
+    let root = v.style(ui.Style { bg: .Some(bg), pad: ui.Insets.all(40.0) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 18.0, style: root }) { mut v =>
+        // header: name plate + persistent AI disclosure badge + LIVE pill
+        v.row("header", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+            let plate = v.style(ui.Style { font: ui.Font.sized(34.0, ui.FACE_BOLD), color: .Some(gold) })
+            v.text("plate", "BLOOD LIVE", plate)
+            v.spacer("gap", .Fill, .Hug)
+            let badge = v.style(ui.Style {
+                bg: .Some(panel)
+                radius: 999.0
+                pad: ui.Insets.xy(18.0, 9.0)
+                font: ui.Font.sized(16.0, ui.FACE_BOLD)
+                color: .Some(ink)
+            })
+            v.text("badge", "AI HOST · NOT THE REAL DARIO AMODEI", badge)
+            let livebg = if s.live { live_red } else { panel2 }
+            let livep = v.style(ui.Style {
+                bg: .Some(livebg)
+                radius: 999.0
+                pad: ui.Insets.xy(16.0, 9.0)
+                font: ui.Font.sized(16.0, ui.FACE_BOLD)
+                color: .Some(ink)
+            })
+            v.text("live", if s.live { "● LIVE" } else { "STANDBY" }, livep)
+        }
+
+        // stage: character orb centered, with name caption
+        v.stack("stage", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
+                let halo = v.style(ui.Style { bg: .Some(panel2), radius: 999.0, corners: ui.CornerShape.Circle })
+                v.stack("orbframe", ui.Box { w: .Fixed { pt: 340.0 }, h: .Fixed { pt: 340.0 }, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("halo", ui.Box { w: .Fixed { pt: 340.0 }, h: .Fixed { pt: 340.0 }, style: halo })
+                    let orb = v.style(ui.Style { bg: .Some(orb_a), radius: 999.0, corners: ui.CornerShape.Circle })
+                    v.rect("orb", ui.Box { w: .Fixed { pt: 300.0 }, h: .Fixed { pt: 300.0 }, style: orb })
+                }
+                let who = v.style(ui.Style { font: ui.Font.sized(26.0, ui.FACE_BOLD), color: .Some(gold) })
+                v.text("who", "DARIO · AI HOST", who)
+            }
+        }
+
+        // bottom: viewer comment card + live caption bar
+        v.col("bottom", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+            if s.handle.len() > 0u64 {
+                let card = v.style(ui.Style {
+                    bg: .Some(panel2)
+                    radius: 16.0
+                    pad: ui.Insets.xy(22.0, 12.0)
+                    font: ui.Font.sized(22.0, ui.FACE_REGULAR)
+                    color: .Some(soft)
+                })
+                v.col("comment", ui.Box { w: .Fill, h: .Hug, style: card }) { mut v =>
+                    v.text("ctext", "@${s.handle}: ${s.comment}", ui.StyleId.none())
+                }
+            }
+            let capt = v.style(ui.Style {
+                bg: .Some(panel)
+                radius: 18.0
+                pad: ui.Insets.xy(28.0, 20.0)
+                font: ui.Font.sized(34.0, ui.FACE_REGULAR)
+                color: .Some(ink)
+            })
+            v.col("caption", ui.Box { w: .Fill, h: .Fixed { pt: 104.0 }, style: capt, justify: .Center }) { mut v =>
+                v.text("line", s.caption, ui.StyleId.none())
+            }
+        }
+    }
+}
+
+fn fresh_on_air(tick: u64) -> OnAir {
+    OnAir { tick }
+}
+
+// Phase 0 stream gate: render frames offscreen in Blood and feed them to ffmpeg over a pipe.
+// ffmpeg only encodes (VideoToolbox) and muxes/pushes; every frame is drawn by our own code.
+pub fn stream_test(frames: u64, target: str) -> u8 needs { ui.WindowHost, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let sh = ui.Window.open(STAGE_W.to_f32(), STAGE_H.to_f32(), "Blood Live Stage", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    if !sh.is_open() {
+        std.sys.Stdio.write_out("stream: window open failed\n")?
+        return 2u8
+    }
+    defer sh.close()
+    let w = ui.Scene.open<Msg>(160u64, STAGE_W.to_f32(), STAGE_H.to_f32())
+    w.prefer(.Instant)
+    let sz = sh.pixel_size()
+    if sz.is_empty() {
+        std.sys.Stdio.write_out("stream: empty pixel size\n")?
+        return 3u8
+    }
+    let px_w = sz.w.to_u64()
+    let px_h = sz.h.to_u64()
+    let total = sz.byte_len()
+
+    let cmd = std.sys.command("ffmpeg")
+    let args = [
+        "-hide_banner", "-nostats", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${px_w}x${px_h}", "-r", "30", "-i", "pipe:0",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+        "-c:v", "h264_videotoolbox", "-b:v", "3500k", "-maxrate", "4000k", "-bufsize", "7000k",
+        "-g", "60", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+        "-shortest", "-f", "flv", target.clone(),
+    ]
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    let frame: Vec<u8> = Vec.filled<u8>(total, 0u8)
+    let frame_ns: u64 = 1_000_000_000u64 / 30u64
+    let start = std.perf.now_ns()
+    let i: u64 = 0u64
+    let min_ns: u64 = std.u64.MAX
+    let max_ns: u64 = 0u64
+    let sum_ns: u64 = 0u64
+    let bad = false
+    while i < frames {
+        let app = OnAir { live: true, tick: i }
+        w.invalidate()
+        let t0 = std.perf.now_ns()
+        let kind = w.step_host_with(app, mut sh, draw_stage)
+        let _ = sh.flush_offscreen(w.slab.v.decl.bytes.view_of(), kind, false)
+        let got = {
+            let dst: [u8] = frame.items.slice_mut(0u64, total)
+            sh.read_pixels(mut dst)
+        }
+        let t1 = std.perf.now_ns()
+        if got != total {
+            bad = true
+            break
+        }
+        let draw_ns = t1 - t0
+        if draw_ns < min_ns { min_ns = draw_ns }
+        if draw_ns > max_ns { max_ns = draw_ns }
+        sum_ns += draw_ns
+        let wrote = try { let _ = child.write_all(frame.view_of())?; true } catch { _ => false }
+        if !wrote {
+            bad = true
+            break
+        }
+        i += 1u64
+        let deadline = start + i * frame_ns
+        let now = std.perf.now_ns()
+        if deadline > now {
+            let wait_ms = (deadline - now) / 1_000_000u64
+            std.tasks.sleep(std.time.millis(wait_ms.to_i64())) catch { _ => () }
+            while std.perf.now_ns() < deadline {}
+        }
+    }
+    child.close_stdin()
+    let out = child.close()?
+    if bad {
+        std.sys.Stdio.write_out("stream: short pixel read\n")?
+        return 4u8
+    }
+    let avg_us = (sum_ns / frames) / 1000u64
+    std.sys.Stdio.write_out("stream: ${frames} frames to $target\nrender us: min ${min_ns / 1000u64}, avg ${avg_us}, max ${max_ns / 1000u64}\nffmpeg: ${out}\n")?
+    let ok = match out.status {
+        .Code { code } => code == 0u8
+        _ => false
+    }
+    if ok { 0u8 } else { 5u8 }
+}
+
+pub fn probe(frames: u64, out_path: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let sh = ui.Window.open(STAGE_W.to_f32(), STAGE_H.to_f32(), "Blood Live Stage", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    if !sh.is_open() {
+        std.sys.Stdio.write_out("probe: window open failed\n")?
+        return 2u8
+    }
+    defer sh.close()
+    let w = ui.Scene.open<Msg>(160u64, STAGE_W.to_f32(), STAGE_H.to_f32())
+    w.prefer(.Instant)
+    let sz = sh.pixel_size()
+    if sz.is_empty() {
+        std.sys.Stdio.write_out("probe: empty pixel size\n")?
+        return 3u8
+    }
+    let px_w = sz.w.to_u64()
+    let px_h = sz.h.to_u64()
+    let total = sz.byte_len()
+    let frame: Vec<u8> = Vec.filled<u8>(total, 0u8)
+    let first_ns: u64 = 0u64
+    let last_ns: u64 = 0u64
+    let min_ns: u64 = std.u64.MAX
+    let sum_ns: u64 = 0u64
+    let i: u64 = 0u64
+    while i < frames {
+        let app = OnAir { tick: i }
+        w.invalidate()
+        let t0 = std.perf.now_ns()
+        let kind = w.step_host_with(app, mut sh, draw_stage)
+        let _ = sh.flush_offscreen(w.slab.v.decl.bytes.view_of(), kind, false)
+        let got = {
+            let dst: [u8] = frame.items.slice_mut(0u64, total)
+            sh.read_pixels(mut dst)
+        }
+        let t1 = std.perf.now_ns()
+        if got != total {
+            std.sys.Stdio.write_out("probe: short pixel read $got of $total\n")?
+            return 4u8
+        }
+        let dt = t1 - t0
+        if i == 0u64 { first_ns = dt }
+        last_ns = dt
+        if dt < min_ns { min_ns = dt }
+        sum_ns += dt
+        i += 1u64
+    }
+    std.sys.Fs.write(out_path, frame)?
+    let avg_us = (sum_ns / frames) / 1000u64
+    std.sys.Stdio.write_out("probe: ${px_w}x${px_h} ${total} bytes/frame, ${frames} frames\nfirst ${first_ns / 1000u64} us, last ${last_ns / 1000u64} us, min ${min_ns / 1000u64} us, avg ${avg_us} us\n")?
+    0u8
+}

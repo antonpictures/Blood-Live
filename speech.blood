@@ -1,0 +1,31 @@
+namespace blood_live.speech
+
+/// Voice used until a Kokoro server is wired in. macOS `say` is an OS-level tool called from
+/// Blood; the resulting WAV is decoded and mixed by our own code.
+pub const DEFAULT_VOICE: str = "Ava (Premium)"
+
+/// Render text to a 48 kHz mono s16le WAV with macOS `say`.
+pub fn say_to_wav(text: str, path: str, voice: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("say")
+    std.sys.arg(mut cmd, "-v")
+    std.sys.arg(mut cmd, voice)
+    std.sys.arg(mut cmd, "--file-format=WAVE")
+    std.sys.arg(mut cmd, "--data-format=LEI16@48000")
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, path)
+    std.sys.arg(mut cmd, text)
+    let ok = try {
+        let _ = std.sys.Process.run(cmd)?
+        true
+    } catch {
+        _ => false
+    }
+    ok
+}
+
+/// Synthesize `text` and return its PCM (s16, mono, 48 kHz). Empty on failure.
+pub fn say_pcm(text: str, path: str, voice: str) -> Vec<i16> needs { std.sys.Process, std.sys.Fs } {
+    if !say_to_wav(text, path, voice) { return [] }
+    let bytes = try { std.sys.Fs.read(path)? } catch { _ => return [] }
+    blood_live.audio.pcm16_from_wav(bytes)
+}

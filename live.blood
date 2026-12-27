@@ -1,0 +1,293 @@
+namespace blood_live.live
+
+pub struct Comment { pub handle: str, pub text: str }
+pub struct Reply { handle: str, comment: str, text: str, pcm: Vec<i16> }
+
+pub struct Session {
+    inbox: Vec<Comment>
+    ready: Vec<Comment>
+    outbox: Vec<Reply>
+    closed: bool = false
+    pub processed: u64 = 0u64
+    pub errors: u64 = 0u64
+}
+
+/// Audio waiting for the FIFO writer task.
+pub struct AudioQ {
+    bytes: Vec<u8>
+    closed: bool = false
+}
+
+fn take_comment(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Option<Comment> {
+    std.sync.Shared.with_mutex<Session, Option<Comment>>(session, |mut s: Session| -> Option<Comment> {
+        if s.closed { return Option.None }
+        if s.ready.is_empty() {
+            while s.inbox.len() > 0u64 {
+                let got: Option<Comment> = try { let c = s.inbox.pop()?; Option.Some { value: move c } } catch { _ => Option.None }
+                if got is .Some(c) {
+                    s.ready.push(move c)
+                } else {
+                    break
+                }
+            }
+        }
+        let head: Option<Comment> = try { let c = s.ready.pop()?; Option.Some { value: move c } } catch { _ => Option.None }
+        head
+    })
+}
+
+fn session_closed(session: std.sync.Shared<std.sync.Mutex<Session>>) -> bool {
+    std.sync.Shared.with_mutex<Session, bool>(session, |mut s: Session| -> bool { s.closed })
+}
+
+fn drain_outbox(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Vec<Reply> {
+    std.sync.Shared.with_mutex<Session, Vec<Reply>>(session, |mut s: Session| -> Vec<Reply> {
+        let out: Vec<Reply> = []
+        while s.outbox.len() > 0u64 {
+            let got: Option<Reply> = try { let r = s.outbox.pop()?; Option.Some { value: move r } } catch { _ => Option.None }
+            if got is .Some(r) {
+                out.push(move r)
+            } else {
+                break
+            }
+        }
+        out
+    })
+}
+
+/// Dedicated audio writer: drains mixed PCM into the encoder's audio FIFO so a slow or
+/// blocked FIFO can never stall the 30 fps video path (and vice versa).
+fn audio_writer(
+    move q: std.sync.Shared<std.sync.Mutex<AudioQ>>,
+    fifo_path: str,
+) needs { std.sys.Fs, std.tasks.Tasks } {
+    defer std.sync.Shared.release_mutex<AudioQ>(move q)
+    let fd_opt: Option<std.os.Fd> = try { Option.Some { value: std.sys.Fs.open(fifo_path, std.sys.OpenHow.WriteOnly)? } } catch { _ => Option.None }
+    let .Some(fd) = fd_opt else { return }
+    let failed = false
+    loop {
+        let chunk = std.sync.Shared.with_mutex<AudioQ, (Vec<u8>, bool)>(q, |mut a: AudioQ| -> (Vec<u8>, bool) {
+            let out = a.bytes.clone()
+            a.bytes.clear()
+            (out, a.closed)
+        })
+        let (data, closed) = chunk
+        if data.len() > 0u64 {
+            let wrote = try { let _ = std.sys.Fs.write_all(fd, data.view_of())?; true } catch { _ => false }
+            if !wrote {
+                failed = true
+                break
+            }
+        } else {
+            if closed { break }
+            let slept = try { std.tasks.sleep(std.time.millis(2))?; true } catch { _ => false }
+            if !slept { break }
+        }
+    }
+    let _ = failed
+    std.sys.Fs.close(fd) catch { _ => () }
+}
+
+/// Brain worker: waits for queued viewer comments, asks the local LLM for a reply, synthesizes
+/// speech to PCM, and hands the finished turn back to the render loop. Runs off the 30 fps path.
+fn worker(
+    move session: std.sync.Shared<std.sync.Mutex<Session>>,
+    model: str,
+    voice: str,
+    tts_path: str,
+) needs { http.Client, std.sys.Process, std.sys.Fs, std.tasks.Tasks } {
+    defer std.sync.Shared.release_mutex<Session>(move session)
+    loop {
+        let item = take_comment(session)
+        if item is .Some(c) {
+            let t0 = std.perf.now_ns()
+            let user = blood_live.brain.viewer_turn(c.handle, c.text)
+            let sys = blood_live.brain.system_prompt()
+            let reply_text = try {
+                let raw = blood_live.brain.ollama_reply(blood_live.brain.DEFAULT_OLLAMA, model, sys, user)?
+                blood_live.brain.shorten_reply(raw)
+            } catch { _ => "Sorry chat, my brain glitched for a second. Ask me again." }
+            let pcm = blood_live.speech.say_pcm(reply_text, tts_path, voice)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000u64
+            let _ = ms
+            let handle_copy = c.handle.clone()
+            let text_copy = c.text.clone()
+            let said_copy = reply_text.clone()
+            let pcm_copy = pcm.clone()
+            std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
+                s.outbox.push(Reply { handle: handle_copy.clone(), comment: text_copy.clone(), text: said_copy.clone(), pcm: pcm_copy.clone() })
+                s.processed += 1u64
+            })
+        } else {
+            if session_closed(session) { break }
+            let slept = try { std.tasks.sleep(std.time.millis(40))?; true } catch { _ => false }
+            if !slept { break }
+        }
+    }
+}
+
+/// Parse a scripted comment list: "handle:text|handle:text|...".
+pub fn parse_script(script: str) -> Vec<Comment> {
+    let out: Vec<Comment> = []
+    for part in script.split("|") {
+        let item = part.trim()
+        if item.is_empty() { continue }
+        let ix = try { item.find(":")? } catch { _ => continue }
+        let handle = item[0..ix].trim()
+        let text = item[ix + 1u64..item.len()].trim()
+        if handle.is_empty() || text.is_empty() { continue }
+        out.push(Comment { handle: handle.clone(), text: text.clone() })
+    }
+    out
+}
+
+/// Live solo-host run: renders the stage at 30 fps, mixes TTS audio in Blood, pipes video frames
+/// into ffmpeg and mixed PCM into a FIFO writer task, and lets the brain worker answer comments.
+pub fn run_live(
+    max_frames: u64,
+    target: str,
+    script: str,
+    voice: str,
+    model: str,
+    fifo_path: str,
+) -> u8 needs { ui.WindowHost, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, http.Client, blood_live.stream.Posix } fails { std.sys.IoError } {
+    let sh = ui.Window.open(blood_live.stage.STAGE_W.to_f32(), blood_live.stage.STAGE_H.to_f32(), "Blood Live Stage", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    if !sh.is_open() {
+        std.sys.Stdio.write_out("live: window open failed\n")?
+        return 2u8
+    }
+    defer sh.close()
+    let w = ui.Scene.open<blood_live.stage.Msg>(160u64, blood_live.stage.STAGE_W.to_f32(), blood_live.stage.STAGE_H.to_f32())
+    w.prefer(.Instant)
+    let sz = sh.pixel_size()
+    if sz.is_empty() {
+        std.sys.Stdio.write_out("live: empty pixel size\n")?
+        return 3u8
+    }
+    let px_w = sz.w.to_u64()
+    let px_h = sz.h.to_u64()
+    let total = sz.byte_len()
+
+    if !blood_live.stream.make_fifo(fifo_path) {
+        std.sys.Stdio.write_out("live: could not create audio fifo\n")?
+        return 4u8
+    }
+    defer blood_live.stream.remove_fifo(fifo_path)
+
+    let child = std.sys.spawn_io(blood_live.stream.encoder_cmd(px_w, px_h, fifo_path, target), std.sys.SpawnOptions.piped())?
+
+    let frame: Vec<u8> = Vec.filled<u8>(total, 0u8)
+    let pcm_out: Vec<i16> = Vec.filled<i16>(blood_live.audio.SAMPLES_PER_FRAME, 0i16)
+    let mixer = blood_live.audio.Mixer.new()
+    let comments = parse_script(script)
+    let session = std.sync.Shared.new_mutex<Session>(Session { inbox: [], ready: [], outbox: [] })
+    let audio_q = std.sync.Shared.new_mutex<AudioQ>(AudioQ { bytes: [] })
+    let tts_path = "/tmp/blood-live-tts.wav"
+    let worker_model = model.clone()
+    let worker_voice = voice.clone()
+    let worker_tts = tts_path.clone()
+    let writer_fifo = fifo_path.clone()
+    let code: u8 = 0u8
+    let failed: bool = false
+    let frames_sent: u64 = 0u64
+    let start = std.perf.now_ns()
+
+    scope {
+        let worker_task = fork {
+            worker(session.share(), worker_model.clone(), worker_voice.clone(), worker_tts.clone())
+        }
+        let audio_task = fork {
+            audio_writer(audio_q.share(), writer_fifo.clone())
+        }
+        let app = blood_live.stage.OnAir { live: true, tick: 0u64 }
+        let next_comment: u64 = 0u64
+        let awaiting = false
+        let idle: u64 = 0u64
+        let i: u64 = 0u64
+        while i < max_frames {
+            // 1. take any finished replies from the brain worker
+            for r in drain_outbox(session) {
+                app.caption = r.text.clone()
+                app.handle = r.handle.clone()
+                app.comment = r.comment.clone()
+                mixer.enqueue(r.pcm)
+                awaiting = false
+                idle = 0u64
+                let line = "[reply @${r.handle}] ${r.text}\n"
+                std.sys.Stdio.write_out(line) catch { _ => () }
+            }
+            // 2. feed the next scripted comment when the host is idle
+            if !awaiting && !mixer.is_speaking() && next_comment < comments.len() && idle >= 45u64 {
+                let c = comments[next_comment]
+                let h = c.handle.clone()
+                let t = c.text.clone()
+                std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
+                    s.inbox.push(Comment { handle: h.clone(), text: t.clone() })
+                })
+                let line = "[comment @${c.handle}] ${c.text}\n"
+                std.sys.Stdio.write_out(line) catch { _ => () }
+                next_comment += 1u64
+                awaiting = true
+                idle = 0u64
+            }
+            if !awaiting && !mixer.is_speaking() {
+                idle += 1u64
+                if next_comment >= comments.len() && idle >= 60u64 { break }
+            } else {
+                idle = 0u64
+            }
+            // 3. render one frame
+            app.speaking = mixer.is_speaking()
+            app.tick = i
+            w.invalidate()
+            let kind = w.step_host_with(app, mut sh, blood_live.stage.draw_stage)
+            let _ = sh.flush_offscreen(w.slab.v.decl.bytes.view_of(), kind, false)
+            let got = {
+                let dst: [u8] = frame.items.slice_mut(0u64, total)
+                sh.read_pixels(mut dst)
+            }
+            if got != total {
+                failed = true
+                break
+            }
+            // 4. feed encoder: video frame on stdin, this frame's mixed audio into the audio queue
+            let wrote = try { let _ = child.write_all(frame.view_of())?; true } catch { _ => false }
+            if !wrote {
+                failed = true
+                break
+            }
+            mixer.render(mut pcm_out.items.slice_mut(0u64, pcm_out.len()))
+            let bytes = blood_live.audio.pcm16_to_le(pcm_out.view_of())
+            std.sync.Shared.with_mutex<AudioQ, ()>(audio_q, |mut a: AudioQ| {
+                a.bytes.push_bytes(bytes.view_of())
+            })
+            frames_sent += 1u64
+            i += 1u64
+            // 5. pace to 30 fps
+            let deadline = start + i * blood_live.stream.FRAME_NS
+            let now = std.perf.now_ns()
+            if deadline > now {
+                let wait_ms = (deadline - now) / 1_000_000u64
+                std.tasks.sleep(std.time.millis(wait_ms.to_i64())) catch { _ => () }
+                while std.perf.now_ns() < deadline {}
+            }
+        }
+        // 6. ask both workers to finish; close the video input before joining so ffmpeg can
+        //    never sit waiting for more video while our audio writer waits for it to read audio.
+        std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.closed = true })
+        std.sync.Shared.with_mutex<AudioQ, ()>(audio_q, |mut a: AudioQ| { a.closed = true })
+        child.close_stdin()
+        let _ = std.tasks.Task.join_ok(move worker_task)
+        let _ = std.tasks.Task.join_ok(move audio_task)
+    }
+    std.sync.Shared.release_mutex<Session>(move session)
+    std.sync.Shared.release_mutex<AudioQ>(move audio_q)
+    let out = child.close()?
+    let elapsed_ms = (std.perf.now_ns() - start) / 1_000_000u64
+    std.sys.Stdio.write_out("live: sent ${frames_sent} frames (${elapsed_ms} ms) to $target, failed=${failed}\nffmpeg: ${out}\n")?
+    let ok = match out.status {
+        .Code { code } => code == 0u8
+        _ => false
+    }
+    if failed || !ok { 5u8 } else { code }
+}

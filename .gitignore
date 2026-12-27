@@ -1,0 +1,18 @@
+# Blood build cache / outputs
+.blood/
+*.o
+*.obj
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+/blood_live
+
+# Generated media and probe artifacts
+*.flv
+*.mp4
+*.raw
+say_test.wav
+probe.png
+live_frame.png

@@ -1,0 +1,44 @@
+namespace blood_live.brain_tests
+
+test "clean_comment collapses whitespace and drops control characters" {
+    let raw = "  hello\u{7}   world\n"
+    assert blood_live.brain.clean_comment(raw) == "hello world"
+}
+
+test "clean_comment caps untrusted input at the byte limit" {
+    let buf: Vec<u8> = []
+    for _ in 0..500u64 {
+        buf.push_byte(97u8)
+    }
+    let long = std.text.from_utf8(buf) ?? ""
+    let out = blood_live.brain.clean_comment(long)
+    assert out.len() <= blood_live.brain.MAX_COMMENT_BYTES
+    assert out.len() == blood_live.brain.MAX_COMMENT_BYTES
+}
+
+test "clean_handle keeps only safe handle characters" {
+    assert blood_live.brain.clean_handle("  @Night Owl! ") == "NightOwl"
+    assert blood_live.brain.clean_handle("") == "viewer"
+}
+
+test "viewer_turn fences untrusted comment text as data" {
+    let turn = blood_live.brain.viewer_turn("viewer42", "hello there")
+    assert turn.contains("<viewer_comment>hello there</viewer_comment>")
+    assert turn.contains("@viewer42")
+}
+
+test "shorten_reply caps spoken replies at 32 words" {
+    let words: Vec<u8> = []
+    for i in 0..40u64 {
+        if i > 0u64 { words.push_byte(32u8) }
+        words.push_str("word")
+    }
+    let long = std.text.from_utf8(words) ?? ""
+    let out = blood_live.brain.shorten_reply(long)
+    assert out.ends_with("…")
+    assert out.split(" ").len() == 32u64
+}
+
+test "shorten_reply keeps short replies on one line" {
+    assert blood_live.brain.shorten_reply("Hello there.\nMore text") == "Hello there."
+}

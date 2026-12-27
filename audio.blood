@@ -1,0 +1,75 @@
+namespace blood_live.audio
+
+pub const SAMPLE_RATE: u64 = 48000u64
+pub const SAMPLES_PER_FRAME: u64 = 1600u64
+
+/// Decode a 16-bit mono WAV into signed 16-bit PCM at its native rate.
+/// Returns an empty clip on any decode error.
+pub fn pcm16_from_wav(bytes: [u8]) -> Vec<i16> {
+    let clip = try { audio.decode_wav_mono(bytes)? } catch { _ => return [] }
+    let out: Vec<i16> = Vec.with_capacity<i16>(clip.samples.len())
+    for s in clip.samples {
+        let v = if s > 1.0 { 1.0 } else if s < -1.0 { -1.0 } else { s }
+        let scaled = v * 32767.0
+        out.push(scaled.to_i64().to_i16())
+    }
+    out
+}
+
+/// Little-endian s16 bytes for a block of samples.
+pub fn pcm16_to_le(samples: [i16]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(samples.len() * 2u64)
+    for s in samples {
+        let v = s.to_i32()
+        out.push_byte((v & 0xff).to_u8())
+        out.push_byte(((v >> 8) & 0xff).to_u8())
+    }
+    out
+}
+
+/// Mono 48 kHz playback queue. The render loop pulls exactly one frame's worth of
+/// samples per video frame, so audio and video stay lock-step.
+pub struct Mixer {
+    pending: Vec<i16>
+    pos: u64
+    pub underruns: u64 = 0u64
+    pub clips_played: u64 = 0u64
+}
+
+pub fn Mixer.new() -> Mixer {
+    Mixer { pending: [], pos: 0u64 }
+}
+
+pub fn Mixer.enqueue(mut m: Mixer, pcm: Vec<i16>) {
+    if pcm.is_empty() { return }
+    if m.pos >= m.pending.len() {
+        m.pending.clear()
+        m.pos = 0u64
+    }
+    for s in pcm {
+        m.pending.push(s)
+    }
+}
+
+pub fn Mixer.is_speaking(m: Mixer) -> bool {
+    m.pos < m.pending.len()
+}
+
+/// Fill `out` with the next samples (silence when the queue is empty).
+pub fn Mixer.render(mut m: Mixer, mut out: [i16]) {
+    let n = out.len()
+    let i: u64 = 0u64
+    while i < n {
+        let v: i16 = if m.pos < m.pending.len() { m.pending[m.pos] } else { 0i16 }
+        out[i] = v
+        m.pos += 1u64
+        i += 1u64
+    }
+    if m.pos >= m.pending.len() && !m.pending.is_empty() {
+        m.pending.clear()
+        m.pos = 0u64
+        m.clips_played += 1u64
+    } else if !m.is_speaking() {
+        m.underruns += 1u64
+    }
+}

@@ -1,0 +1,12 @@
+namespace blood_live.live_tests
+
+test "parse_script reads handle and text pairs" {
+    let items = blood_live.live.parse_script("alice:hello there| bob : two words |broken|:empty")
+    assert items.len() == 2u64
+    assert items[0].handle == "alice" && items[0].text == "hello there"
+    assert items[1].handle == "bob" && items[1].text == "two words"
+}
+
+test "parse_script tolerates an empty script" {
+    assert blood_live.live.parse_script("").len() == 0u64
+}

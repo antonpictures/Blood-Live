@@ -1,0 +1,65 @@
+namespace blood_live
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    // Local model servers speak cleartext HTTP on 127.0.0.1, so the client layer is
+    // configured to allow both (URLs come from our own config, never from viewers).
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }), ui.WindowHost, blood_live.stream.Posix } {
+        let args = std.os.args()
+        let cmd = if args.len() > 0 { args[0].clone() } else { "" }
+        if cmd == "probe" {
+            let frames = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 30u64 } else { 30u64 }
+            let path = if args.len() > 2 { args[2].clone() } else { "probe.raw" }
+            return blood_live.stage.probe(frames, path)?
+        }
+        if cmd == "stream-test" {
+            let frames = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 90u64 } else { 90u64 }
+            let target = if args.len() > 2 { args[2].clone() } else { "out.flv" }
+            return blood_live.stage.stream_test(frames, target)?
+        }
+        if cmd == "live" {
+            let target = if args.len() > 1 { args[1].clone() } else { "out.flv" }
+            let max_frames = if args.len() > 2 { std.num.parse_u64(args[2]) ?? 1500u64 } else { 1500u64 }
+            let script = if args.len() > 3 { args[3].clone() } else { "viewer42:Hey Dario, what is Blood Live?|nightowl:Do you actually like late night streams?" }
+            let voice = if args.len() > 4 { args[4].clone() } else { blood_live.speech.DEFAULT_VOICE }
+            let model = if args.len() > 5 { args[5].clone() } else { blood_live.brain.DEFAULT_MODEL }
+            let fifo = "/tmp/blood-live-audio.fifo"
+            return blood_live.live.run_live(max_frames, target, script, voice, model, fifo)?
+        }
+        if cmd == "brain-test" {
+            let said = if args.len() > 1 { args[1].clone() } else { "What is Blood Live?" }
+            let model = if args.len() > 2 { args[2].clone() } else { blood_live.brain.DEFAULT_MODEL }
+            let user = blood_live.brain.viewer_turn("viewer42", said)
+            let t0 = std.perf.now_ns()
+            let resp = try { blood_live.brain.ollama_reply(blood_live.brain.DEFAULT_OLLAMA, model, blood_live.brain.system_prompt(), user)? } catch { e => {
+                let msg = "brain-test failed: $e\n"
+                std.sys.Stdio.write_out(msg) catch { _ => () }
+                return 1u8
+            } }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000u64
+            std.sys.Stdio.write_out("brain-test (${model}, ${ms} ms):\n${resp}\n")?
+            return 0u8
+        }
+        if cmd == "say-test" {
+            let text = if args.len() > 1 { args[1].clone() } else { "Hey chat, this is Blood Live." }
+            let path = if args.len() > 2 { args[2].clone() } else { "say_test.wav" }
+            let voice = if args.len() > 3 { args[3].clone() } else { blood_live.speech.DEFAULT_VOICE }
+            let ok = blood_live.speech.say_to_wav(text, path, voice)
+            if !ok {
+                std.sys.Stdio.write_out("say-test: failed\n")?
+                return 1u8
+            }
+            let bytes = std.sys.Fs.read(path)?
+            let clip = try { audio.decode_wav_mono(bytes)? } catch { e => {
+                let msg = "say-test: bad wav: $e\n"
+                std.sys.Stdio.write_out(msg) catch { _ => () }
+                return 2u8
+            } }
+            let n = clip.samples.len()
+            let dur_ms = (n * 1000u64) / clip.sample_rate.to_u64()
+            std.sys.Stdio.write_out("say-test: ${path} ${clip.sample_rate} Hz, ${n} samples, ${dur_ms} ms\n")?
+            return 0u8
+        }
+        std.sys.Stdio.write_out("usage: blood-live probe [frames] [out.raw]\n")?
+        2u8
+    }
+}

@@ -1,0 +1,33 @@
+namespace blood_live.audio_tests
+
+test "pcm16_to_le encodes signed samples as little-endian bytes" {
+    let samples = [0i16, 1i16, -1i16, 256i16]
+    let bytes = blood_live.audio.pcm16_to_le(samples)
+    assert bytes.len() == 8u64
+    assert bytes[0] == 0u8 && bytes[1] == 0u8
+    assert bytes[2] == 1u8 && bytes[3] == 0u8
+    assert bytes[4] == 255u8 && bytes[5] == 255u8
+    assert bytes[6] == 0u8 && bytes[7] == 1u8
+}
+
+test "mixer renders a queued clip then silence in 1600-sample frames" {
+    let m = blood_live.audio.Mixer.new()
+    assert !m.is_speaking()
+    let clip: Vec<i16> = Vec.filled<i16>(blood_live.audio.SAMPLES_PER_FRAME * 2u64, 7i16)
+    m.enqueue(clip)
+    assert m.is_speaking()
+    let out: Vec<i16> = Vec.filled<i16>(blood_live.audio.SAMPLES_PER_FRAME, 0i16)
+    m.render(mut out.items.slice_mut(0u64, blood_live.audio.SAMPLES_PER_FRAME))
+    assert out[0] == 7i16 && out[blood_live.audio.SAMPLES_PER_FRAME - 1u64] == 7i16
+    assert m.is_speaking()
+    m.render(mut out.items.slice_mut(0u64, blood_live.audio.SAMPLES_PER_FRAME))
+    assert !m.is_speaking()
+    m.render(mut out.items.slice_mut(0u64, blood_live.audio.SAMPLES_PER_FRAME))
+    assert out[0] == 0i16
+}
+
+test "mixer ignores empty clips" {
+    let m = blood_live.audio.Mixer.new()
+    m.enqueue([])
+    assert !m.is_speaking()
+}
