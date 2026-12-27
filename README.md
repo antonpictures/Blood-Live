@@ -54,6 +54,14 @@ blood run . -- live "rtmps://.../<stream-key>" 1800 "viewer:comment|viewer2:anot
 - Viewer text is cleaned/capped/fenced as untrusted data before it reaches the prompt.
 - End-to-end demo: 21.7 s wall → 21.2 s FLV, mean audio −19.2 dB, actual reply on screen.
 
+## Desktop shortcut
+
+Double-click **`~/Desktop/Blood Live.command`**: opens Terminal and runs the built
+`./blood-live` binary. With no `stream_url.txt` in this folder it renders the local demo to
+`live-demo.flv`; create `stream_url.txt` containing your TikTok LIVE Studio
+`rtmps://…/<key>` URL to push live instead. It rebuilds with `blood build` automatically if the
+binary is missing. No GUI window exists yet — the shortcut is a launcher for the CLI.
+
 ## Layout
 
 ```

@@ -16,3 +16,6 @@
 say_test.wav
 probe.png
 live_frame.png
+
+# local secrets
+stream_url.txt
