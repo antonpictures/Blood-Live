@@ -1,0 +1,11 @@
+# Go-live intro: when the station starts broadcasting, ICEMAN announces that we are
+# live, then a music clip plays once. Edit the lines below.
+#
+# announce = what ICEMAN says (spoken with his Kokoro voice).
+# music    = 48 kHz mono WAV clip to play after the announcement (empty = no music).
+#            Current clip: 30 seconds from the middle of the song, extracted with:
+#            ffmpeg -ss 75.5 -t 30 -i "<song>" -ac 1 -ar 48000 -sample_fmt s16 -y bits/golive_theme.wav
+# caption  = caption shown on screen while the music plays.
+announce=We are live! This is ICEMAN — GEORGE ANTON LIVE is officially on the air. Welcome, everybody!
+music=bits/golive_theme.wav
+caption=WE ARE LIVE

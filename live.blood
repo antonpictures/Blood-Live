@@ -165,6 +165,42 @@ fn get_transcript(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
     })
 }
 
+/// Go-live intro settings (golive.txt): ICEMAN announcement text, a pre-cut
+/// music clip to play once after it, and the caption shown during the music.
+pub struct GoLiveCfg {
+    pub announce: str
+    pub music: str
+    pub caption: str
+}
+
+/// Parse golive.txt (`announce=...`, `music=...`, `caption=...`, `#` comments).
+/// Empty input keeps the built-in defaults.
+pub fn parse_golive(raw: str) -> GoLiveCfg {
+    let announce = "We are live! This is ICEMAN — GEORGE ANTON LIVE is officially on the air. Welcome, everybody!"
+    let music = "bits/golive_theme.wav"
+    let caption = "WE ARE LIVE"
+    if raw.len() == 0u64 {
+        return GoLiveCfg { announce: announce.clone(), music: music.clone(), caption: caption.clone() }
+    }
+    for line in raw.split("\n") {
+        let l = line.trim()
+        if l.len() == 0u64 || l.byte(0u64) == 35u8 { continue }
+        let parts = l.split("=")
+        if parts.len() < 2u64 { continue }
+        let k = parts[0].trim()
+        let v = parts[1].trim()
+        if k == "announce" { announce = v.clone() }
+        else if k == "music" { music = v.clone() }
+        else if k == "caption" { caption = v.clone() }
+    }
+    GoLiveCfg { announce: announce.clone(), music: music.clone(), caption: caption.clone() }
+}
+
+pub fn golive_config() -> GoLiveCfg needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text("golive.txt")? } catch { _ => "" }
+    parse_golive(raw)
+}
+
 fn speaker_name(ch: u64) -> str {
     if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "BENJI" } else if ch == 3u64 { "SUSAN" } else if ch == 4u64 { "MUSE" } else { "DARIO" }
 }
@@ -876,6 +912,20 @@ pub fn run_live(
         let bit_pcm: Vec<i16> = []
         let bit_pos: u64 = 0u64
         let bit_cd: u64 = 0u64
+        // Go-live intro: ICEMAN announces the station is live, then a music clip plays
+        // once. Synthesised now (before frames start) so it plays right at the top.
+        let golive = golive_config()
+        let intro_pcm: Vec<i16> = if golive.announce.len() > 0u64 {
+            blood_live.speech.pcm_for_show("iceman", golive.announce.clone(), "/tmp/blood-live-golive-tts.wav", "Daniel (English (UK))")
+        } else {
+            []
+        }
+        let intro_music: Vec<i16> = if golive.music.len() > 0u64 {
+            blood_live.bits.load_pcm(golive.music.clone())
+        } else {
+            []
+        }
+        let intro_stage: u64 = 0u64
         // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
         let mouth_smooth: f32 = 0.0
         while i < max_frames {
@@ -994,6 +1044,39 @@ pub fn run_live(
             if reply_playing && !mixer.is_speaking() {
                 reply_playing = false
                 hold_until = i + HOLD_FRAMES
+            }
+            // Go-live intro: 45 frames (~1.5s) after launch, ICEMAN announces the station
+            // is live; when the announcement finishes, the music clip plays once.
+            if intro_stage == 0u64 && i >= 45u64 {
+                if intro_pcm.len() > 0u64 {
+                    mixer.enqueue(intro_pcm.clone())
+                    app.caption = golive.announce.clone()
+                    cap_chunks = blood_live.stage.caption_chunks(golive.announce.clone())
+                    cap_total = intro_pcm.len()
+                    add_transcript(session, "ICEMAN", golive.announce.clone())
+                    std.sys.Stdio.write_out("[golive] ICEMAN announces we are live\n") catch { _ => () }
+                    intro_stage = 1u64
+                } else if intro_music.len() > 0u64 {
+                    mixer.enqueue(intro_music.clone())
+                    app.caption = golive.caption.clone()
+                    cap_chunks = []
+                    cap_total = 0u64
+                    std.sys.Stdio.write_out("[golive] music clip plays\n") catch { _ => () }
+                    intro_stage = 3u64
+                } else {
+                    intro_stage = 3u64
+                }
+            }
+            if intro_stage == 1u64 && !mixer.is_speaking() && !awaiting && !reply_playing && pending_events.len() == 0u64 {
+                if intro_music.len() > 0u64 {
+                    mixer.enqueue(intro_music.clone())
+                    app.caption = golive.caption.clone()
+                    cap_chunks = []
+                    cap_total = 0u64
+                    hold_until = i + 30u64
+                    std.sys.Stdio.write_out("[golive] music clip plays\n") catch { _ => () }
+                }
+                intro_stage = 3u64
             }
             // 2. Pull new viewer activity from the TikTok bridge. Any interaction
             //    immediately interrupts the pitch; after it, the host pauses for
@@ -1252,7 +1335,7 @@ pub fn run_live(
             // In "just us" idle mode (no presentation running) and while chat is quiet,
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE
             // stays alive and active.
-            if !presenting && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter {
+            if !presenting && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 {
                 turn_seq += 1u64
                 active_seq = turn_seq
                 let chat_seq = turn_seq

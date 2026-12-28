@@ -100,6 +100,16 @@ test "muse guest has one face card" {
     assert blood_live.stage.face_count(4u64) == 1u64
 }
 
+test "parse_golive reads announce, music and caption lines" {
+    let c = blood_live.live.parse_golive("# comment\nannounce=We are live!\nmusic=bits/theme.wav\ncaption=LIVE NOW\n")
+    assert c.announce == "We are live!"
+    assert c.music == "bits/theme.wav"
+    assert c.caption == "LIVE NOW"
+    let d = blood_live.live.parse_golive("")
+    assert d.music == "bits/golive_theme.wav"
+    assert d.caption == "WE ARE LIVE"
+}
+
 test "extract_wave_target reads say hi / wave phrases and trims fillers" {
     assert blood_live.live.extract_wave_target("Hey ICEMAN, say hi to thug shaker") == "thug shaker"
     assert blood_live.live.extract_wave_target("wave to Masonp14 please") == "Masonp14"
