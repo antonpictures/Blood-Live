@@ -597,7 +597,8 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     color: .Some(gold)
                 })
                 let hostname = if s.character == 2u64 { "ICEMAN" } else if s.character == 1u64 { "DARIO" } else { "BENJI" }
-                let two_host_ok = s.cohost && !s.left_face.is_none() && !s.right_face.is_none()
+                // The host who is speaking gets the screen: single active host (ICEMAN or BENJI).
+                let two_host_ok = false
                 if two_host_ok {
                     let cw = 300.0 * s.k
                     let ch = 473.0 * s.k

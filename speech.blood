@@ -79,13 +79,60 @@ pub fn clone_pcm(text: str, text_path: str, out_wav: str, profile: str) -> Vec<i
     blood_live.audio.pcm16_from_wav(bytes)
 }
 
-/// Speak for the active show: clone voice when the show has a `clone_voice.txt`
-/// profile and the local clone service answers; otherwise macOS `say` (always works).
+/// Kokoro voice id for a show (`shows/<show>/kokoro_voice.txt`, e.g. `bm_george`).
+pub fn kokoro_voice_for(show_name: str) -> str needs { std.sys.Fs } {
+    if show_name.len() == 0u64 { return "" }
+    let p = "${blood_live.show.SHOWS_DIR}/${show_name}/kokoro_voice.txt"
+    let raw = try { std.sys.Fs.read_text(p)? } catch { _ => "" }
+    raw.trim().clone()
+}
+
+/// Kokoro TTS (local Node helper server via `kokoro_tts.py`): fast, natural voice.
+/// Empty on any failure so the caller can fall back.
+pub fn kokoro_pcm(text: str, text_path: str, out_wav: str, kv: str) -> Vec<i16> needs { std.sys.Process, std.sys.Fs } {
+    if kv.len() == 0u64 || text.len() == 0u64 { return [] }
+    let raw: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < text.len() {
+        raw.push_byte(text.byte(i))
+        i += 1u64
+    }
+    let wrote = try { let _ = std.sys.Fs.write(text_path, raw)?; true } catch { _ => false }
+    if !wrote { return [] }
+    let cmd = std.sys.command("/usr/local/bin/python3")
+    std.sys.arg(mut cmd, "-u")
+    std.sys.arg(mut cmd, "kokoro_tts.py")
+    std.sys.arg(mut cmd, "--voice")
+    std.sys.arg(mut cmd, kv)
+    std.sys.arg(mut cmd, "--text-file")
+    std.sys.arg(mut cmd, text_path)
+    std.sys.arg(mut cmd, "--out")
+    std.sys.arg(mut cmd, out_wav)
+    let ok = try {
+        let _ = std.sys.Process.run(cmd)?
+        true
+    } catch {
+        _ => false
+    }
+    if !ok { return [] }
+    let bytes = try { std.sys.Fs.read(out_wav)? } catch { _ => return [] }
+    if bytes.len() < 44u64 { return [] }
+    blood_live.audio.pcm16_from_wav(bytes)
+}
+
+/// Speak for the active show: clone voice (Benji) when the show has `clone_voice.txt`
+/// and the local clone service answers; then Kokoro voice (ICEMAN, British `bm_george`)
+/// when the show has `kokoro_voice.txt`; otherwise macOS `say` (always works).
 pub fn pcm_for_show(show_name: str, text: str, path: str, voice: str) -> Vec<i16> needs { std.sys.Process, std.sys.Fs } {
     let profile = clone_profile_for(show_name)
     if profile.len() > 0u64 {
         let pcm = clone_pcm(text, "/tmp/blood-live-clone.txt", path, profile)
         if pcm.len() > 0u64 { return pcm }
+    }
+    let kv = kokoro_voice_for(show_name)
+    if kv.len() > 0u64 {
+        let pcm2 = kokoro_pcm(text, "/tmp/blood-live-kokoro.txt", path, kv)
+        if pcm2.len() > 0u64 { return pcm2 }
     }
     say_pcm(text, path, voice)
 }
