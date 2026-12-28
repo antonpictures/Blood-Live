@@ -5,6 +5,7 @@ Status as of 2026-12-28 12:20. "GEORGE ANTON LIVE" was relaunched at 12:18 with 
 
 ## Shipped today (for context, no action)
 - Host name swap: **DARIO** = Anton Suits (tuxedo, cloned George voice); **BENJI** = Dell Datacenter Evasion (glasses, cloned Dario Amodei voice, Beam Contributor).
+- **BISHOP** 6th host added: `shows/bishop/`, `assets/fx/bishop_0.rgba`, Kokoro `bm_lewis`, quiet biology-first oracle persona; address "Hey Bishop…". **MUSE** voice now female Australian (`Karen (English (AU))` via macOS say; Kokoro has no AU voice). Tested live 13:01–13:04: 8 presentations, go-live ICEMAN intro + 30s music, host switches Bishop/Susan/Muse/ICEMAN all spoke, camera/mic/monitor/connector/muse_bridge/Studio bridges running. Connector `current_activity` now reads only the current run after the last takeover marker.
 - **SUSAN** 4th co-host added: 11 expression cutouts, Kokoro `af_heart` voice, local-AI heart persona.
 - **MUSE** 5th host added: `shows/muse/`, guest card `assets/fx/muse_0.rgba`, Kokoro `af_nova` voice, model `muse-ember-1.1` (via OpenCode Go token).
 - Direct Meta Model API path in `brain.blood`: if key exists at `~/.config/blood-live/meta_api_key` and `shows/muse/model.txt` names `muse-wonder-1.0` / `muse-spark-1.3` / `muse-ember-1.1`, calls `https://api.meta.ai/v1/chat/completions` (OpenAI-compatible, Bearer key), falls back to OpenCode Go.

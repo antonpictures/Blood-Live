@@ -51,14 +51,16 @@ SHOW_HOSTS = {
     'anton-suits': 'DARIO',
     'susan': 'SUSAN',
     'muse': 'MUSE',
+    'bishop': 'BISHOP',
 }
-HOST_ORDER = ['ICEMAN', 'DARIO', 'BENJI', 'SUSAN', 'MUSE']
+HOST_ORDER = ['ICEMAN', 'DARIO', 'BENJI', 'SUSAN', 'MUSE', 'BISHOP']
 HOST_ROLES = {
     'ICEMAN': 'AI administrator & default co-host — British, dry, runs the station',
     'DARIO': 'Anton Suits host — curious suit salesman and resident joke writer',
     'BENJI': 'Dell Datacenter Evasion host — reluctant game salesman, mumbles, thinks computers are alive',
     'SUSAN': 'Heart and conscience of the show — people first, local AI first',
     'MUSE': "Meta's witty AI guest host — curious, quick, here to riff",
+    'BISHOP': "SIFTA swarm's oracle outside the skin — quiet, precise, biology-first systems thinker",
 }
 
 
@@ -183,14 +185,25 @@ def current_log():
     return resolve_log()
 
 
+def session_log_lines():
+    """Lines from the current station run only (after the last Blood Live takeover marker)."""
+    log = current_log()
+    if not log:
+        return []
+    lines = read_text(log).splitlines()
+    for idx in range(len(lines) - 1, -1, -1):
+        if 'Blood Live takeover' in lines[idx]:
+            return lines[idx + 1:]
+    return lines[-4000:]
+
+
 def parse_transcript(limit=20):
     """Reconstruct on-air lines from the live log (oldest -> newest)."""
     log = current_log()
     if not log:
         return []
-    raw = read_text(log)
-    lines = raw.splitlines()
-    # Walk the last ~4000 lines, tracking the active host from switch/presentation markers.
+    lines = session_log_lines()
+    # Walk the current run, tracking the active host from switch/presentation markers.
     tail = lines[-4000:]
     host = 'ICEMAN'
     presentation_host = host
@@ -238,7 +251,7 @@ def current_activity():
     host = 'ICEMAN'
     showing = ''
     if log:
-        tail = read_text(log).splitlines()[-600:]
+        tail = session_log_lines()[-600:]
         for line in tail:
             m = re.match(r'^\[host\]\s+(\w+)\s+live\b', line.strip(), re.I)
             if m:

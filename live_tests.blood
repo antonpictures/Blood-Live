@@ -100,6 +100,10 @@ test "muse guest has one face card" {
     assert blood_live.stage.face_count(4u64) == 1u64
 }
 
+test "bishop guest has one face card" {
+    assert blood_live.stage.face_count(5u64) == 1u64
+}
+
 test "parse_golive reads announce, music and caption lines" {
     let c = blood_live.live.parse_golive("# comment\nannounce=We are live!\nmusic=bits/theme.wav\ncaption=LIVE NOW\n")
     assert c.announce == "We are live!"

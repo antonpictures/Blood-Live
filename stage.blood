@@ -83,7 +83,7 @@ pub fn face_at(f: FaceImages, ix: u64) -> ui.ImageId {
 }
 
 pub fn face_count(character: u64) -> u64 {
-    if character == 1u64 { 10u64 } else if character == 2u64 { 1u64 } else if character == 4u64 { 1u64 } else if character == 3u64 { 11u64 } else { 12u64 }
+    if character == 1u64 { 10u64 } else if character == 2u64 { 1u64 } else if character == 4u64 { 1u64 } else if character == 5u64 { 1u64 } else if character == 3u64 { 11u64 } else { 12u64 }
 }
 
 /// Pre-baked mouth overlays for every expression, one set per openness level
@@ -152,6 +152,10 @@ pub fn upload_faces(mut sh: ui.Window, character: u64) -> FaceImages needs { ui.
             e11: upload_face(mut sh, "assets/fx/dario_1.rgba")?
         }
     }
+    if character == 5u64 {
+        let b0 = upload_face(mut sh, "assets/fx/bishop_0.rgba")?
+        return FaceImages { e0: b0, e1: b0, e2: b0, e3: b0, e4: b0, e5: b0, e6: b0, e7: b0, e8: b0, e9: b0, e10: b0, e11: b0 }
+    }
     if character == 4u64 {
         let m0 = upload_face(mut sh, "assets/fx/muse_0.rgba")?
         return FaceImages { e0: m0, e1: m0, e2: m0, e3: m0, e4: m0, e5: m0, e6: m0, e7: m0, e8: m0, e9: m0, e10: m0, e11: m0 }
@@ -189,7 +193,7 @@ pub fn upload_faces(mut sh: ui.Window, character: u64) -> FaceImages needs { ui.
 }
 
 pub fn upload_mouths(mut sh: ui.Window, character: u64) -> MouthImages needs { ui.WindowHost, std.sys.Fs } fails { std.sys.IoError } {
-    if character == 2u64 || character == 3u64 || character == 4u64 { return none_mouths() }
+    if character == 2u64 || character == 3u64 || character == 4u64 || character == 5u64 { return none_mouths() }
     if character == 1u64 {
         let s = FaceImages {
             e0: upload_face(mut sh, "assets/mouth/dario_0_1.rgba")?
@@ -477,7 +481,7 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
             let miclblcol = if s.mic_on { col(180u8, 255u8, 210u8) } else { ink }
             let camcbcol = if s.cam_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
             let miccbcol = if s.mic_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
-            let charlbl = if s.character == 2u64 { "ICEMAN ⇄" } else if s.character == 1u64 { "BENJI ⇄" } else if s.character == 3u64 { "SUSAN ⇄" } else if s.character == 4u64 { "MUSE ⇄" } else { "DARIO ⇄" }
+            let charlbl = if s.character == 2u64 { "ICEMAN ⇄" } else if s.character == 1u64 { "BENJI ⇄" } else if s.character == 3u64 { "SUSAN ⇄" } else if s.character == 4u64 { "MUSE ⇄" } else if s.character == 5u64 { "BISHOP ⇄" } else { "DARIO ⇄" }
             let chp = v.style(ui.Style {
                 bg: .Some(chip)
                 radius: 999.0
@@ -616,7 +620,7 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     font: ui.Font.sized(40.0 * s.k, ui.FACE_BOLD)
                     color: .Some(gold)
                 })
-                let hostname = if s.character == 2u64 { "ICEMAN" } else if s.character == 1u64 { "BENJI" } else if s.character == 3u64 { "SUSAN" } else if s.character == 4u64 { "MUSE" } else { "DARIO" }
+                let hostname = if s.character == 2u64 { "ICEMAN" } else if s.character == 1u64 { "BENJI" } else if s.character == 3u64 { "SUSAN" } else if s.character == 4u64 { "MUSE" } else if s.character == 5u64 { "BISHOP" } else { "DARIO" }
                 // The host who is speaking gets the screen: single active host (ICEMAN or BENJI).
                 let two_host_ok = false
                 if two_host_ok {
