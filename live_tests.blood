@@ -83,3 +83,10 @@ test "next_pending_event greets joins first (even behind owner chat) and merges 
     }
     assert pending.len() == 0u64
 }
+
+test "extract_wave_target reads say hi / wave phrases and trims fillers" {
+    assert blood_live.live.extract_wave_target("Hey ICEMAN, say hi to thug shaker") == "thug shaker"
+    assert blood_live.live.extract_wave_target("wave to Masonp14 please") == "Masonp14"
+    assert blood_live.live.extract_wave_target("say hello @Catherine!") == "Catherine"
+    assert blood_live.live.extract_wave_target("what is the price of the suit") == ""
+}

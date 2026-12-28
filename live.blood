@@ -10,8 +10,10 @@ pub struct ViewerEvent {
     pub label: str
     pub count: u64
     pub ts_ms: u64
+    /// Turn stamp: lets the render loop drop a stale reply after owner redirects the room.
+    pub seq: u64 = 0u64
 }
-pub struct Reply { handle: str, comment: str, text: str, pcm: Vec<i16>, face_ix: u64, kind: u64 }
+pub struct Reply { handle: str, comment: str, text: str, pcm: Vec<i16>, face_ix: u64, kind: u64, seq: u64 = 0u64, character: u64 = 0u64 }
 
 pub const EV_COMMENT: u64 = 0u64
 pub const EV_JOIN: u64 = 1u64
@@ -49,6 +51,8 @@ pub struct Session {
     pub roster: str = ""
     /// Long-term people memory summary (returning viewers across streams).
     pub people: str = ""
+    /// Shared on-air transcript (last turns) so ICEMAN and BENJI know what each other said.
+    transcript: Vec<str> = []
     /// True while the admin has paused promotions: reply prompts must not sell.
     pub promo_paused: bool = false
 }
@@ -139,6 +143,78 @@ fn get_people(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
 
 fn show_stays_live(name: str) -> bool needs { std.sys.Fs } {
     blood_live.show.text_in(name, "stay_on.txt").trim() == "1"
+}
+
+/// Append one spoken/on-air turn to the shared transcript (kept to the last 14 lines).
+fn add_transcript(session: std.sync.Shared<std.sync.Mutex<Session>>, speaker: str, text: str) {
+    let flat = std.text.join(text.split("\n"), " ").trim().clone()
+    if flat.len() == 0u64 { return }
+    let cut = if flat.len() > 220u64 { flat[0..flat.floor_char_boundary(220u64)].trim().clone() } else { flat.clone() }
+    let line = "${speaker}: ${cut}"
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
+        s.transcript.push(line.clone())
+        while s.transcript.len() > 14u64 {
+            let _ = s.transcript.try_remove(0u64)
+        }
+    })
+}
+
+fn get_transcript(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
+    std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str {
+        std.text.join(s.transcript, "\n")
+    })
+}
+
+fn speaker_name(ch: u64) -> str {
+    if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "DARIO" } else { "BENJI" }
+}
+
+/// Pull the target username out of owner phrases like
+/// "Hey ICEMAN, say hi to thug shaker" / "wave to Masonp14".
+pub fn extract_wave_target(text: str) -> str {
+    let low = std.text.lower(text)
+    let markers = ["say hi to ", "say hello to ", "wave to ", "wave at ", "wave hi to ", "say hi ", "say hello "]
+    let rest = ""
+    for m in markers {
+        let pos = try { std.text.find(low, m)? } catch { _ => u64.MAX }
+        if pos < u64.MAX {
+            let r = text[pos + m.len()..text.len()].trim()
+            if r.len() > 0u64 {
+                rest = r.clone()
+                break
+            }
+        }
+    }
+    if rest.len() == 0u64 { return "" }
+    let cut = rest.len()
+    let i: u64 = 0u64
+    while i < rest.len() {
+        let b = rest.byte(i)
+        if b == 33u8 || b == 63u8 || b == 46u8 || b == 44u8 || b == 59u8 {
+            cut = i
+            break
+        }
+        i += 1u64
+    }
+    let raw = rest[0..cut].trim()
+    if raw.len() == 0u64 { return "" }
+    let t = if raw.byte(0u64) == 64u8 { raw[1u64..raw.len()].trim().clone() } else { raw.clone() }
+    if t.len() == 0u64 { return "" }
+    let tl = std.text.lower(t.clone())
+    let p = try { std.text.find(tl, " please")? } catch { _ => u64.MAX }
+    let t2 = if p < u64.MAX && p > 0u64 && p < t.len() { t[0..p].trim().clone() } else { t.clone() }
+    if t2.len() > 60u64 { t2[0..t2.floor_char_boundary(60u64)].trim().clone() } else { t2 }
+}
+
+fn send_wave_cmd(target: str) needs { std.sys.Fs } {
+    let raw = "${target}\n"
+    let bytes: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < raw.len() {
+        bytes.push_byte(raw.byte(i))
+        i += 1u64
+    }
+    std.sys.Fs.write("/tmp/blood-live-wave-cmd.txt", bytes) catch { _ => () }
 }
 
 fn drain_outbox(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Vec<Reply> {
@@ -271,10 +347,16 @@ fn worker(
                 } else {
                     ""
                 }
-                let sys_ctx_final2 = if know.len() > 0u64 {
-                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}"
+                let transcript = get_transcript(session)
+                let transcript_ctx = if transcript.len() > 0u64 {
+                    "\n\nRECENT ON-AIR TRANSCRIPT (oldest to newest; you and the other host share this show — know what was just said, riff on each other when George cues you):\n${transcript}"
                 } else {
-                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}"
+                    ""
+                }
+                let sys_ctx_final2 = if know.len() > 0u64 {
+                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}"
+                } else {
+                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}"
                 }
                 let raw = blood_live.brain.reply(sys_ctx_final2, user)
                 if raw.len() > 0u64 {
@@ -295,7 +377,7 @@ fn worker(
             let said_copy = reply_text.clone()
             let pcm_copy = pcm.clone()
             std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
-                s.outbox.push(Reply { handle: handle_out.clone(), comment: comment_out.clone(), text: said_copy.clone(), pcm: pcm_copy.clone(), face_ix, kind: kind_copy })
+                s.outbox.push(Reply { handle: handle_out.clone(), comment: comment_out.clone(), text: said_copy.clone(), pcm: pcm_copy.clone(), face_ix, kind: kind_copy, seq: c.seq, character: ch })
                 s.processed += 1u64
             })
         } else {
@@ -656,6 +738,9 @@ pub fn run_live(
     let worker_model = model.clone()
     let worker_voice = voice.clone()
     let worker_tts = tts_path.clone()
+    let worker_model2 = model.clone()
+    let worker_voice2 = voice.clone()
+    let worker_tts2 = tts_path.clone()
     let writer_fifo = fifo_path.clone()
     let monitor_writer_path = if monitor_active { monitor_fifo.clone() } else { "/dev/null" }
     let code: u8 = 0u8
@@ -668,6 +753,11 @@ pub fn run_live(
     scope {
         let worker_task = fork {
             worker(session.share(), worker_model.clone(), worker_voice.clone(), worker_tts.clone())
+        }
+        // Second brain worker: lets the newly addressed host answer while a slow clone-voice
+        // reply from the other host is still synthesizing; stale replies are dropped by seq.
+        let worker_task2 = fork {
+            worker(session.share(), worker_model2.clone(), worker_voice2.clone(), worker_tts2.clone())
         }
         let audio_task = fork {
             audio_writer(audio_q.share(), writer_fifo.clone())
@@ -704,10 +794,15 @@ pub fn run_live(
         let awaiting = false
         let awaiting_kind: u64 = EV_COMMENT
         let reply_playing = false
+        let turn_seq: u64 = 0u64
+        let active_seq: u64 = 0u64
+        let preempt_owner = false
         let pitch_ix: u64 = 0u64
         let i: u64 = 0u64
         let photo_kind = 0u64
         let current_face: u64 = 1u64
+        // Benji's expression on the right in two-host mode (kept when ICEMAN speaks).
+        let benji_face: u64 = 1u64
         let character_ix: u64 = initial_char
         // Defaults: webcam picture ON, microphone ON so the creator is heard live.
         let cam_on = true
@@ -773,10 +868,15 @@ pub fn run_live(
             //    immediately (interrupt replaces the queued pitch audio with the reply).
             let reply_first = true
             for r in drain_outbox(session) {
+                if r.seq < active_seq {
+                    std.sys.Stdio.write_out("[director] dropped stale reply\n") catch { _ => () }
+                    continue
+                }
                 if r.kind == EV_CHAT && presenting {
                     awaiting = false
                     continue
                 }
+                add_transcript(session, speaker_name(r.character), r.text.clone())
                 app.caption = r.text.clone()
                 app.handle = r.handle.clone()
                 app.comment = r.comment.clone()
@@ -791,6 +891,7 @@ pub fn run_live(
                 }
                 current_face = r.face_ix
                 if current_face >= blood_live.stage.face_count(character_ix) { current_face = 0u64 }
+                if character_ix == 0u64 { benji_face = current_face }
                 awaiting = false
                 reply_playing = true
                 hold_until = i + HOLD_FRAMES
@@ -1063,6 +1164,13 @@ pub fn run_live(
                                     }
                                 }
                             }
+                            // "Say hi to <user>" / "wave to <user>": click TikTok Studio's Say hi button.
+                            let wave_t = extract_wave_target(aev.text)
+                            if wave_t.len() > 0u64 {
+                                send_wave_cmd(wave_t.clone())
+                                let wline = "[wave] say hi -> ${wave_t}\n"
+                                std.sys.Stdio.write_out(wline) catch { _ => () }
+                            }
                             // Coalesce owner speech: keep only the latest unanswered owner message
                             // so continuous talking cannot pile up and starve viewer greetings.
                             let old_owner = first_kind(pending_events, EV_OWNER)
@@ -1090,8 +1198,11 @@ pub fn run_live(
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE
             // stays alive and active.
             if !presenting && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter {
+                turn_seq += 1u64
+                active_seq = turn_seq
+                let chat_seq = turn_seq
                 std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
-                    s.inbox.push(ViewerEvent { kind: EV_CHAT, handle: "station", display: "chat", text: "", label: "", count: 0u64, ts_ms: 0u64 })
+                    s.inbox.push(ViewerEvent { kind: EV_CHAT, handle: "station", display: "chat", text: "", label: "", count: 0u64, ts_ms: 0u64, seq: chat_seq })
                 })
                 awaiting = true
                 awaiting_kind = EV_CHAT
@@ -1101,13 +1212,38 @@ pub fn run_live(
                 let cline = if benji_live { "[host] Benji chatter\n" } else { "[host] idle chatter\n" }
                 std.sys.Stdio.write_out(cline) catch { _ => () }
             }
+            // Director preemption: if George speaks while a reply is waiting or playing,
+            // cut the current turn immediately and let him redirect the room.
+            if awaiting || reply_playing {
+                let oi_pre = first_kind(pending_events, EV_OWNER)
+                if oi_pre < pending_events.len() {
+                    mixer.stop()
+                    awaiting = false
+                    reply_playing = false
+                    hold_until = i
+                    preempt_owner = true
+                    cap_chunks = []
+                    cap_total = 0u64
+                    std.sys.Stdio.write_out("[director] owner redirects — cutting current turn\n") catch { _ => () }
+                }
+            }
             if !awaiting && !reply_playing {
                 if next_comment < comments.len() && pending_events.len() == 0u64 {
                     let c = comments[next_comment]
                     pending_events.push(ViewerEvent { kind: EV_COMMENT, handle: c.handle.clone(), display: c.handle.clone(), text: c.text.clone(), label: "", count: 0u64, ts_ms: 0u64 })
                     next_comment += 1u64
                 }
-                let chosen_opt = next_pending_event(mut pending_events)
+                let chosen_opt: Option<ViewerEvent> = if preempt_owner {
+                    preempt_owner = false
+                    let pick_ix = first_kind(pending_events, EV_OWNER)
+                    if pick_ix < pending_events.len() {
+                        pending_events.try_remove(pick_ix)
+                    } else {
+                        Option.None
+                    }
+                } else {
+                    next_pending_event(mut pending_events)
+                }
                 if chosen_opt is .Some(ev) {
                     if ev.kind == EV_OWNER {
                         mixer.stop()
@@ -1189,6 +1325,16 @@ pub fn run_live(
                             std.sys.Stdio.write_out("[host] ICEMAN live (addressed by owner)\n") catch { _ => () }
                         }
                     }
+                    if ev.kind == EV_OWNER {
+                        add_transcript(session, "GEORGE (owner)", ev.text.clone())
+                    } else if ev.kind == EV_COMMENT {
+                        add_transcript(session, "viewer @${ev.handle}", ev.text.clone())
+                    } else if ev.kind == EV_SAY {
+                        add_transcript(session, "GEORGE (owner)", ev.text.clone())
+                    }
+                    turn_seq += 1u64
+                    active_seq = turn_seq
+                    let ev_seq = turn_seq
                     let k = ev.kind
                     let kh = ev.handle.clone()
                     let kd = ev.display.clone()
@@ -1197,7 +1343,7 @@ pub fn run_live(
                     let kc = ev.count
                     let kts = ev.ts_ms
                     std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
-                        s.inbox.push(ViewerEvent { kind: k, handle: kh.clone(), display: kd.clone(), text: kt.clone(), label: kl.clone(), count: kc, ts_ms: kts })
+                        s.inbox.push(ViewerEvent { kind: k, handle: kh.clone(), display: kd.clone(), text: kt.clone(), label: kl.clone(), count: kc, ts_ms: kts, seq: ev_seq })
                     })
                     let logline = if ev.kind == EV_COMMENT {
                         "[comment @${ev.handle}] ${ev.text}\n"
@@ -1229,11 +1375,25 @@ pub fn run_live(
             }
             if presenting && !mixer.is_speaking() && pitch_ix >= clips_list[present_ix].len() {
                 if show_stays_live(valid_packs[present_ix].name.clone()) {
-                    // BENJI stays alive on air: loop his suit bit and keep answering live.
+                    // BENJI stays alive on air as the active host beside ICEMAN (both visible).
+                    presenting = false
+                    present_paused = false
+                    benji_live = true
                     pitch_ix = 0u64
                     photo_kind = 0u64
+                    panel_on = false
+                    app.cohost = true
+                    app.link = valid_packs[present_ix].link.clone()
+                    character_ix = valid_packs[present_ix].character
+                    benji_face = 1u64
+                    set_character(session, character_ix)
+                    set_show(session, valid_packs[present_ix].name.clone())
+                    set_voice(session, valid_packs[present_ix].voice.clone())
+                    app.brand = valid_packs[present_ix].brand.clone()
+                    app.caption = "BENJI IS LIVE"
                     hold_until = i + 30u64
-                    std.sys.Stdio.write_out("[presentation] loop (Benji stays live)\n") catch { _ => () }
+                    next_chatter = i + 180u64
+                    std.sys.Stdio.write_out("[presentation] finished -> Benji live (both hosts)\n") catch { _ => () }
                 } else {
                     presenting = false
                     benji_live = false
@@ -1266,10 +1426,12 @@ pub fn run_live(
                 app.comment = ""
                 photo_kind = blood_live.pitch.photo_kind(clips_list[present_ix][ci].tag)
                 current_face = blood_live.pitch.clip_face(character_ix, pf, pt)
+                if character_ix == 0u64 { benji_face = current_face }
                 set_pitch_now(session, pt.clone())
                 pitch_ix = ci + 1u64
                 let pline = "[pitch] ${pt}\n"
                 std.sys.Stdio.write_out(pline) catch { _ => () }
+                add_transcript(session, speaker_name(character_ix), pt.clone())
             }
             // 4. render one frame. Mix this frame's speech first so the mouth follows
             //    the audio being spoken right now (not the previous frame).
@@ -1318,6 +1480,16 @@ pub fn run_live(
             } else {
                 blood_live.stage.mouth_overlay(mouths_g, mouth_lv, current_face)
             }
+            // Two-host "just us" stage: ICEMAN left, BENJI right; active speaker highlighted.
+            app.left_face = blood_live.stage.face_at(faces_i, 0u64)
+            app.left_mouth = ui.ImageId.none()
+            app.right_face = blood_live.stage.face_at(faces_g, benji_face)
+            app.right_mouth = if character_ix == 0u64 && mixer.is_speaking() && mouth_lv > 0u64 {
+                blood_live.stage.mouth_overlay(mouths_g, mouth_lv, benji_face)
+            } else {
+                ui.ImageId.none()
+            }
+            app.active_host = character_ix
             w.invalidate()
             let kind = w.step_host_with(app, mut sh, blood_live.stage.draw_stage)
             let _ = sh.flush_offscreen(w.slab.v.decl.bytes.view_of(), kind, false)
@@ -1343,6 +1515,15 @@ pub fn run_live(
                 } else {
                     blood_live.stage.mouth_overlay(pv_mouths_g, mouth_lv, current_face)
                 }
+                app.left_face = blood_live.stage.face_at(pv_faces_i, 0u64)
+                app.left_mouth = ui.ImageId.none()
+                app.right_face = blood_live.stage.face_at(pv_faces_g, benji_face)
+                app.right_mouth = if character_ix == 0u64 && mixer.is_speaking() && mouth_lv > 0u64 {
+                    blood_live.stage.mouth_overlay(pv_mouths_g, mouth_lv, benji_face)
+                } else {
+                    ui.ImageId.none()
+                }
+                app.active_host = character_ix
                 wp.invalidate()
                 let pkind = wp.step_host_with(app, mut pv, blood_live.stage.draw_stage)
                 let _ = pv.flush(wp.slab.v.decl.bytes.view_of(), pkind, true)
@@ -1445,6 +1626,7 @@ pub fn run_live(
         blood_live.game.close(game_q)
         child.close_stdin()
         let _ = std.tasks.Task.join_ok(move worker_task)
+        let _ = std.tasks.Task.join_ok(move worker_task2)
         let _ = std.tasks.Task.join_ok(move audio_task)
         let _ = std.tasks.Task.join_ok(move monitor_task)
         let _ = std.tasks.Task.join_ok(move game_task)

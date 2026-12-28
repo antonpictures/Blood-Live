@@ -41,6 +41,13 @@ pub struct OnAir {
     pub link: str = ""
     /// Header brand plate override (from brand.txt); empty falls back to the character default.
     pub brand: str = ""
+    /// Two-host mode (ICEMAN left + BENJI right) while co-hosting / not in a solo presentation.
+    pub left_face: ui.ImageId = ui.ImageId.none()
+    pub left_mouth: ui.ImageId = ui.ImageId.none()
+    pub right_face: ui.ImageId = ui.ImageId.none()
+    pub right_mouth: ui.ImageId = ui.ImageId.none()
+    /// Active speaker: 2 = ICEMAN (left), 0 = BENJI (right).
+    pub active_host: u64 = 2u64
 }
 
 /// Uploaded Dario face expression variants (transparent cutouts).
@@ -590,7 +597,69 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     color: .Some(gold)
                 })
                 let hostname = if s.character == 2u64 { "ICEMAN" } else if s.character == 1u64 { "DARIO" } else { "BENJI" }
-                if !s.face.is_none() {
+                let two_host_ok = s.cohost && !s.left_face.is_none() && !s.right_face.is_none()
+                if two_host_ok {
+                    let cw = 300.0 * s.k
+                    let ch = 473.0 * s.k
+                    let bar_act = v.style(ui.Style {
+                        bg: .Some(col(0u8, 0u8, 0u8))
+                        border: .Some(gold)
+                        border_w: 4.0 * s.k
+                        radius: 14.0 * s.k
+                        pad: ui.Insets.xy(8.0 * s.k, 6.0 * s.k)
+                    })
+                    let bar_dim = v.style(ui.Style {
+                        bg: .Some(col(0u8, 0u8, 0u8))
+                        border: .Some(col(120u8, 96u8, 40u8))
+                        border_w: 2.0 * s.k
+                        radius: 14.0 * s.k
+                        pad: ui.Insets.xy(8.0 * s.k, 6.0 * s.k)
+                    })
+                    let txt_act = v.style(ui.Style {
+                        font: ui.Font.sized(46.0 * s.k, ui.FACE_BOLD)
+                        color: .Some(col(255u8, 224u8, 110u8))
+                    })
+                    let txt_dim = v.style(ui.Style {
+                        font: ui.Font.sized(46.0 * s.k, ui.FACE_BOLD)
+                        color: .Some(col(205u8, 188u8, 138u8))
+                    })
+                    v.row("twohosts", ui.Box { w: .Fill, h: .Hug, gap: 34.0 * s.k, align: .Center, justify: .Center }) { mut v =>
+                        // ICEMAN — left-middle
+                        v.stack("leftwrap", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch } }) { mut v =>
+                            v.image("leftface", ui.Size { w: cw, h: ch }, s.left_face)
+                            if !s.left_mouth.is_none() {
+                                v.image("leftmouth", ui.Size { w: cw, h: ch }, s.left_mouth)
+                            }
+                            let lbar = if s.active_host == 2u64 { bar_act } else { bar_dim }
+                            let ltxt = if s.active_host == 2u64 { txt_act } else { txt_dim }
+                            v.col("leftoverlay", ui.Box {
+                                w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, justify: .End, align: .Center,
+                                pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 8.0 * s.k, specified: true }
+                            }) { mut v =>
+                                v.col("leftbar", ui.Box { w: .Fill, h: .Hug, style: lbar, align: .Center }) { mut v =>
+                                    v.text("lname", "ICEMAN", ltxt)
+                                }
+                            }
+                        }
+                        // BENJI — right-middle
+                        v.stack("rightwrap", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch } }) { mut v =>
+                            v.image("rightface", ui.Size { w: cw, h: ch }, s.right_face)
+                            if !s.right_mouth.is_none() {
+                                v.image("rightmouth", ui.Size { w: cw, h: ch }, s.right_mouth)
+                            }
+                            let rbar = if s.active_host == 0u64 { bar_act } else { bar_dim }
+                            let rtxt = if s.active_host == 0u64 { txt_act } else { txt_dim }
+                            v.col("rightoverlay", ui.Box {
+                                w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, justify: .End, align: .Center,
+                                pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 8.0 * s.k, specified: true }
+                            }) { mut v =>
+                                v.col("rightbar", ui.Box { w: .Fill, h: .Hug, style: rbar, align: .Center }) { mut v =>
+                                    v.text("rname", "BENJI", rtxt)
+                                }
+                            }
+                        }
+                    }
+                } else if !s.face.is_none() {
                     let fw = if s.cohost { 360.0 * s.k } else if show_photo || show_game { 320.0 * s.k } else { 600.0 * s.k }
                     let fh = if s.cohost { 568.0 * s.k } else if show_photo || show_game { 505.0 * s.k } else { 947.0 * s.k }
                     v.stack("facewrap", ui.Box { w: .Fixed { pt: fw }, h: .Fixed { pt: fh } }) { mut v =>
