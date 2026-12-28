@@ -37,6 +37,10 @@ CONNECTOR_KEY_PATH = Path.home() / '.config' / 'blood-live' / 'connector_key'
 META_KEY_PATH = Path.home() / '.config' / 'blood-live' / 'meta_api_key'
 MODEL_PATH = Path.home() / '.config' / 'blood-live' / 'muse_model'
 META_URL = os.environ.get('META_API_URL', 'https://api.meta.ai/v1/chat/completions')
+OPENCODE_URL = os.environ.get('OPENCODE_GO_URL', 'https://opencode.ai/inference/go/openai/v1/chat/completions')
+OPENCODE_TOKEN_PATH = Path.home() / '.config' / 'blood-live' / 'opencode_token'
+OPENCODE_SESSION_PATH = Path.home() / '.config' / 'blood-live' / 'opencode_session'
+FALLBACK_MODEL = os.environ.get('MUSE_FALLBACK_MODEL', 'muse-ember-1.1')
 MEMORY_PATH = ROOT / 'muse_memory.md'
 STATE_PATH = Path('/tmp/blood-live-muse-bridge-state.json')
 LOG_PATH = Path('/tmp/blood-live-muse-bridge.jsonl')
@@ -120,11 +124,17 @@ class MuseBridge:
     def __init__(self, connector_url=CONNECTOR_URL, connector_key='', meta_key='', meta_url=META_URL,
                  model=DEFAULT_MODEL, memory_path=MEMORY_PATH, state_path=STATE_PATH,
                  log_path=LOG_PATH, poll_s=5.0, cooldown_s=20.0, max_words=40,
-                 guest_every_s=0.0, guest_at=None, reasoning_effort='low', http_timeout=45.0):
+                 guest_every_s=0.0, guest_at=None, reasoning_effort='low', http_timeout=45.0,
+                 opencode_url=OPENCODE_URL, opencode_token='', opencode_session='',
+                 fallback_model=FALLBACK_MODEL):
         self.connector_url = connector_url.rstrip('/')
         self.connector_key = connector_key
         self.meta_key = meta_key
         self.meta_url = meta_url
+        self.opencode_url = opencode_url
+        self.opencode_token = opencode_token
+        self.opencode_session = opencode_session
+        self.fallback_model = fallback_model
         self.model = model or DEFAULT_MODEL
         self.memory_path = Path(memory_path)
         self.state_path = Path(state_path)
@@ -317,6 +327,50 @@ class MuseBridge:
             return False, f'cooldown {max(0.0, self.cooldown_s - (now - self.last_reply_at)):.1f}s'
         return True, ''
 
+    def _post_json(self, url, body, headers, timeout):
+        data = json.dumps(body).encode('utf-8')
+        req = urllib.request.Request(url, data=data, method='POST', headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode('utf-8') or '{}')
+        except urllib.error.HTTPError as e:
+            err_body = ''
+            try:
+                err_body = e.read().decode('utf-8', errors='replace')[:300]
+            except Exception:
+                pass
+            raise RuntimeError(f'HTTP {e.code}: {err_body}')
+
+    def _call_opencode_fallback(self, messages):
+        """Station fallback: real Muse Ember via OpenCode Go (no Meta key needed)."""
+        if not self.opencode_token:
+            raise RuntimeError('no Meta key and no OpenCode Go token for Muse fallback')
+        body = {
+            'model': self.fallback_model,
+            'messages': messages,
+            'max_tokens': 600,
+            'reasoning_effort': 'low',
+        }
+        headers = {
+            'Authorization': f'Bearer {self.opencode_token}',
+            'Content-Type': 'application/json',
+            'User-Agent': 'blood-live-muse-bridge/1.0',
+        }
+        if self.opencode_session:
+            headers['x-opencode-session'] = self.opencode_session
+        t0 = time.time()
+        resp_json = self._post_json(self.opencode_url, body, headers, self.http_timeout)
+        latency_ms = int((time.time() - t0) * 1000)
+        if not isinstance(resp_json, dict):
+            raise RuntimeError('opencode fallback returned non-object')
+        choices = resp_json.get('choices') or []
+        content = ''
+        if choices:
+            content = ((choices[0] or {}).get('message') or {}).get('content') or ''
+        usage = resp_json.get('usage') or {}
+        model_used = resp_json.get('model') or self.fallback_model
+        return content, usage, latency_ms, model_used
+
     def reply_to(self, reason, trigger_text, now=None):
         """Call Meta Muse and send the reply on air as MUSE. Returns log entry or None if skipped."""
         now = time.time() if now is None else now
@@ -324,23 +378,39 @@ class MuseBridge:
         if not ok:
             self._log_event({'type': 'skip', 'reason': why, 'trigger': reason})
             return None
-        if not self.meta_key:
+        if not self.meta_key and not self.opencode_token:
             self.last_error = 'missing meta api key'
             self._log_event({'type': 'error', 'error': 'missing_meta_api_key', 'trigger': reason})
-            self._say('no Meta API key in ~/.config/blood-live/meta_api_key — skipping')
+            self._say('no Meta API key in ~/.config/blood-live/meta_api_key and no OpenCode Go token — skipping')
             return None
         messages = [
             {'role': 'system', 'content': self._system_prompt()},
             {'role': 'user', 'content': self._user_prompt(reason, trigger_text)},
         ]
         started = time.time()
+        via = 'meta'
         try:
-            raw, usage, latency_ms, model_used = self._call_meta(messages)
+            if self.meta_key:
+                raw, usage, latency_ms, model_used = self._call_meta(messages)
+            else:
+                via = 'opencode-go'
+                raw, usage, latency_ms, model_used = self._call_opencode_fallback(messages)
         except Exception as e:
-            self.last_error = str(e)[:200]
-            self._log_event({'type': 'error', 'error': str(e)[:300], 'trigger': reason, 'model': self.model})
-            self._say(f'Meta API error: {str(e)[:160]}')
-            return None
+            if self.meta_key and self.opencode_token:
+                # Meta failed (no key balance / outage): fall back to real Muse Ember via OpenCode Go.
+                try:
+                    via = 'opencode-go'
+                    raw, usage, latency_ms, model_used = self._call_opencode_fallback(messages)
+                except Exception as e2:
+                    self.last_error = str(e2)[:200]
+                    self._log_event({'type': 'error', 'error': str(e2)[:300], 'trigger': reason, 'model': self.model})
+                    self._say(f'Muse API error: {str(e2)[:160]}')
+                    return None
+            else:
+                self.last_error = str(e)[:200]
+                self._log_event({'type': 'error', 'error': str(e)[:300], 'trigger': reason, 'model': self.model})
+                self._say(f'Muse API error: {str(e)[:160]}')
+                return None
         reply, truncated = sanitize_reply(raw, self.max_words)
         if not reply:
             self._log_event({'type': 'error', 'error': 'empty_reply', 'trigger': reason, 'usage': usage})
@@ -358,6 +428,7 @@ class MuseBridge:
         entry = {
             'type': 'reply',
             'trigger': reason,
+            'via': via,
             'trigger_text': clean_speech(trigger_text)[:200],
             'model': model_used,
             'prompt_tokens': inp,
@@ -467,7 +538,10 @@ class MuseBridge:
     def run_forever(self):
         self._say(f'started: connector={self.connector_url} model={self.model} poll={self.poll_s}s cooldown={self.cooldown_s}s max_words={self.max_words}')
         if not self.meta_key:
-            self._say(f'warning: Meta API key missing at {META_KEY_PATH} (will skip replies until added)')
+            if self.opencode_token:
+                self._say(f'Meta API key missing at {META_KEY_PATH} — using real Muse Ember fallback via OpenCode Go ({self.fallback_model})')
+            else:
+                self._say(f'warning: Meta API key missing at {META_KEY_PATH} and no OpenCode Go token (will skip replies until added)')
         running = True
 
         def stop(*_):
@@ -518,6 +592,9 @@ def main():
     ap.add_argument('--guest-every', type=float, default=0.0, help='scheduled guest bit interval in seconds (0=off)')
     ap.add_argument('--guest-at', default='', help='comma separated local HH:MM times for guest bits')
     ap.add_argument('--reasoning-effort', default='low')
+    ap.add_argument('--opencode-token-file', default=str(OPENCODE_TOKEN_PATH))
+    ap.add_argument('--opencode-session-file', default=str(OPENCODE_SESSION_PATH))
+    ap.add_argument('--fallback-model', default=FALLBACK_MODEL)
     ap.add_argument('--once', action='store_true', help='poll once and exit (testing)')
     args = ap.parse_args()
     guest_at = [x.strip() for x in args.guest_at.split(',') if x.strip()]
@@ -536,6 +613,9 @@ def main():
         guest_every_s=args.guest_every,
         guest_at=guest_at,
         reasoning_effort=args.reasoning_effort,
+        opencode_token=load_text(args.opencode_token_file),
+        opencode_session=load_text(args.opencode_session_file),
+        fallback_model=args.fallback_model,
     )
     if args.once:
         bridge.poll_once()
