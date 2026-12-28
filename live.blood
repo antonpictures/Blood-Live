@@ -1329,7 +1329,7 @@ pub fn run_live(
                         let _ = blood_live.admin.save_schedule(catalogue, valid_packs)
                         app.caption = "PROGRAMMING: ${blood_live.admin.lineup_text(catalogue, valid_packs)}"
                     }
-                    if cmd.kind == blood_live.admin.ACTION_NONE {
+                    if !intro_cmd && cmd.kind == blood_live.admin.ACTION_NONE {
                         // Not a station command: abilities list (5 at a time) or normal chat.
                         if blood_live.abilities.is_list_request(aev.text) {
                             let total = blood_live.abilities.read_all().len()
