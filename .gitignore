@@ -55,3 +55,7 @@ stream_url.txt
 
 # local copyrighted music folder (never commit)
 /MUSIC/
+
+# transient build output (only blood-live is committed)
+/blood-live.final
+/blood-live.new
