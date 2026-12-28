@@ -233,3 +233,50 @@ live.blood      run_live: 30 fps loop, brain worker task, audio writer task, scr
 - Kokoro TTS client, Whisper STT, LIVE Guest loopback capture (Phase 3).
 - Every `catch { _ => fallback }` fallback is intentional (a worker failure must not kill the
   stream) but should be surfaced to the control room once it exists.
+
+## Scenes — programmed speaking permutations (`scenes.txt`)
+
+The cast can run scripted-but-live scenes: each scene is a speaking order over the six hosts
+where every host gets 1 or 2 consecutive short lines (never 3 in a row) and the host's turn is
+generated live by their own brain, voice and face.
+
+Format (one scene per line, `#` comments):
+
+```
+name|SPEAKER:count[:mood],SPEAKER:count[:mood],...|mood|scene cue
+```
+
+- `SPEAKER` = `ICEMAN | BENJI | SUSAN | DARIO | MUSE | BISHOP`
+- `count` = 1 or 2 consecutive quick lines (capped at 2)
+- `mood` (scene-level, optional, default `warm`) = neutral, warm, love, happy, funny,
+  curious, excited, serious, thinking, surprised, playful, empathetic, debate, science
+- a beat may override the mood: `BISHOP:2:science`
+- `scene cue` = what the scene is about; it is added to each host's prompt together with the
+  shared on-air transcript.
+
+32 cast-only permutations ship in `scenes.txt` (no caller in standard scenes). Caller scenes
+are special and added separately when the WhatsApp caller bridge is wired.
+
+Expression photos follow the feeling: `pick_face_for_scene(character, reply_text, mood)` in
+`brain.blood` uses explicit emotion words in the reply first, then the scene/beat mood
+(`face_for_mood`), then the character's warm default. DARIO has 12 expression photos
+(`assets/fx/george_0..11.rgba`), BENJI 10 (`dario_0..9.rgba`), SUSAN 11
+(`susan_0..10.rgba`); ICEMAN, MUSE and BISHOP are single cards.
+
+Operator commands (admin chat / owner voice):
+
+| Say | Effect |
+|---|---|
+| `scene 1` … `scene 32` | start that exact scene (exact number matching) |
+| `scene love_moment` | start by scene name |
+| `opening scene` / `roll call` | opening roll call |
+| `auto scene` | pick the scene that fits the conversation (suits, game, science, love, debate, viewers, late night…) |
+| `next scene` / `random scene` | next or random scene, never repeating the last 3 |
+| `auto scenes on` / `auto scenes off` | let the station start matching scenes when the room is quiet |
+| `list scenes` | print all 32 scenes (number, mood, beats) to the operator log |
+| `stop scene` / `free talk` | end the scene |
+
+Timing and safety: double-tap lines are 0.8s apart, handoffs 1.8s; each beat waits until the
+previous host finishes speaking. A viewer comment/join pauses the scene and it resumes after the
+host answers; speaking yourself (owner) cancels the scene. Scenes capped at ~3.5 minutes.
+`scenes.txt` is loaded at launch.
