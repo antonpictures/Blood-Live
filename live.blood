@@ -717,9 +717,11 @@ pub fn run_live(
         find_i += 1u64
     }
     let benji_ix = idle_ix
+    let dario_ix = idle_ix
     let bj_i: u64 = 0u64
     while bj_i < valid_packs.len() {
         if valid_packs[bj_i].name == "anton-suits" { benji_ix = bj_i }
+        if valid_packs[bj_i].name == "dell-datacenter-evasion" { dario_ix = bj_i }
         bj_i += 1u64
     }
     let initial_char = valid_packs[idle_ix].character
@@ -1210,7 +1212,8 @@ pub fn run_live(
                 hold_until = i + HOLD_FRAMES
                 next_chatter = i + 900u64
                 if benji_live { next_chatter = i + 240u64 }
-                let cline = if benji_live { "[host] Benji chatter\n" } else { "[host] idle chatter\n" }
+                let cline = "[host] idle chatter\n"
+                if benji_live { cline = "[host] ${speaker_name(character_ix)} chatter\n" }
                 std.sys.Stdio.write_out(cline) catch { _ => () }
             }
             // Director preemption: if George speaks while a reply is waiting or playing,
@@ -1222,7 +1225,8 @@ pub fn run_live(
                     let plow = std.text.lower(pev.text)
                     let pb = std.text.contains(plow, "benji") || std.text.contains(plow, "curious george")
                     let pi = std.text.contains(plow, "iceman") || std.text.contains(plow, "ice man")
-                    let want_h = if pb && !pi { 0u64 } else if pi && !pb { 2u64 } else { character_ix }
+                    let pd = std.text.contains(plow, "dario") || std.text.contains(plow, "amodei")
+                    let want_h = if pb && !pi && !pd { 0u64 } else if pd && !pb && !pi { 1u64 } else if pi && !pb && !pd { 2u64 } else { character_ix }
                     // Only cut the current turn when George explicitly calls the OTHER host.
                     // Same-host follow-ups coalesce instead of cancelling every sentence.
                     if want_h != character_ix {
@@ -1264,8 +1268,10 @@ pub fn run_live(
                         let olow = std.text.lower(ev.text)
                         let addr_benji = std.text.contains(olow, "benji") || std.text.contains(olow, "curious george")
                         let addr_iceman = std.text.contains(olow, "iceman") || std.text.contains(olow, "ice man")
-                        let want_benji = addr_benji && !addr_iceman
-                        let want_iceman = addr_iceman && !addr_benji
+                        let addr_dario = std.text.contains(olow, "dario") || std.text.contains(olow, "amodei")
+                        let want_benji = addr_benji && !addr_iceman && !addr_dario
+                        let want_iceman = addr_iceman && !addr_benji && !addr_dario
+                        let want_dario = addr_dario && !addr_benji && !addr_iceman
                         if presenting {
                             if want_benji && present_ix == benji_ix {
                                 // Benji's own show: pause so Benji answers, then resume the pitch.
@@ -1281,6 +1287,20 @@ pub fn run_live(
                                 set_voice(session, valid_packs[present_ix].voice.clone())
                                 app.brand = valid_packs[present_ix].brand.clone()
                                 std.sys.Stdio.write_out("[presentation] paused for owner (Benji answers)\n") catch { _ => () }
+                            } else if want_dario && present_ix == dario_ix {
+                                // Dario's own game show: pause so Dario answers, then resume the pitch.
+                                presenting = false
+                                present_paused = true
+                                panel_on = false
+                                photo_kind = 0u64
+                                app.cohost = true
+                                app.link = ""
+                                character_ix = valid_packs[present_ix].character
+                                set_character(session, character_ix)
+                                set_show(session, valid_packs[present_ix].name.clone())
+                                set_voice(session, valid_packs[present_ix].voice.clone())
+                                app.brand = valid_packs[present_ix].brand.clone()
+                                std.sys.Stdio.write_out("[presentation] paused for owner (Dario answers)\n") catch { _ => () }
                             } else if want_benji {
                                 // Another show is on: cut to Benji live instead of ICEMAN.
                                 presenting = false
@@ -1298,6 +1318,23 @@ pub fn run_live(
                                 app.brand = valid_packs[benji_ix].brand.clone()
                                 app.caption = "BENJI IS LIVE"
                                 std.sys.Stdio.write_out("[host] Benji live (addressed by owner)\n") catch { _ => () }
+                            } else if want_dario {
+                                // Cut to Dario live (reluctant game salesman).
+                                presenting = false
+                                present_paused = false
+                                panel_on = false
+                                photo_kind = 0u64
+                                pitch_ix = 0u64
+                                benji_live = true
+                                app.cohost = true
+                                app.link = valid_packs[dario_ix].link.clone()
+                                character_ix = valid_packs[dario_ix].character
+                                set_character(session, character_ix)
+                                set_show(session, valid_packs[dario_ix].name.clone())
+                                set_voice(session, valid_packs[dario_ix].voice.clone())
+                                app.brand = valid_packs[dario_ix].brand.clone()
+                                app.caption = "DARIO IS LIVE"
+                                std.sys.Stdio.write_out("[host] Dario live (addressed by owner)\n") catch { _ => () }
                             } else {
                                 presenting = false
                                 present_paused = true
@@ -1312,7 +1349,7 @@ pub fn run_live(
                                 app.brand = valid_packs[idle_ix].brand.clone()
                                 std.sys.Stdio.write_out("[presentation] paused for owner\n") catch { _ => () }
                             }
-                        } else if want_benji && !benji_live {
+                        } else if want_benji && character_ix != 0u64 {
                             benji_live = true
                             app.cohost = true
                             app.link = valid_packs[benji_ix].link.clone()
@@ -1323,7 +1360,18 @@ pub fn run_live(
                             app.brand = valid_packs[benji_ix].brand.clone()
                             app.caption = "BENJI IS LIVE"
                             std.sys.Stdio.write_out("[host] Benji live (addressed by owner)\n") catch { _ => () }
-                        } else if want_iceman && benji_live {
+                        } else if want_dario && character_ix != 1u64 {
+                            benji_live = true
+                            app.cohost = true
+                            app.link = valid_packs[dario_ix].link.clone()
+                            character_ix = valid_packs[dario_ix].character
+                            set_character(session, character_ix)
+                            set_show(session, valid_packs[dario_ix].name.clone())
+                            set_voice(session, valid_packs[dario_ix].voice.clone())
+                            app.brand = valid_packs[dario_ix].brand.clone()
+                            app.caption = "DARIO IS LIVE"
+                            std.sys.Stdio.write_out("[host] Dario live (addressed by owner)\n") catch { _ => () }
+                        } else if want_iceman && character_ix != 2u64 {
                             benji_live = false
                             app.cohost = true
                             app.link = ""

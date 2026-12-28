@@ -16,7 +16,7 @@ Pause or resume promotions for a set time or until you say start
 List the programmed shows and the station products
 Add, remove or reorder presentations in the programme
 Switch the host character and voice for each presentation
-Bring out Benji the suit host, or switch between ICEMAN and Benji by name
+Bring out Benji the suit host or Dario the reluctant game host, and switch between ICEMAN, Benji and Dario by name
 Show photo cards: Susan Dell, Bitcoin, Sam Bankman-Fried
 Show big pop-up subtitles synced to the voice
 Move the host's mouth in sync with the speech
