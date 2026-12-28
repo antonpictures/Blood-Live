@@ -1,1 +1,8 @@
 * text=auto eol=lf
+
+# GitHub language stats: Blood Live is written in Blood; the small Python/Node
+# helper bridges are local glue and should not be reported as the project language.
+*.py linguist-vendored
+*.mjs linguist-vendored
+*.blood linguist-language=Blood
+*.blood linguist-detectable=true
