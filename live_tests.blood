@@ -91,6 +91,13 @@ test "addresses_host only fires on vocatives and commands, not mentions" {
     assert blood_live.live.addresses_host("Is Benji here?", "benji", "benji brox")
     assert !blood_live.live.addresses_host("Amodei has to go for like half an hour", "dario", "amodei")
     assert !blood_live.live.addresses_host("Benji is just here to distract the show", "benji", "benji brox")
+    assert blood_live.live.addresses_host("Hey Muse, what do you think of these four?", "muse", "muse ai")
+    assert blood_live.live.addresses_host("Muse, tell us a joke", "muse", "muse ai")
+    assert !blood_live.live.addresses_host("I am amused by that", "muse", "muse ai")
+}
+
+test "muse guest has one face card" {
+    assert blood_live.stage.face_count(4u64) == 1u64
 }
 
 test "extract_wave_target reads say hi / wave phrases and trims fillers" {

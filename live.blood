@@ -166,7 +166,7 @@ fn get_transcript(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
 }
 
 fn speaker_name(ch: u64) -> str {
-    if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "BENJI" } else if ch == 3u64 { "SUSAN" } else { "DARIO" }
+    if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "BENJI" } else if ch == 3u64 { "SUSAN" } else if ch == 4u64 { "MUSE" } else { "DARIO" }
 }
 
 /// True when George is actually addressing a host by name (vocative / command),
@@ -643,6 +643,7 @@ pub fn run_live(
     let faces_d = blood_live.stage.upload_faces(mut sh, 1u64)?
     let faces_i = blood_live.stage.upload_faces(mut sh, 2u64)?
     let faces_s = blood_live.stage.upload_faces(mut sh, 3u64)?
+    let faces_m = blood_live.stage.upload_faces(mut sh, 4u64)?
     let mouths_g = blood_live.stage.upload_mouths(mut sh, 0u64)?
     let mouths_d = blood_live.stage.upload_mouths(mut sh, 1u64)?
     let mouths_i = blood_live.stage.upload_mouths(mut sh, 2u64)?
@@ -660,6 +661,7 @@ pub fn run_live(
     let pv_faces_d = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 1u64)? } else { pv_none }
     let pv_faces_i = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 2u64)? } else { pv_none }
     let pv_faces_s = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 3u64)? } else { pv_none }
+    let pv_faces_m = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 4u64)? } else { pv_none }
     let pv_mouths_g = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 0u64)? } else { blood_live.stage.none_mouths() }
     let pv_mouths_d = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 1u64)? } else { blood_live.stage.none_mouths() }
     let pv_mouths_i = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 2u64)? } else { blood_live.stage.none_mouths() }
@@ -765,11 +767,13 @@ pub fn run_live(
     let benji_ix = idle_ix
     let dario_ix = idle_ix
     let susan_ix = idle_ix
+    let muse_ix = idle_ix
     let bj_i: u64 = 0u64
     while bj_i < valid_packs.len() {
         if valid_packs[bj_i].name == "dell-datacenter-evasion" { benji_ix = bj_i }
         if valid_packs[bj_i].name == "anton-suits" { dario_ix = bj_i }
         if valid_packs[bj_i].name == "susan" { susan_ix = bj_i }
+        if valid_packs[bj_i].name == "muse" { muse_ix = bj_i }
         bj_i += 1u64
     }
     let initial_char = valid_packs[idle_ix].character
@@ -1274,7 +1278,8 @@ pub fn run_live(
                     let pi = addresses_host(pev.text, "iceman", "ice man")
                     let pd = addresses_host(pev.text, "dario", "amodei")
                     let ps = addresses_host(pev.text, "susan", "susan dell")
-                    let want_h = if pb && !pi && !pd && !ps { 1u64 } else if pd && !pb && !pi && !ps { 0u64 } else if ps && !pb && !pi && !pd { 3u64 } else if pi && !pb && !pd && !ps { 2u64 } else { character_ix }
+                    let pm = addresses_host(pev.text, "muse", "muse ai")
+                    let want_h = if pb && !pi && !pd && !ps && !pm { 1u64 } else if pd && !pb && !pi && !ps && !pm { 0u64 } else if ps && !pb && !pi && !pd && !pm { 3u64 } else if pm && !pb && !pi && !pd && !ps { 4u64 } else if pi && !pb && !pd && !ps && !pm { 2u64 } else { character_ix }
                     // Only cut the current turn when George explicitly calls the OTHER host.
                     // Same-host follow-ups coalesce instead of cancelling every sentence.
                     if want_h != character_ix {
@@ -1317,10 +1322,12 @@ pub fn run_live(
                         let addr_iceman = addresses_host(ev.text, "iceman", "ice man")
                         let addr_dario = addresses_host(ev.text, "dario", "amodei")
                         let addr_susan = addresses_host(ev.text, "susan", "susan dell")
-                        let want_benji = addr_benji && !addr_iceman && !addr_dario && !addr_susan
-                        let want_iceman = addr_iceman && !addr_benji && !addr_dario && !addr_susan
-                        let want_dario = addr_dario && !addr_benji && !addr_iceman && !addr_susan
-                        let want_susan = addr_susan && !addr_benji && !addr_iceman && !addr_dario
+                        let addr_muse = addresses_host(ev.text, "muse", "muse ai")
+                        let want_benji = addr_benji && !addr_iceman && !addr_dario && !addr_susan && !addr_muse
+                        let want_iceman = addr_iceman && !addr_benji && !addr_dario && !addr_susan && !addr_muse
+                        let want_dario = addr_dario && !addr_benji && !addr_iceman && !addr_susan && !addr_muse
+                        let want_susan = addr_susan && !addr_benji && !addr_iceman && !addr_dario && !addr_muse
+                        let want_muse = addr_muse && !addr_benji && !addr_iceman && !addr_dario && !addr_susan
                         if presenting {
                             if want_benji && present_ix == benji_ix {
                                 // Benji's own show: pause so Benji answers, then resume the pitch.
@@ -1364,6 +1371,20 @@ pub fn run_live(
                                 set_voice(session, valid_packs[present_ix].voice.clone())
                                 app.brand = valid_packs[present_ix].brand.clone()
                                 std.sys.Stdio.write_out("[presentation] paused for owner (Susan answers)\n") catch { _ => () }
+                            } else if want_muse && present_ix == muse_ix {
+                                // Muse's own show: pause so Muse answers, then resume the pitch.
+                                presenting = false
+                                present_paused = true
+                                panel_on = false
+                                photo_kind = 0u64
+                                app.cohost = true
+                                app.link = ""
+                                character_ix = valid_packs[present_ix].character
+                                set_character(session, character_ix)
+                                set_show(session, valid_packs[present_ix].name.clone())
+                                set_voice(session, valid_packs[present_ix].voice.clone())
+                                app.brand = valid_packs[present_ix].brand.clone()
+                                std.sys.Stdio.write_out("[presentation] paused for owner (Muse answers)\n") catch { _ => () }
                             } else if want_benji {
                                 // Another show is on: cut to Benji live instead of ICEMAN.
                                 presenting = false
@@ -1415,6 +1436,23 @@ pub fn run_live(
                                 app.brand = valid_packs[susan_ix].brand.clone()
                                 app.caption = "SUSAN IS LIVE"
                                 std.sys.Stdio.write_out("[host] Susan live (addressed by owner)\n") catch { _ => () }
+                            } else if want_muse {
+                                // Cut to Muse live (guest host from Meta).
+                                presenting = false
+                                present_paused = false
+                                panel_on = false
+                                photo_kind = 0u64
+                                pitch_ix = 0u64
+                                benji_live = true
+                                app.cohost = true
+                                app.link = valid_packs[muse_ix].link.clone()
+                                character_ix = valid_packs[muse_ix].character
+                                set_character(session, character_ix)
+                                set_show(session, valid_packs[muse_ix].name.clone())
+                                set_voice(session, valid_packs[muse_ix].voice.clone())
+                                app.brand = valid_packs[muse_ix].brand.clone()
+                                app.caption = "MUSE IS LIVE"
+                                std.sys.Stdio.write_out("[host] Muse live (addressed by owner)\n") catch { _ => () }
                             } else {
                                 presenting = false
                                 present_paused = true
@@ -1462,6 +1500,17 @@ pub fn run_live(
                             app.brand = valid_packs[susan_ix].brand.clone()
                             app.caption = "SUSAN IS LIVE"
                             std.sys.Stdio.write_out("[host] Susan live (addressed by owner)\n") catch { _ => () }
+                        } else if want_muse && character_ix != 4u64 {
+                            benji_live = true
+                            app.cohost = true
+                            app.link = valid_packs[muse_ix].link.clone()
+                            character_ix = valid_packs[muse_ix].character
+                            set_character(session, character_ix)
+                            set_show(session, valid_packs[muse_ix].name.clone())
+                            set_voice(session, valid_packs[muse_ix].voice.clone())
+                            app.brand = valid_packs[muse_ix].brand.clone()
+                            app.caption = "MUSE IS LIVE"
+                            std.sys.Stdio.write_out("[host] Muse live (addressed by owner)\n") catch { _ => () }
                         } else if want_iceman && character_ix != 2u64 {
                             benji_live = false
                             app.cohost = true
@@ -1620,13 +1669,13 @@ pub fn run_live(
             app.show_ui = false
             app.character = character_ix
             app.cohost = !presenting
-            let faces = if character_ix == 2u64 { faces_i } else if character_ix == 1u64 { faces_d } else if character_ix == 3u64 { faces_s } else { faces_g }
+            let faces = if character_ix == 2u64 { faces_i } else if character_ix == 1u64 { faces_d } else if character_ix == 3u64 { faces_s } else if character_ix == 4u64 { faces_m } else { faces_g }
             app.face = blood_live.stage.face_at(faces, current_face)
             app.mouth = if character_ix == 2u64 {
                 blood_live.stage.mouth_overlay(mouths_i, mouth_lv, current_face)
             } else if character_ix == 1u64 {
                 blood_live.stage.mouth_overlay(mouths_d, mouth_lv, current_face)
-            } else if character_ix == 3u64 {
+            } else if character_ix == 3u64 || character_ix == 4u64 {
                 ui.ImageId.none()
             } else {
                 blood_live.stage.mouth_overlay(mouths_g, mouth_lv, current_face)
@@ -1657,13 +1706,13 @@ pub fn run_live(
                 app.show_ui = true
                 app.character = character_ix
                 app.cohost = !presenting
-                let pv_faces = if character_ix == 2u64 { pv_faces_i } else if character_ix == 1u64 { pv_faces_d } else if character_ix == 3u64 { pv_faces_s } else { pv_faces_g }
+                let pv_faces = if character_ix == 2u64 { pv_faces_i } else if character_ix == 1u64 { pv_faces_d } else if character_ix == 3u64 { pv_faces_s } else if character_ix == 4u64 { pv_faces_m } else { pv_faces_g }
                 app.face = blood_live.stage.face_at(pv_faces, current_face)
                 app.mouth = if character_ix == 2u64 {
                     blood_live.stage.mouth_overlay(pv_mouths_i, mouth_lv, current_face)
                 } else if character_ix == 1u64 {
                     blood_live.stage.mouth_overlay(pv_mouths_d, mouth_lv, current_face)
-                } else if character_ix == 3u64 {
+                } else if character_ix == 3u64 || character_ix == 4u64 {
                     ui.ImageId.none()
                 } else {
                     blood_live.stage.mouth_overlay(pv_mouths_g, mouth_lv, current_face)
