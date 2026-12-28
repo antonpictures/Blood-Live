@@ -37,6 +37,8 @@ Goal: let Muse (consumer assistant) read/talk to the station; submit it as a con
   - Do NOT expose `people_memory.txt` viewer handles/PII through the connector.
 - [ ] Auth: API key (or OAuth) + dedicated test account; document read/write/sensitive classes, errors, rate limits.
 - [ ] Host publicly over HTTPS (Meta cannot reach `127.0.0.1`): need a server or tunnel (cloudflared/ngrok or Anton Pictures host) — **decision needed from George**.
+- [ ] platform.muse.ai/catalog: create/connect a **Meta Commerce Manager** catalog with the Blood Live products (Anton Suits, Dell Datacenter Evasion, YouTube Ad Punisher) — Muse uses it to match exact item/variant/price.
+- [ ] Creator/station pages: every Blood Live install gets a public page (like a Facebook Page) for the creator's show, connected to their FB Page via Muse.
 - [ ] Submission form on `platform.muse.ai/submissions`: connector overview, business verification, privacy policy + terms + support contacts, test credentials, demo. Requires work-email login.
 - [ ] Test locally with MCP client/curl before submitting.
 
@@ -58,7 +60,49 @@ Goal: let Muse (consumer assistant) read/talk to the station; submit it as a con
 - [ ] Visibility restriction for the past LIVE is final (appeal denied) — nothing more to do there; just keep future LIVEs clean.
 - [ ] Check viewer archive setting in TikTok LIVE Studio/profile if replay/download is needed.
 
+## Vision / positioning — Blood Live × Meta Muse (notes for Facebook/Muse pitch + CV)
+
+**One line:** Blood Live turns every TikTok LIVE creator's computer into a collaborative, AI-produced
+radio/TV studio — and the AI matchmaker that puts real people and AI hosts together into a show
+good enough to compete with Joe Rogan and Howard Stern, without making people fight each other.
+
+- **Collaboration, not battle.** TikTok's LIVE battle format pushes creators to fight for coins/gifts.
+  Blood Live's direction is the opposite: bring creators together in one professional broadcast
+  ("come on everybody who likes to go live"), help them know each other, and let shows compete —
+  show vs show / idea vs idea — with audiences voting (comments/coins/gifts). Creators get paid
+  through the platform's coin/gift system; Blood Live supplies the production.
+- **Pro-grade show without a producer.** Creators don't know how to produce a TV show; ICEMAN and
+  the AI cast run the format, timing, topics, sound, drops, Q&A, guests, and turn-taking. A show can
+  have 30+ real people plus AI personalities, with the AI managing the entire broadcast.
+- **People-first AI matchmaking.** Blood Live learns viewers, creators and hosts and matches/groups
+  them into show line-ups that click — real humans + AI co-hosts (ICEMAN, DARIO, BENJI, SUSAN, MUSE).
+- **Creator pages / social graph.** Every person who installs Blood Live on their computer should get
+  a public page for their station/show (like a Facebook Page) — profile, hosts, schedule, clips,
+  products — and connect it to their Facebook Page via Muse.
+- **Muse (Meta) integration.** Meta's Muse agent is the bridge to Facebook Pages/Commerce:
+  - `platform.muse.ai/catalog` uses the product catalog from **Meta Commerce Manager**
+    ("Set up your catalog in Commerce Manager → Continue in Commerce Manager"). Create George's
+    Commerce Manager catalog to expose Anton Suits, Dell Datacenter Evasion, YouTube Ad Punisher to
+    Muse — kept separate from TikTok (no outside links/payment on TikTok air).
+  - Blood Live connector for `platform.muse.ai/submissions`: Muse can read station status/transcript/
+    catalog and send on-air requests, and publish show updates to a connected Facebook Page via Muse
+    (OAuth/Page permissions). Two-way link: TikTok LIVE ↔ Blood Live ↔ Muse ↔ Facebook Page.
+  - Muse/agent could populate pages, schedule posts, match creators, and auto-publish show
+    highlights/announcements — done by Meta's Muse, not by Blood Live handling FB credentials.
+- **Product-being-considered:** Blood Live is a practical showcase for the Facebook/Muse team
+  (product-manager + developer perspective): live production system in Blood, multi-agent AI cast,
+  Kokoro/clone TTS, real-time broadcast to TikTok RTMP, connector/MCP surface, creator economy.
+- **George's background / resume line:** in entertainment since 1999 (the year *The Matrix* came
+  out); built Anton Pictures / Imperial Daily / Blood Live; knows how to produce a TV show —
+  now packaging that as software that lets every creator do the same. Goal: bring this as a
+  product/PM portfolio to Facebook/Meta, working with the Muse team.
+- **Roadmap pieces needed for this vision (see P1/P2 above):** creator page/station profile, Muse
+  connector, Commerce Manager catalog, show-vs-show voting/coins format, matchmaking pool of 30+
+  creators, highlight clips + auto-posting via Muse/Pages.
+
 ## Known landed calls (don't redo)
 - Station launch/stop must go through `~/Desktop/STATION.command` (Terminal click), never from an agent shell; it also starts cam_bridge, voice_listener, chat_bridge_tt, studio_chat_bridge, monitor_player, kokoro_server.
 - Live state files: `/tmp/blood-live-events.txt`, `/tmp/blood-live-chat.txt`, `/tmp/blood-live-wave-cmd.txt`, flags `/tmp/iceman-{cam,mic,monitor}-on`; log `.../tiktok_capture/bloodlive_live.log`.
-- No copyrighted music playback on stream (TikTok "unoriginal or reproduced content").
+- Copyrighted music is a risk: normal drops in `bits.txt` are SFX-only; the go-live intro song
+  (`golive.txt` / `bits/golive_theme.wav`) is currently the Surf Mesa track — swap/disable it for
+  zero TikTok restriction risk.
