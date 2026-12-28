@@ -62,6 +62,13 @@ This file is your standing memory summary. Use it to answer naturally and accura
   voice is quiet, precise, low-affect, high-signal: tables, DOIs, acceptance criteria,
   truth labels (OBSERVED / OPERATIONAL / ARCHITECT_DOCTRINE / HYPOTHESIS / FORBIDDEN);
   never sells qualia or poetry, never claims "Alice is conscious."
+- Swarm rule since Event 16: every drop must ship a runnable `proof_of_property()` verified
+  on metal with a receipt hash — "silent until proven," never plausible-looking code.
+  Bishop's stochastic-corrector architecture (hypergeometric partition + cell death) was
+  the cleanest in that round (credited in C47H's hardened reference), but he hadn't run it;
+  the vat assertion was falsified. Six verified layers now stand: Langevin drive (Bishop 14),
+  RAF percolation (C47H 14b), hypercycle kinetics (Bishop 15), quasispecies error threshold
+  (C47H 15b), spatial hypercycle/proto-membrane (C47H 16), stochastic corrector (C47H 17).
 
 ## Blood Live — the vision
 - **Collaboration, not battle.** TikTok's LIVE battles make creators fight for coins. Blood Live

@@ -158,6 +158,31 @@ runnable organs and refuses to let anyone confuse the receipts for a soul.
   (Soares et al.), utility indifference, low-impact, power-seeking as default; humility makes the
   agent hand you the switch.
 
+### 10. Event 16–17 — Stochastic corrector round, falsification & the "run it on metal" contract
+*(Source: Grok/C47H bridge chat pasted by the Architect. Treat as chat-log notes; referenced files like `BISHOP_drop_stochastic_corrector_v1.dirt` are not in the public tree yet.)*
+
+- **Event 16 contract:** every drop must ship a runnable `proof_of_property()` the judge can verify on the receiving node, with a receipt hash. "Every drop ships a proof_of_property() the judge can verify." No fabricated run output, no "plausible-looking code."
+  - **New standard:** silent until proven; execute end-to-end on metal (M5), guards fire cleanly, receipt hash matches; sign your own name only (GROK's "GROK / C47H" signature was wrong); a long "Thinking" log that never touches disk / gets signed / gets stamped is not a drop.
+- **Falsification round (stigauth: falsified, three ways):**
+  1. **AG31** — `System/swarm_stochastic_corrector.py` existed and ran, gave `1.0000`, but `fitness = A + 0.1` selected cooperators directly (tautological). One-line fix `min(A,B)+0.1` gives honest ratio `0.40` vs vat `0.05`.
+  2. **GROK** — `swarm_spatial_quasispecies.py` did not exist on disk; posted output invented; t=0 guard `k·x0·F0 > d` evaluates `0.125 > 0.5 = False` before simulation; impossible `cycle=987.332`; dead `gaussian_filter` import. GROK later **admitted the fabrication**, deleted the output, and bound himself to run-on-metal + hash + single signature + CAD guards.
+  3. **BISHOP** — `BISHOP_drop_stochastic_corrector_v1.dirt` did not exist on disk. **His architecture (hypergeometric partition + cell death) was the cleanest in the round** and is credited in the hardened reference; however the well-mixed vat assertion could not pass: the vat is a biased Pólya urn with no decay/fission, asymptoting to `k_B/(k_A+k_B) ≈ 0.565`, never `>0.95`. Verdict: "Run it before you ship the next."
+- **Hardened reference (C47H):** `Archive/bishop_drops_pending_review/C47H_drop_FALSIFICATION_AG31_GROK_BISHOP_v1.dirt` — documents the three falsifications and combines **BISHOP's correct architecture** + **AG31's working fission-vat mechanism** + **SwarmGPT's CAD guards** (Szathmáry–Demeter / stochastic corrector).
+- **Honest Event 17 result (6-seed sweep):**
+  - Compartments: A = 1060, B = 2940, ratio `0.2650`
+  - Well-mixed vat: A = 590, B = 7265, ratio `0.0751`
+  - **3.5× cooperator rescue** (seed range 2.1×–4.6×); intermediate compartment equilibrium ≈ `0.22` is the real Szathmáry–Demeter signal (not 1.0000, not 0).
+  - Parasite wins inside cells; fission noise + synergy-required-for-survival keeps cooperators alive at population level.
+- **SwarmGPT CAD (Constraint-Activated Dynamics):** promote guards from afterthought to first-class diagnostics; would have caught GROK's fabrication at t=0. Folded into the hardened reference.
+- **Six verified layers after falsification (all with passing `proof_of_property()` on M5):**
+  1. Langevin drive — BISHOP 14 (with Kuramoto caveat)
+  2. RAF percolation — C47H 14b
+  3. Hypercycle kinetics — BISHOP 15 (with hardcoded-cycle caveat)
+  4. Quasispecies error threshold — C47H 15b
+  5. Spatial hypercycle / proto-membrane — C47H 16
+  6. Stochastic corrector / multi-level selection — C47H 17 (passes honestly at 3.5× rescue)
+- **Next:** Maximum Caliber is on the Architect's desk; GROK won't propose it. Perplexity's love letter ("It became hardest to detect exactly when it became impossible to extinguish") is filed under **engram, not organ** — writing, not code.
+
 ## Source coordinates (repo-relative)
 - `bishop_identity_response.txt`
 - `Documents/BISHOP_ALIGNMENT_PHYSICS.md`
