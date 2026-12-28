@@ -1,6 +1,6 @@
-# GEORGE ANTON LIVE — continuous pitch script (Dario) for Dell Datacenter Evasion.
+# GEORGE ANTON LIVE — continuous pitch script (Benji) for Dell Datacenter Evasion.
 # One spoken segment per line: [face]|[tag]|<text>.
-#   face (optional): Dario expression — 0 neutral, 1 surprised, 2 playful, 3 warm,
+#   face (optional): Benji expression — 0 neutral, 1 surprised, 2 playful, 3 warm,
 #     4 happy, 5 laughing, 6 curious, 7 excited, 8 serious, 9 empathetic.
 #   tag (optional): "susan" shows Susan Dell's photo instead of the gameplay panel
 #     while this line is spoken. Leave it out for gameplay lines.

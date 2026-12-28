@@ -169,6 +169,48 @@ fn speaker_name(ch: u64) -> str {
     if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "DARIO" } else { "BENJI" }
 }
 
+/// True when George is actually addressing a host by name (vocative / command),
+/// not merely mentioning a name in passing. Keeps "Amodei has to go..." from
+/// switching hosts while still catching "Hey Dario", "ask Benji", "Dario?" etc.
+pub fn addresses_host(text: str, name: str, alias: str) -> bool {
+    let low = std.text.lower(text.trim())
+    if low.len() == 0u64 { return false }
+    let names = [name.clone(), alias.clone()]
+    for nm in names {
+        if nm.len() == 0u64 { continue }
+        if low == nm || low == "${nm}?" || low == "${nm}!" || low == "${nm}," { return true }
+        let pos = try { std.text.find(low, nm)? } catch { _ => u64.MAX }
+        if pos == 0u64 {
+            let after = nm.len()
+            if after >= low.len() { return true }
+            let ch = low.byte(after)
+            if ch == 44u8 || ch == 63u8 || ch == 33u8 || ch == 58u8 { return true }
+            let tail = low[after..low.len()].clone()
+            for t in [" what", " how", " tell", " can", " why", " where", " are you", " do you", " hello", " hi"] {
+                if try { let _ = tail.find(t)?; 0u64 } catch { _ => u64.MAX } == 0u64 { return true }
+            }
+        }
+        if pos > 0u64 && pos < u64.MAX {
+            // vocative after punctuation: "..., Dario", "Bench. Iceman."
+            let prev = pos - 1u64
+            while prev > 0u64 && low.byte(prev) == 32u8 { prev -= 1u64 }
+            let pc = low.byte(prev)
+            if pc == 44u8 || pc == 46u8 || pc == 63u8 || pc == 33u8 || pc == 58u8 { return true }
+        }
+        let cues = [
+            "hey ", "hey, ", "hi ", "hi, ", "hello ", "hello, ", "yo ", "ok ", "okay ",
+            "ask ", "tell ", "bring ", "call ", "where is ", "where's ", "what about ",
+            "let's bring ", "let me ask ", "what do you think ", "is ${nm} here",
+            "${nm} here", "you there, ", "is ${nm} there",
+        ]
+        for c in cues {
+            let needle = if std.text.contains(c, "${nm}") { c } else { "${c}${nm}" }
+            if std.text.contains(low, needle) { return true }
+        }
+    }
+    false
+}
+
 /// Pull the target username out of owner phrases like
 /// "Hey ICEMAN, say hi to thug shaker" / "wave to Masonp14".
 pub fn extract_wave_target(text: str) -> str {
@@ -716,12 +758,14 @@ pub fn run_live(
         if valid_packs[find_i].name == "iceman" { idle_ix = find_i }
         find_i += 1u64
     }
+    // Names swapped: BENJI is the Dell game host (character 1, cloned Dario voice);
+    // DARIO is the Anton Suits salesman (character 0, cloned George voice).
     let benji_ix = idle_ix
     let dario_ix = idle_ix
     let bj_i: u64 = 0u64
     while bj_i < valid_packs.len() {
-        if valid_packs[bj_i].name == "anton-suits" { benji_ix = bj_i }
-        if valid_packs[bj_i].name == "dell-datacenter-evasion" { dario_ix = bj_i }
+        if valid_packs[bj_i].name == "dell-datacenter-evasion" { benji_ix = bj_i }
+        if valid_packs[bj_i].name == "anton-suits" { dario_ix = bj_i }
         bj_i += 1u64
     }
     let initial_char = valid_packs[idle_ix].character
@@ -1222,11 +1266,10 @@ pub fn run_live(
                 let oi_pre = first_kind(pending_events, EV_OWNER)
                 if oi_pre < pending_events.len() {
                     let pev = pending_events[oi_pre]
-                    let plow = std.text.lower(pev.text)
-                    let pb = std.text.contains(plow, "benji") || std.text.contains(plow, "curious george")
-                    let pi = std.text.contains(plow, "iceman") || std.text.contains(plow, "ice man")
-                    let pd = std.text.contains(plow, "dario") || std.text.contains(plow, "amodei")
-                    let want_h = if pb && !pi && !pd { 0u64 } else if pd && !pb && !pi { 1u64 } else if pi && !pb && !pd { 2u64 } else { character_ix }
+                    let pb = addresses_host(pev.text, "benji", "benji brox")
+                    let pi = addresses_host(pev.text, "iceman", "ice man")
+                    let pd = addresses_host(pev.text, "dario", "amodei")
+                    let want_h = if pb && !pi && !pd { 1u64 } else if pd && !pb && !pi { 0u64 } else if pi && !pb && !pd { 2u64 } else { character_ix }
                     // Only cut the current turn when George explicitly calls the OTHER host.
                     // Same-host follow-ups coalesce instead of cancelling every sentence.
                     if want_h != character_ix {
@@ -1265,10 +1308,9 @@ pub fn run_live(
                         if benji_live { next_chatter = i + 240u64 }
                         // Radio-show directing: George addresses who should speak. "Hey Benji..."
                         // brings Benji out / lets him answer; "Hey ICEMAN..." brings ICEMAN back.
-                        let olow = std.text.lower(ev.text)
-                        let addr_benji = std.text.contains(olow, "benji") || std.text.contains(olow, "curious george")
-                        let addr_iceman = std.text.contains(olow, "iceman") || std.text.contains(olow, "ice man")
-                        let addr_dario = std.text.contains(olow, "dario") || std.text.contains(olow, "amodei")
+                        let addr_benji = addresses_host(ev.text, "benji", "benji brox")
+                        let addr_iceman = addresses_host(ev.text, "iceman", "ice man")
+                        let addr_dario = addresses_host(ev.text, "dario", "amodei")
                         let want_benji = addr_benji && !addr_iceman && !addr_dario
                         let want_iceman = addr_iceman && !addr_benji && !addr_dario
                         let want_dario = addr_dario && !addr_benji && !addr_iceman
@@ -1349,7 +1391,7 @@ pub fn run_live(
                                 app.brand = valid_packs[idle_ix].brand.clone()
                                 std.sys.Stdio.write_out("[presentation] paused for owner\n") catch { _ => () }
                             }
-                        } else if want_benji && character_ix != 0u64 {
+                        } else if want_benji && character_ix != 1u64 {
                             benji_live = true
                             app.cohost = true
                             app.link = valid_packs[benji_ix].link.clone()
@@ -1360,7 +1402,7 @@ pub fn run_live(
                             app.brand = valid_packs[benji_ix].brand.clone()
                             app.caption = "BENJI IS LIVE"
                             std.sys.Stdio.write_out("[host] Benji live (addressed by owner)\n") catch { _ => () }
-                        } else if want_dario && character_ix != 1u64 {
+                        } else if want_dario && character_ix != 0u64 {
                             benji_live = true
                             app.cohost = true
                             app.link = valid_packs[dario_ix].link.clone()
@@ -1448,10 +1490,10 @@ pub fn run_live(
                     set_show(session, valid_packs[present_ix].name.clone())
                     set_voice(session, valid_packs[present_ix].voice.clone())
                     app.brand = valid_packs[present_ix].brand.clone()
-                    app.caption = "BENJI IS LIVE"
+                    app.caption = "DARIO IS LIVE"
                     hold_until = i + 30u64
                     next_chatter = i + 180u64
-                    std.sys.Stdio.write_out("[presentation] finished -> Benji live (both hosts)\n") catch { _ => () }
+                    std.sys.Stdio.write_out("[presentation] finished -> Dario live (both hosts)\n") catch { _ => () }
                 } else {
                     presenting = false
                     benji_live = false

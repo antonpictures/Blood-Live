@@ -457,7 +457,7 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
             let miclblcol = if s.mic_on { col(180u8, 255u8, 210u8) } else { ink }
             let camcbcol = if s.cam_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
             let miccbcol = if s.mic_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
-            let charlbl = if s.character == 2u64 { "ICEMAN ⇄" } else if s.character == 1u64 { "DARIO ⇄" } else { "BENJI ⇄" }
+            let charlbl = if s.character == 2u64 { "ICEMAN ⇄" } else if s.character == 1u64 { "BENJI ⇄" } else { "DARIO ⇄" }
             let chp = v.style(ui.Style {
                 bg: .Some(chip)
                 radius: 999.0
@@ -596,7 +596,7 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     font: ui.Font.sized(40.0 * s.k, ui.FACE_BOLD)
                     color: .Some(gold)
                 })
-                let hostname = if s.character == 2u64 { "ICEMAN" } else if s.character == 1u64 { "DARIO" } else { "BENJI" }
+                let hostname = if s.character == 2u64 { "ICEMAN" } else if s.character == 1u64 { "BENJI" } else { "DARIO" }
                 // The host who is speaking gets the screen: single active host (ICEMAN or BENJI).
                 let two_host_ok = false
                 if two_host_ok {

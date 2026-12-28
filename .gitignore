@@ -52,3 +52,6 @@ blood-live.new
 
 # local secrets
 stream_url.txt
+
+# local copyrighted music folder (never commit)
+/MUSIC/
