@@ -334,6 +334,7 @@ pub fn pick_scene_for_context(defs: Vec<SceneDef>, context: str) -> u64 {
     if std.text.contains(low, "debate") || std.text.contains(low, "what do you think") || std.text.contains(low, "agree") || std.text.contains(low, "disagree") || std.text.contains(low, "opinion") || std.text.contains(low, "argue") { keys.push("double_tap_debate".clone()) }
     if std.text.contains(low, "who is here") || std.text.contains(low, "who's here") || std.text.contains(low, "welcome") || std.text.contains(low, "hello everyone") || std.text.contains(low, "roll call") { keys.push("opening_roll_call".clone()) }
     if std.text.contains(low, "comment") || std.text.contains(low, "viewer") || std.text.contains(low, "chat") { keys.push("viewer_cascade".clone()) }
+    if std.text.contains(low, "news") || std.text.contains(low, "breaking") || std.text.contains(low, "headlines") { keys.push("tech_news".clone()) }
     if std.text.contains(low, "joke") || std.text.contains(low, "funny") || std.text.contains(low, "laugh") { keys.push("laugh_track".clone()) }
     if std.text.contains(low, "late night") || std.text.contains(low, "sleep") || std.text.contains(low, "tonight") { keys.push("late_night".clone()) }
     for want in keys {
@@ -466,6 +467,18 @@ fn send_wave_cmd(target: str) needs { std.sys.Fs } {
         i += 1u64
     }
     std.sys.Fs.write("/tmp/blood-live-wave-cmd.txt", bytes) catch { _ => () }
+}
+
+/// Tell news_bridge.py to fetch on-topic headlines for what George just said.
+fn send_news_ask(text: str) needs { std.sys.Fs } {
+    let raw = "${text}\n"
+    let bytes: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < raw.len() {
+        bytes.push_byte(raw.byte(i))
+        i += 1u64
+    }
+    std.sys.Fs.write("/tmp/blood-live-news-ask.txt", bytes) catch { _ => () }
 }
 
 fn drain_outbox(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Vec<Reply> {
@@ -615,7 +628,9 @@ fn worker(
                     "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}"
                 }
                 let show_model = blood_live.brain.model_for_show(show_name)
-                let raw = blood_live.brain.reply_model(sys_ctx_final2, user, show_model)
+                let news_ctx = blood_live.brain.news_block(blood_live.brain.read_news(), blood_live.brain.read_news_topic())
+                let sys_ctx_final3 = if news_ctx.len() > 0u64 { "${sys_ctx_final2}${news_ctx}" } else { sys_ctx_final2 }
+                let raw = blood_live.brain.reply_model(sys_ctx_final3, user, show_model)
                 if raw.len() > 0u64 {
                     blood_live.brain.shorten_reply(raw)
                 } else {
@@ -1525,14 +1540,14 @@ pub fn run_live(
                             app.brand = valid_packs[idle_ix].brand.clone()
                             app.caption = "PRESENTATION STOPPED"
                             hold_until = i + HOLD_FRAMES
-                            next_chatter = i + 1500u64
+                            next_chatter = i + 2100u64
                             std.sys.Stdio.write_out("[presentation] stopped -> idle\n") catch { _ => () }
                         }
                     } else if cmd.kind == blood_live.admin.ACTION_STOP_TIMED || cmd.kind == blood_live.admin.ACTION_STOP_MANUAL {
                         promo_paused = true
                         promo_until = if cmd.kind == blood_live.admin.ACTION_STOP_TIMED { i + cmd.minutes * 60u64 * 30u64 } else { 0u64 }
                         hold_until = i + HOLD_FRAMES
-                        next_chatter = i + 1500u64
+                        next_chatter = i + 2100u64
                         mixer.stop()
                         app.link = ""
                         app.cohost = true
@@ -1643,9 +1658,11 @@ pub fn run_live(
                             if old_owner < pending_events.len() {
                                 let _ = pending_events.try_remove(old_owner)
                             }
+                            send_news_ask(aev.text.clone())
                             pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
-                            // Relax: wait ~1s after George's latest words before the room answers.
-                            event_hold_until = i + 30u64
+                            // Relax: wait ~2s after George's latest words (plus the news wire lookup)
+                            // before the room answers.
+                            event_hold_until = i + 60u64
                         }
                     } else {
                         ability_paging = false
@@ -1769,8 +1786,8 @@ pub fn run_live(
                 awaiting = true
                 awaiting_kind = EV_CHAT
                 hold_until = i + HOLD_FRAMES
-                next_chatter = i + 1500u64
-                if benji_live { next_chatter = i + 600u64 }
+                next_chatter = i + 2100u64
+                if benji_live { next_chatter = i + 900u64 }
                 let cline = "[host] idle chatter\n"
                 if benji_live { cline = "[host] ${speaker_name(character_ix)} chatter\n" }
                 std.sys.Stdio.write_out(cline) catch { _ => () }
@@ -1833,8 +1850,8 @@ pub fn run_live(
                     }
                     if ev.kind == EV_OWNER {
                         mixer.stop()
-                        next_chatter = i + 1500u64
-                        if benji_live { next_chatter = i + 600u64 }
+                        next_chatter = i + 2100u64
+                        if benji_live { next_chatter = i + 900u64 }
                         // Radio-show directing: George addresses who should speak. "Hey Benji..."
                         // brings Benji out / lets him answer; "Hey ICEMAN..." brings ICEMAN back.
                         let addr_benji = addresses_host(ev.text, "benji", "benji brox")
@@ -2181,7 +2198,7 @@ pub fn run_live(
                     app.brand = valid_packs[present_ix].brand.clone()
                     app.caption = "DARIO IS LIVE"
                     hold_until = i + 30u64
-                    next_chatter = i + 420u64
+                    next_chatter = i + 600u64
                     std.sys.Stdio.write_out("[presentation] finished -> Dario live (both hosts)\n") catch { _ => () }
                 } else {
                     presenting = false
@@ -2198,7 +2215,7 @@ pub fn run_live(
                     app.brand = valid_packs[idle_ix].brand.clone()
                     app.caption = "Ask me anything in the comments, chat."
                     hold_until = i + HOLD_FRAMES
-                    next_chatter = i + 1500u64
+                    next_chatter = i + 2100u64
                     std.sys.Stdio.write_out("[presentation] finished -> idle\n") catch { _ => () }
                 }
             }

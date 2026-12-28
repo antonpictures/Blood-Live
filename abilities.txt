@@ -24,3 +24,4 @@ Show you full-screen on camera behind the station
 Keep admin control strict to accounts in admins.txt
 Explain TikTok LIVE tools, League and LIVE Fest
 What I cannot do: send chat as you, invite guests to Multi-guest or Co-host, join other LIVEs, browse websites, play music, take payments
+Read the latest news headlines from the live news wire (Susan is the station's news lady and anchor)

@@ -40,7 +40,7 @@ monday_morning|ICEMAN:2,SUSAN:1,BENJI:2,MUSE:1,DARIO:1|happy|Fresh start energy 
 weekend_vibes|DARIO:1,SUSAN:2,MUSE:1,BENJI:1,ICEMAN:2,BISHOP:1|happy|Easy weekend mood — favorite little pleasures, food, movies and no-stress talk.
 love_letter|SUSAN:2,ICEMAN:1,DARIO:2,MUSE:1,BENJI:2|love|The audience loves this station — thank them, share something heartfelt, keep it sweet.
 suit_confessional|DARIO:2,BENJI:1,SUSAN:2,ICEMAN:1,MUSE:2|funny|Silly suit confessions and style disasters — Dario judges gently, everyone laughs.
-tech_news|BISHOP:2:science,ICEMAN:1,MUSE:2,DARIO:1,SUSAN:1,BENJI:2|serious|Tech news minute — what is new, what is hype, what actually matters for people.
+tech_news|SUSAN:2,ICEMAN:1,BISHOP:2:science,MUSE:2,DARIO:1,BENJI:1|serious|News minute — Susan the news lady anchors the latest headlines with sources, then the cast reacts calmly and factually.
 tiktokers_welcome|ICEMAN:1,SUSAN:1,MUSE:2,BENJI:1,DARIO:1,BISHOP:2|happy|Welcome new viewers — what the station is, who is here, invite them to comment and follow.
 question_of_day|MUSE:1,ICEMAN:1,SUSAN:2,BISHOP:1,DARIO:1,BENJI:2|curious|Question of the day — ask the chat, then each host answers with a quick opinion.
 hot_take|BENJI:2,SUSAN:1:serious,ICEMAN:1,DARIO:1,BISHOP:2:debate,MUSE:1|debate|One spicy but friendly hot take — each host agrees or disagrees in one line, no fighting.

@@ -201,6 +201,19 @@ test "pick_face_for_scene prefers reply emotion, then mood, then default" {
     assert blood_live.brain.pick_face_for_scene(2u64, "The ledger is green.", "love") == 0u64
 }
 
+test "news_block includes topic, headlines and source rules" {
+    let b = blood_live.brain.news_block("updated=now\n- BBC News: Strike on Cuba\n", "query=Cuba\n- Reuters: Cuba report\n")
+    assert std.text.contains(b, "LIVE NEWS WIRE")
+    assert std.text.contains(b, "ON-TOPIC HEADLINES")
+    assert std.text.contains(b, "query=Cuba")
+    assert std.text.contains(b, "BBC News: Strike on Cuba")
+    assert std.text.contains(b, "name the source")
+    assert blood_live.brain.news_block("", "").len() == 0u64
+    let t = blood_live.brain.news_block("", "query=Suits\n- AP: Suit story\n")
+    assert std.text.contains(t, "ON-TOPIC HEADLINES")
+    assert !std.text.contains(t, "LATEST TOP HEADLINES")
+}
+
 test "parse_event_line reads musesay as EV_MUSE" {
     let ev = blood_live.live.parse_event_line("1700000000900|musesay|muse|Hello from real Muse!")
     match ev {

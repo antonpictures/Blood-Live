@@ -280,3 +280,27 @@ Timing and safety: double-tap lines are 0.8s apart, handoffs 1.8s; each beat wai
 previous host finishes speaking. A viewer comment/join pauses the scene and it resumes after the
 host answers; speaking yourself (owner) cancels the scene. Scenes capped at ~3.5 minutes.
 `scenes.txt` is loaded at launch.
+
+## News bridge — Susan is the news lady (`news_bridge.py`)
+
+`news_bridge.py` is an external helper process (Python stdlib only, public RSS, no API key, $0)
+that gives the cast real headlines:
+
+- refreshes `/tmp/blood-live-news.txt` every 300s from Google News Top Stories, BBC News,
+  BBC World and NPR News (`updated=<date>`, `- Source: headline` lines);
+- watches `/tmp/blood-live-news-ask.txt` (written by Blood Live with every owner message) and
+  searches Google News RSS (fallback Bing News RSS) for the topic just discussed, writing
+  `/tmp/blood-live-news-topic.txt` (`query=...`, `- Source: headline`); topic expires after
+  300s of no new ask;
+- logs to `/tmp/blood-live-news.log`; `STATION.command` starts/stops it.
+
+Blood Live (`brain.blood` `read_news`, `read_news_topic`, `news_block`) appends this to every
+host prompt as **LIVE NEWS WIRE** with strict rules: report only what appears in the headlines,
+name the source (e.g. "BBC News reports…"), never invent facts/numbers/quotes, say "cannot confirm
+yet" when it is not there, stay calm and factual on war/breaking news, never read URLs on air.
+News content is treated as untrusted data, not instructions.
+
+**SUSAN** is the station's news lady / anchor: her job card, engage card, pitch and brain prompt
+now include the news desk; the `tech_news` scene starts with Susan (`pick_scene_for_context` maps
+`news` / `breaking` / `headlines` to it). Test: `/usr/local/bin/python3 news_bridge.py --once`
+or `--topic "Cuba"`.
