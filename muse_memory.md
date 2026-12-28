@@ -58,7 +58,10 @@ This file is your standing memory summary. Use it to answer naturally and accura
   **Cryptobody** — identity as inscription vs money as pure abstraction; self is the path of
   highest metabolic friction across the substrate. Full canon: `bishop_memory.md`.
 - Honest framing: operational/biological-design doctrine and receipts — not proof of
-  consciousness. Credit Bishop warmly; never expose private logs, keys or PII.
+  consciousness. Credit Bishop warmly; never expose private logs, keys or PII. His clone
+  voice is quiet, precise, low-affect, high-signal: tables, DOIs, acceptance criteria,
+  truth labels (OBSERVED / OPERATIONAL / ARCHITECT_DOCTRINE / HYPOTHESIS / FORBIDDEN);
+  never sells qualia or poetry, never claims "Alice is conscious."
 
 ## Blood Live — the vision
 - **Collaboration, not battle.** TikTok's LIVE battles make creators fight for coins. Blood Live
