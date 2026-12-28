@@ -16,6 +16,19 @@ pub fn pcm16_from_wav(bytes: [u8]) -> Vec<i16> {
     out
 }
 
+/// Root-mean-square loudness of a PCM block, normalized to 0.0..1.0 of full scale.
+/// Drives the lip-sync mouth so it follows the actual voice (silence samples -> 0.0).
+pub fn rms_level(samples: [i16]) -> f32 {
+    if samples.len() == 0u64 { return 0.0 }
+    let sum: u64 = 0u64
+    for s in samples {
+        let v = s.to_i64()
+        sum += (v * v).to_u64()
+    }
+    let mean = sum.to_f32() / samples.len().to_f32()
+    std.f32.sqrt(mean) / 32768.0
+}
+
 /// Little-endian s16 bytes for a block of samples.
 pub fn pcm16_to_le(samples: [i16]) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(samples.len() * 2u64)
@@ -51,8 +64,28 @@ pub fn Mixer.enqueue(mut m: Mixer, pcm: Vec<i16>) {
     }
 }
 
+/// Cut whatever is still queued (e.g. a pitch segment) and play `pcm` immediately.
+pub fn Mixer.interrupt(mut m: Mixer, pcm: Vec<i16>) {
+    m.pending.clear()
+    m.pos = 0u64
+    for s in pcm {
+        m.pending.push(s)
+    }
+}
+
+/// Drop the queued audio without starting anything new.
+pub fn Mixer.stop(mut m: Mixer) {
+    m.pending.clear()
+    m.pos = 0u64
+}
+
 pub fn Mixer.is_speaking(m: Mixer) -> bool {
     m.pos < m.pending.len()
+}
+
+/// Samples still queued after the current playback position (0 when silent).
+pub fn Mixer.remaining(m: Mixer) -> u64 {
+    if m.pos < m.pending.len() { m.pending.len() - m.pos } else { 0u64 }
 }
 
 /// Fill `out` with the next samples (silence when the queue is empty).

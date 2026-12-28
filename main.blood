@@ -6,6 +6,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }), ui.WindowHost, blood_live.stream.Posix } {
         let args = std.os.args()
         let cmd = if args.len() > 0 { args[0].clone() } else { "" }
+        if cmd == "prep" {
+            let voice = if args.len() > 1 { args[1].clone() } else { blood_live.speech.configured_voice() }
+            return blood_live.pitch.prep(voice)
+        }
+        if cmd == "use" {
+            let name = if args.len() > 1 { args[1].clone() } else { "" }
+            return blood_live.show.use_show(name)
+        }
         if cmd == "probe" {
             let frames = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 30u64 } else { 30u64 }
             let path = if args.len() > 2 { args[2].clone() } else { "probe.raw" }
@@ -19,14 +27,27 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         if cmd == "live" {
             let target = if args.len() > 1 { args[1].clone() } else { "out.flv" }
             let max_frames = if args.len() > 2 { std.num.parse_u64(args[2]) ?? 1500u64 } else { 1500u64 }
-            let script = if args.len() > 3 { args[3].clone() } else { "viewer42:Hey Dario, what is Blood Live?|nightowl:Do you actually like late night streams?" }
-            let voice = if args.len() > 4 { args[4].clone() } else { blood_live.speech.DEFAULT_VOICE }
+            let script = if args.len() > 3 { args[3].clone() } else { "viewer42:Hey Dario, what is Iceman Live?|nightowl:Do you actually like late night streams?" }
+            let voice = if args.len() > 4 { args[4].clone() } else { blood_live.speech.configured_voice() }
             let model = if args.len() > 5 { args[5].clone() } else { blood_live.brain.DEFAULT_MODEL }
             let fifo = "/tmp/blood-live-audio.fifo"
             return blood_live.live.run_live(max_frames, target, script, voice, model, fifo)?
         }
+        if cmd == "opencode-test" {
+            let said = if args.len() > 1 { args[1].clone() } else { "What is Iceman Live?" }
+            let user = blood_live.brain.viewer_turn("viewer42", said)
+            let t0 = std.perf.now_ns()
+            let resp = try { blood_live.brain.opencode_reply(blood_live.brain.system_prompt(), user)? } catch { e => {
+                let msg = "opencode-test failed: $e\n"
+                std.sys.Stdio.write_out(msg) catch { _ => () }
+                return 1u8
+            } }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000u64
+            std.sys.Stdio.write_out("opencode-test (${ms} ms):\n${resp}\n")?
+            return 0u8
+        }
         if cmd == "brain-test" {
-            let said = if args.len() > 1 { args[1].clone() } else { "What is Blood Live?" }
+            let said = if args.len() > 1 { args[1].clone() } else { "What is Iceman Live?" }
             let model = if args.len() > 2 { args[2].clone() } else { blood_live.brain.DEFAULT_MODEL }
             let user = blood_live.brain.viewer_turn("viewer42", said)
             let t0 = std.perf.now_ns()
@@ -40,7 +61,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0u8
         }
         if cmd == "say-test" {
-            let text = if args.len() > 1 { args[1].clone() } else { "Hey chat, this is Blood Live." }
+            let text = if args.len() > 1 { args[1].clone() } else { "Hey chat, this is Iceman Live." }
             let path = if args.len() > 2 { args[2].clone() } else { "say_test.wav" }
             let voice = if args.len() > 3 { args[3].clone() } else { blood_live.speech.DEFAULT_VOICE }
             let ok = blood_live.speech.say_to_wav(text, path, voice)
@@ -59,7 +80,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.write_out("say-test: ${path} ${clip.sample_rate} Hz, ${n} samples, ${dur_ms} ms\n")?
             return 0u8
         }
-        std.sys.Stdio.write_out("usage: blood-live probe [frames] [out.raw]\n")?
+        std.sys.Stdio.write_out("usage: blood-live prep [voice] | live <target> [max_frames] [script] [voice] [model] | probe | stream-test | brain-test | opencode-test | say-test\n")?
         2u8
     }
 }

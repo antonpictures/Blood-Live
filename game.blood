@@ -1,0 +1,132 @@
+namespace blood_live.game
+
+/// The gameplay clip is decoded by a child ffmpeg (external tool, like the camera)
+/// into raw 800x520 RGBA frames and handed to the render loop through a small
+/// bounded queue. The clip loops forever; the render loop takes one frame per
+/// video frame so playback stays at 30 fps.
+pub const GAME_W: u64 = 800u64
+pub const GAME_H: u64 = 520u64
+pub const GAME_BYTES: u64 = 800u64 * 520u64 * 4u64
+pub const GAME_CLIP: str = "assets/game/gameplay.mp4"
+pub const GAME_EXT: str = "mp4"
+/// How far the decoder may run ahead of the render loop (frames).
+pub const MAX_QUEUED: u64 = 3u64
+
+pub struct GameQ {
+    frames: Vec<Vec<u8>>
+    closed: bool = false
+}
+
+pub fn new_queue() -> std.sync.Shared<std.sync.Mutex<GameQ>> {
+    std.sync.Shared.new_mutex<GameQ>(GameQ { frames: [] })
+}
+
+fn q_closed(q: std.sync.Shared<std.sync.Mutex<GameQ>>) -> bool {
+    std.sync.Shared.with_mutex<GameQ, bool>(q, |mut g: GameQ| -> bool { g.closed })
+}
+
+fn q_len(q: std.sync.Shared<std.sync.Mutex<GameQ>>) -> u64 {
+    std.sync.Shared.with_mutex<GameQ, u64>(q, |mut g: GameQ| -> u64 { g.frames.len() })
+}
+
+fn q_push(q: std.sync.Shared<std.sync.Mutex<GameQ>>, frame: Vec<u8>) {
+    std.sync.Shared.with_mutex<GameQ, ()>(q, |mut g: GameQ| {
+        g.frames.push(frame.clone())
+    })
+}
+
+pub fn close(q: std.sync.Shared<std.sync.Mutex<GameQ>>) {
+    std.sync.Shared.with_mutex<GameQ, ()>(q, |mut g: GameQ| { g.closed = true })
+}
+
+/// Drop the render loop's handle after the decoder task has been joined.
+pub fn release(move q: std.sync.Shared<std.sync.Mutex<GameQ>>) {
+    std.sync.Shared.release_mutex<GameQ>(move q)
+}
+
+/// Pop the next frame for the render loop; None while the decoder is catching up.
+pub fn next_frame(q: std.sync.Shared<std.sync.Mutex<GameQ>>) -> Option<Vec<u8>> {
+    std.sync.Shared.with_mutex<GameQ, Option<Vec<u8>>>(q, |mut g: GameQ| -> Option<Vec<u8>> {
+        if g.frames.len() == 0u64 { return Option.None }
+        let got: Option<Vec<u8>> = try { Option.Some { value: g.frames.remove(0u64)? } } catch { _ => Option.None }
+        got
+    })
+}
+
+/// True when the prepared gameplay clip exists on disk.
+pub fn clip_present() -> bool needs { std.sys.Fs } {
+    try { let _ = std.sys.Fs.lstat(GAME_CLIP)?; true } catch { _ => false }
+}
+
+pub fn decoder_cmd() -> std.sys.Command {
+    let cmd = std.sys.command("ffmpeg")
+    let args = [
+        "-hide_banner", "-nostats", "-loglevel", "error",
+        "-stream_loop", "-1", "-i", GAME_CLIP,
+        "-an", "-vf", "fps=30,scale=${GAME_W}:${GAME_H}:flags=bilinear",
+        "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1",
+    ]
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    cmd
+}
+
+/// Decoder task: owns the ffmpeg child, reads one full RGBA frame at a time and
+/// queues it, waiting for the render loop whenever the queue is full.
+pub fn feed_worker(move q: std.sync.Shared<std.sync.Mutex<GameQ>>, enabled: bool) needs { std.sys.Process, std.tasks.Tasks } {
+    defer std.sync.Shared.release_mutex<GameQ>(move q)
+    if !enabled { return }
+    let child_opt: Option<std.sys.IoChild> = try {
+        Option.Some { value: std.sys.spawn_io(decoder_cmd(), std.sys.SpawnOptions.piped())? }
+    } catch { _ => Option.None }
+    match child_opt {
+        Option.Some(child) => {
+            let scratch = std.bytes.Bytes.with_capacity(262144u64)
+            let frame: Vec<u8> = Vec.filled<u8>(GAME_BYTES, 0u8)
+            let filled: u64 = 0u64
+            // Unconsumed bytes in `scratch` start at `sc_off` (pipe reads are chunked,
+            // so a chunk can carry the tail of one frame and the head of the next).
+            let sc_off: u64 = 0u64
+            let done = false
+            while !done {
+                if q_closed(q) {
+                    done = true
+                } else if filled == 0u64 && q_len(q) >= MAX_QUEUED {
+                    let slept = try { std.tasks.sleep(std.time.millis(3))?; true } catch { _ => false }
+                    if !slept { done = true }
+                } else if sc_off >= scratch.len() {
+                    std.bytes.Bytes.clear(mut scratch)
+                    sc_off = 0u64
+                    let failed = false
+                    let n: u64 = try { child.read_stdout_some(mut scratch)? } catch { _ => { failed = true; 0u64 } }
+                    if failed || n == 0u64 {
+                        done = true
+                    }
+                } else {
+                    let view = scratch.view_of()
+                    let avail = view.len() - sc_off
+                    let want = GAME_BYTES - filled
+                    let take = if avail < want { avail } else { want }
+                    let k: u64 = 0u64
+                    while k < take {
+                        frame[filled + k] = view[sc_off + k]
+                        k += 1u64
+                    }
+                    filled += take
+                    sc_off += take
+                    if sc_off >= scratch.len() {
+                        std.bytes.Bytes.clear(mut scratch)
+                        sc_off = 0u64
+                    }
+                    if filled == GAME_BYTES {
+                        q_push(q, frame)
+                        filled = 0u64
+                    }
+                }
+            }
+            child.abort()
+        },
+        Option.None => {},
+    }
+}

@@ -1,0 +1,46 @@
+namespace blood_live.bits_tests
+
+test "bits.parse reads triggers, path and label and skips comments" {
+    let defs = blood_live.bits.parse("# drop config\nlove, Loved | bits/love.wav | I Love You Baby\n")
+    assert defs.len() == 1u64
+    assert defs[0].words.len() == 2u64
+    assert defs[0].words[0] == "love"
+    assert defs[0].words[1] == "loved"
+    assert defs[0].path == "bits/love.wav"
+    assert defs[0].label == "I Love You Baby"
+}
+
+test "bits.match_text fires when chat talks about love, not on other chat" {
+    let defs = blood_live.bits.parse("love, loves | bits/love.wav | I Love You Baby\n")
+    let hit = blood_live.bits.match_text(defs, "Hey I LOVE this stream")
+    match hit {
+        Option.Some(b) => { assert b.label == "I Love You Baby" }
+        Option.None => { assert false }
+    }
+    let missing = blood_live.bits.match_text(defs, "nice setup George")
+    match missing {
+        Option.Some(b) => { assert false }
+        Option.None => { assert true }
+    }
+}
+
+test "bits.overlay mixes a drop over speech with saturating add" {
+    let out: Vec<i16> = []
+    out.push(1000i16)
+    out.push(2000i16)
+    out.push(3000i16)
+    out.push(4000i16)
+    let clip: Vec<i16> = []
+    clip.push(500i16)
+    clip.push(500i16)
+    let pos = blood_live.bits.overlay(mut out.items.slice_mut(0u64, out.len()), clip.view_of(), 0u64)
+    assert pos == 2u64
+    assert out[0] == 1500i16 && out[1] == 2500i16 && out[2] == 3000i16
+    let loud: Vec<i16> = []
+    loud.push(30000i16)
+    let big: Vec<i16> = []
+    big.push(10000i16)
+    let p2 = blood_live.bits.overlay(mut loud.items.slice_mut(0u64, loud.len()), big.view_of(), 0u64)
+    assert p2 == 1u64
+    assert loud[0] == 32767i16
+}

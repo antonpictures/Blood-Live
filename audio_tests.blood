@@ -26,8 +26,44 @@ test "mixer renders a queued clip then silence in 1600-sample frames" {
     assert out[0] == 0i16
 }
 
+test "mixer remaining counts queued samples as they are rendered" {
+    let m = blood_live.audio.Mixer.new()
+    assert blood_live.audio.Mixer.remaining(m) == 0u64
+    let clip: Vec<i16> = Vec.filled<i16>(blood_live.audio.SAMPLES_PER_FRAME * 2u64, 7i16)
+    m.enqueue(clip)
+    assert blood_live.audio.Mixer.remaining(m) == blood_live.audio.SAMPLES_PER_FRAME * 2u64
+    let out: Vec<i16> = Vec.filled<i16>(blood_live.audio.SAMPLES_PER_FRAME, 0i16)
+    m.render(mut out.items.slice_mut(0u64, blood_live.audio.SAMPLES_PER_FRAME))
+    assert blood_live.audio.Mixer.remaining(m) == blood_live.audio.SAMPLES_PER_FRAME
+    m.render(mut out.items.slice_mut(0u64, blood_live.audio.SAMPLES_PER_FRAME))
+    assert blood_live.audio.Mixer.remaining(m) == 0u64
+}
+
 test "mixer ignores empty clips" {
     let m = blood_live.audio.Mixer.new()
     m.enqueue([])
     assert !m.is_speaking()
+}
+
+test "rms_level is zero for silence and tracks sample amplitude" {
+    let silence: Vec<i16> = Vec.filled<i16>(1600u64, 0i16)
+    assert blood_live.audio.rms_level(silence.view_of()) == 0.0
+    let half: Vec<i16> = Vec.filled<i16>(1600u64, 16384i16)
+    let lv = blood_live.audio.rms_level(half.view_of())
+    let d = lv - 0.5
+    assert d < 0.001 && d > -0.001
+}
+
+test "rms_level is unaffected by sample sign" {
+    let pos: Vec<i16> = Vec.filled<i16>(1600u64, 12000i16)
+    let neg: Vec<i16> = Vec.filled<i16>(1600u64, -12000i16)
+    let a = blood_live.audio.rms_level(pos.view_of())
+    let b = blood_live.audio.rms_level(neg.view_of())
+    let d = a - b
+    assert d < 0.0001 && d > -0.0001
+}
+
+test "rms_level of an empty block is zero" {
+    let empty: Vec<i16> = []
+    assert blood_live.audio.rms_level(empty.view_of()) == 0.0
 }

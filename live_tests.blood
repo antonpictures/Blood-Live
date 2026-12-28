@@ -10,3 +10,76 @@ test "parse_script reads handle and text pairs" {
 test "parse_script tolerates an empty script" {
     assert blood_live.live.parse_script("").len() == 0u64
 }
+
+test "parse_event_line reads join, comment, like and gift events" {
+    let join = blood_live.live.parse_event_line("1700000000000|join|likevis|Likevis Jackson")
+    match join {
+        Option.Some(ev) => {
+            assert ev.kind == blood_live.live.EV_JOIN
+            assert ev.handle == "likevis"
+            assert ev.display == "Likevis Jackson"
+            assert ev.label == "joined the LIVE"
+        },
+        Option.None => { assert false }
+    }
+    let comment = blood_live.live.parse_event_line("1700000000100|comment|bob|hello there")
+    match comment {
+        Option.Some(ev) => {
+            assert ev.kind == blood_live.live.EV_COMMENT
+            assert ev.text == "hello there"
+        },
+        Option.None => { assert false }
+    }
+    let like = blood_live.live.parse_event_line("1700000000200|like|mia|Mia|12")
+    match like {
+        Option.Some(ev) => {
+            assert ev.kind == blood_live.live.EV_LIKE
+            assert ev.count == 12u64
+            assert ev.label == "sent 12 likes"
+        },
+        Option.None => { assert false }
+    }
+    let gift = blood_live.live.parse_event_line("1700000000300|gift|sam|Sam|Rose|3")
+    match gift {
+        Option.Some(ev) => {
+            assert ev.kind == blood_live.live.EV_GIFT
+            assert ev.text == "Rose"
+            assert ev.count == 3u64
+        },
+        Option.None => { assert false }
+    }
+}
+
+test "parse_event_line rejects junk" {
+    assert blood_live.live.parse_event_line("").is_none()
+    assert blood_live.live.parse_event_line("no pipes here").is_none()
+    assert blood_live.live.parse_event_line("1700000000000|unknown|a|b").is_none()
+}
+
+test "next_pending_event greets joins first (even behind owner chat) and merges a burst" {
+    let pending: Vec<blood_live.live.ViewerEvent> = []
+    pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_OWNER, handle: "igeorgeanton", display: "George", text: "hello", label: "", count: 0u64, ts_ms: 900u64 })
+    pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_COMMENT, handle: "c", display: "c", text: "hi", label: "", count: 0u64, ts_ms: 950u64 })
+    pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_JOIN, handle: "a", display: "Alice", text: "", label: "joined the LIVE", count: 0u64, ts_ms: 1000u64 })
+    pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_JOIN, handle: "b", display: "Bob", text: "", label: "joined the LIVE", count: 0u64, ts_ms: 1200u64 })
+    let first = blood_live.live.next_pending_event(mut pending)
+    match first {
+        Option.Some(ev) => {
+            assert ev.kind == blood_live.live.EV_JOIN
+            assert ev.display == "Alice, Bob"
+            assert ev.count == 2u64
+        }
+        Option.None => { assert false }
+    }
+    let second = blood_live.live.next_pending_event(mut pending)
+    match second {
+        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_COMMENT && ev.text == "hi" }
+        Option.None => { assert false }
+    }
+    let third = blood_live.live.next_pending_event(mut pending)
+    match third {
+        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_OWNER && ev.text == "hello" }
+        Option.None => { assert false }
+    }
+    assert pending.len() == 0u64
+}

@@ -1,0 +1,26 @@
+# ICEMAN's abilities — read by abilities.blood and appended to the reply prompt.
+# One ability per line, short so the list is quick to read aloud.
+Hear you when you speak into the microphone and understand it
+Talk back out loud to you and the LIVE audience
+Greet viewers by name when they join the LIVE
+Remember TikTok viewers who joined or interacted with us across streams
+Welcome returning viewers back and say I remember them
+Invite viewers to join you LIVE
+Answer viewer comments in real time
+Play Fred-style sound drops when chat or the owner mentions a trigger word, like love
+Thank viewers for likes, follows, shares and gifts
+Start a presentation on command: Dell game, Anton Suits, BTC or ICEMAN
+Stop a presentation on command
+Pause a presentation when you talk to me, then resume it
+Pause or resume promotions for a set time or until you say start
+List the programmed shows and the station products
+Add, remove or reorder presentations in the programme
+Switch the host character and voice for each presentation
+Bring out Benji the suit host, or switch between ICEMAN and Benji by name
+Show photo cards: Susan Dell, Bitcoin, Sam Bankman-Fried
+Show big pop-up subtitles synced to the voice
+Move the host's mouth in sync with the speech
+Show you full-screen on camera behind the station
+Keep admin control strict to accounts in admins.txt
+Explain TikTok LIVE tools, League and LIVE Fest
+What I cannot do: send chat as you, invite guests to Multi-guest or Co-host, join other LIVEs, browse websites, play music, take payments

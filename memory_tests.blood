@@ -1,0 +1,56 @@
+namespace blood_live.memory_tests
+
+test "memory.parse_line reads a saved person line" {
+    let p = blood_live.memory.parse_line("lynette.maxwell8|lynettenmaxwell7|1000|2000|3|1|0|1|0|0|hello Iceman")
+    match p {
+        Option.Some(v) => {
+            assert v.handle == "lynette.maxwell8"
+            assert v.display == "lynettenmaxwell7"
+            assert v.joins == 3u64
+            assert v.comments == 1u64
+            assert v.follows == 1u64
+            assert v.last_text == "hello Iceman"
+        }
+        Option.None => { assert false }
+    }
+    let bad = blood_live.memory.parse_line("not enough parts")
+    match bad {
+        Option.Some(v) => { assert false }
+        Option.None => { assert true }
+    }
+}
+
+test "memory.record keeps one row per handle, moves newest last and counts events" {
+    let people: Vec<blood_live.memory.Person> = []
+    let p1 = blood_live.memory.record(people, "tealheart", "TealHeart", "join", "", 100u64)
+    let p2 = blood_live.memory.record(p1, "tealheart", "TealHeart", "comment", "I love this", 200u64)
+    let p3 = blood_live.memory.record(p2, "Bubba", "Bubba", "join", "", 300u64)
+    let p4 = blood_live.memory.record(p3, "tealheart", "", "like", "", 400u64)
+    assert p4.len() == 2u64
+    assert p4[0].handle == "Bubba"
+    assert p4[1].handle == "tealheart"
+    assert p4[1].joins == 1u64
+    assert p4[1].comments == 1u64
+    assert p4[1].likes == 1u64
+    assert p4[1].last_text == "I love this"
+    assert blood_live.memory.has(p4, "TEALHEART")
+    assert !blood_live.memory.has(p4, "nobody")
+}
+
+test "memory.summary lists remembered people newest first with last words" {
+    let people: Vec<blood_live.memory.Person> = []
+    let p1 = blood_live.memory.record(people, "pablo", "Pablo Rodriguez", "join", "", 10u64)
+    let p2 = blood_live.memory.record(p1, "pablo", "Pablo Rodriguez", "comment", "hey Iceman", 20u64)
+    let s = blood_live.memory.summary(p2, 30u64)
+    assert s.contains("pablo")
+    assert s.contains("Pablo Rodriguez")
+    assert s.contains("c1")
+    assert s.contains("hey Iceman")
+    assert s.contains("1 remembered")
+    assert blood_live.memory.summary(people, 30u64) == ""
+}
+
+test "memory.clean strips separators and line breaks" {
+    let c = blood_live.memory.clean("hi|there\nyou\rrock", 40u64)
+    assert c == "hi there you rock"
+}

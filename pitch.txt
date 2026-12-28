@@ -1,0 +1,35 @@
+# GEORGE ANTON LIVE — continuous pitch script (Dario) for Dell Datacenter Evasion.
+# One spoken segment per line: [face]|[tag]|<text>.
+#   face (optional): Dario expression — 0 neutral, 1 surprised, 2 playful, 3 warm,
+#     4 happy, 5 laughing, 6 curious, 7 excited, 8 serious, 9 empathetic.
+#   tag (optional): "susan" shows Susan Dell's photo instead of the gameplay panel
+#     while this line is spoken. Leave it out for gameplay lines.
+# No off-platform links, no payment prompts.
+# Lines play in order and loop forever. After editing: ./blood-live prep  then restart.
+7|Yo chat, welcome to George Anton Live! I have got something brand new for you tonight. It is a game called Dell Datacenter Evasion.
+2|This thing came out yesterday. Anton Pictures built it, and we are going to dive into it right now.
+6|susan|So here is the setup. You fly Susan Dell across the city, and you drop computers on the people who actually need them.
+3|susan|That is Susan Dell, and her foundation is all about children, homes, and local AI. She is against data centers, and that is the whole point of this game.
+8|susan|She says computers belong in homes, schools, libraries, and community centers, with real people around them. Not stacked up in some data center. With families, with kids.
+4|susan|Every computer you drop on a home or a school is another kid connected, and that is exactly what her foundation is about. Keep that in mind while you play.
+3|Drop them on homes. Drop them on schools, libraries, and community centers. That is the whole point: get computers to real people.
+8|But listen carefully. Do not drop on a data center. Never drop on a data center. It is the one place the computers are not supposed to go.
+4|If you drop one there, it is wrong, it costs you a laptop, and it resets your combo. So keep your eyes on the ground, chat.
+1|Oh, and the AI Czar has permit drones flying around. You have to dodge those too.
+7|Grab the golden open source pickups when they show up. They charge your Overdrive, and that is when the run gets really good.
+2|Chain your drops and your combo climbs. The max is times ten. Get it up to ten and you are playing like a pro.
+6|Controls are easy. Space or tap to flap. X to drop a computer. P to pause, M to mute. That is literally it.
+3|The tagline says it best: local AI first, power to the people. That is what the whole game is about.
+8|It sounds like a joke, and it is funny, but it is also a real little arcade game about where computers should actually end up.
+4|Before I give you my favorite tips, drop a comment and tell me: are you playing right now? Say hi in the chat, I read every message.
+1|If you like the show, follow and come join me live. I am here talking to the chat, and I want to hear from you.
+6|Quick question for chat: what would you drop first, a laptop on a home, a school, or a library? Tell me in the comments.
+3|By the way, this is game one of five. If you all like this one, more games are coming, so you have got something to look forward to.
+4|Play it while the stream is running, then come back and tell me your high score in the comments.
+6|Who is playing right now? Drop your best score in chat. I want to see something embarrassing from you.
+7|If you are watching from the For You page, say hello in the comments and tell me what city you are in. Let us see who is in the room tonight.
+3|Tell the one friend who still buys laptops from a data center about Dell Datacenter Evasion. You know exactly who I mean.
+1|Quick tip: line up your drop early. Wait until the house is right under you, then hit X. Do not panic flap at the last second.
+5|And if you smash a laptop on a data center roof, that is on you. Do not come crying to me, I warned you.
+7|Score, combo, Overdrive. Homes, schools, libraries, community centers. Drop a comment and let us keep this going, chat.
+8|One more thing before I loop: this is a funny little game with a good message. Stay in the chat, follow, and tell me your high score in the comments, chat.

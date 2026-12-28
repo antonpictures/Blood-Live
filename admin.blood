@@ -1,0 +1,246 @@
+namespace blood_live.admin
+
+/// Natural-language commands from the station's admin TikTok accounts.
+/// The admin types a normal sentence ("stop the promotion for 5 minutes",
+/// "put the suit show first", "remove the BTC announcement", "list shows")
+/// and the parser below turns it into an action for the live loop.
+pub const ACTION_NONE: u64 = 0u64
+pub const ACTION_STOP_TIMED: u64 = 1u64
+pub const ACTION_STOP_MANUAL: u64 = 2u64
+pub const ACTION_START: u64 = 3u64
+pub const ACTION_ADD: u64 = 4u64
+pub const ACTION_REMOVE: u64 = 5u64
+pub const ACTION_FIRST: u64 = 6u64
+pub const ACTION_LAST: u64 = 7u64
+pub const ACTION_SLOT: u64 = 8u64
+pub const ACTION_LIST: u64 = 9u64
+pub const ACTION_PRODUCTS: u64 = 10u64
+pub const ACTION_PRESENT: u64 = 11u64
+pub const ACTION_STOP_PRESENT: u64 = 12u64
+
+pub struct AdminCommand {
+    pub kind: u64
+    pub minutes: u64 = 0u64
+    pub show_ix: u64 = 0u64
+}
+
+fn has_any(low: str, words: [str]) -> bool {
+    for w in words {
+        if std.text.contains(low, w) { return true }
+    }
+    false
+}
+
+pub fn is_admin_in(raw: str, handle: str) -> bool {
+    let h = std.text.lower(handle.trim())
+    for line in raw.split("\n") {
+        let t = line.trim()
+        if t.len() == 0u64 { continue }
+        if t.byte(0u64) == 35u8 { continue }
+        let n = std.text.lower(t)
+        let name = if n.len() > 1u64 && n.byte(0u64) == 64u8 { n[1u64..n.len()].clone() } else { n.clone() }
+        if name == h { return true }
+    }
+    false
+}
+
+/// True when `handle` is listed in admins.txt (one TikTok handle per line,
+/// optional leading @, # comments and blank lines ignored).
+pub fn is_admin(handle: str) -> bool needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text("admins.txt")? } catch { _ => "igeorgeanton\ngeorgeanton\n" }
+    is_admin_in(raw, handle)
+}
+
+fn first_number(low: str) -> u64 {
+    let i: u64 = 0u64
+    while i < low.len() {
+        let b = low.byte(i)
+        if b >= 48u8 && b <= 57u8 {
+            let start = i
+            while i < low.len() && low.byte(i) >= 48u8 && low.byte(i) <= 57u8 { i += 1u64 }
+            return std.num.parse_u64(low[start..i]) ?? 0u64
+        }
+        i += 1u64
+    }
+    if std.text.contains(low, "ten") { return 10u64 }
+    if std.text.contains(low, "five") { return 5u64 }
+    if std.text.contains(low, "two") { return 2u64 }
+    if std.text.contains(low, "three") { return 3u64 }
+    if std.text.contains(low, "one") { return 1u64 }
+    0u64
+}
+
+/// Find the show whose name/title/alias appears earliest in the sentence.
+pub fn find_show(packs: Vec<blood_live.schedule.ShowPack>, text: str) -> Option<u64> {
+    let low = std.text.lower(text)
+    let best_ix: u64 = u64.MAX
+    let best_pos: u64 = u64.MAX
+    let i: u64 = 0u64
+    while i < packs.len() {
+        let found_pos = u64.MAX
+        let aliases = std.text.lower(packs[i].aliases)
+        for a in aliases.split(",") {
+            let t = a.trim()
+            if t.len() == 0u64 { continue }
+            let pos = try { std.text.find(low, t)? } catch { _ => u64.MAX }
+            if pos < found_pos { found_pos = pos }
+        }
+        let title_low = std.text.lower(packs[i].title)
+        for a in title_low.split(" ") {
+            if a.len() < 3u64 { continue }
+            let pos = try { std.text.find(low, a)? } catch { _ => u64.MAX }
+            if pos < found_pos { found_pos = pos }
+        }
+        let nm = std.text.lower(packs[i].name)
+        let npos = try { std.text.find(low, nm)? } catch { _ => u64.MAX }
+        if npos < found_pos { found_pos = npos }
+        if found_pos < best_pos {
+            best_pos = found_pos
+            best_ix = i
+        }
+        i += 1u64
+    }
+    if best_ix == u64.MAX { Option.None } else { Option.Some { value: best_ix } }
+}
+
+pub fn pos_in(rotation: Vec<u64>, ix: u64) -> u64 {
+    let i: u64 = 0u64
+    while i < rotation.len() {
+        if rotation[i] == ix { return i }
+        i += 1u64
+    }
+    u64.MAX
+}
+
+/// Persist the current rotation to schedule.txt (one show folder per line).
+pub fn save_schedule(rotation: Vec<u64>, packs: Vec<blood_live.schedule.ShowPack>) -> bool needs { std.sys.Fs } {
+    let bytes: Vec<u8> = []
+    for ix in rotation {
+        let name = packs[ix].name
+        let j: u64 = 0u64
+        while j < name.len() {
+            bytes.push_byte(name.byte(j))
+            j += 1u64
+        }
+        bytes.push_byte(10u8)
+    }
+    try { let _ = std.sys.Fs.write("schedule.txt", bytes)?; true } catch { _ => false }
+}
+
+pub fn lineup_text(rotation: Vec<u64>, packs: Vec<blood_live.schedule.ShowPack>) -> str {
+    let parts: Vec<str> = []
+    let n: u64 = 1u64
+    for ix in rotation {
+        parts.push("${n}. ${packs[ix].title}")
+        n += 1u64
+    }
+    if parts.len() == 0u64 { return "PROGRAMMING: (empty)" }
+    let joined = std.text.join(parts, " → ")
+    "PROGRAMMING: ${joined}"
+}
+
+/// One-line menu of every show that has an on-air offer (the link/price pill text).
+pub fn products_text(rotation: Vec<u64>, packs: Vec<blood_live.schedule.ShowPack>) -> str {
+    let parts: Vec<str> = []
+    for ix in rotation {
+        let p = packs[ix]
+        if p.link.len() > 0u64 {
+            parts.push("${p.title} — ${p.link}")
+        }
+    }
+    if parts.len() == 0u64 { return "PRODUCTS: (none)" }
+    let joined = std.text.join(parts, " | ")
+    "PRODUCTS: ${joined}"
+}
+
+pub fn parse(text: str, packs: Vec<blood_live.schedule.ShowPack>) -> AdminCommand {
+    let low = std.text.lower(text.trim())
+    if low.len() == 0u64 { return AdminCommand { kind: ACTION_NONE } }
+
+    let stop_words = ["stop", "pause", "hold", "no more", "don't sell", "dont sell", "cut the", "break"]
+    let promo_words = ["promotion", "promoting", "promo", "selling", "sell", "sales", "advertising", "advertise", "ads", "advert", "pitch", "offers", "offer", "product", "whatever"]
+    let start_words = ["start", "resume", "continue", "back to selling", "sell again", "promote again", "go back", "turn on"]
+    let show_words = ["show", "programme", "program", "product", "block", "programming"]
+    let show_opt = find_show(packs, text)
+    let show_start_words = ["start", "play", "run", "begin", "launch", "do the", "give me", "show me", "put on"]
+    let promo_only_words = ["promotion", "promoting", "promo", "advertising", "advertise", "ads", "advert", "discount", "offer"]
+
+    // 0. On-demand presentations: one show, one pass, then back to "just us" idle host.
+    //    Accepts natural wording: "start the presentation with the bitcoin",
+    //    "bitcoin announcement", "start selling suits", "start the game", "stop the presentation".
+    if has_any(low, stop_words) && (has_any(low, ["presentation", "presenting", "script"]) || (show_opt is .Some(ix) && !has_any(low, promo_words))) {
+        return AdminCommand { kind: ACTION_STOP_PRESENT }
+    }
+    if has_any(low, show_start_words) {
+        if show_opt is .Some(ix) {
+            if !has_any(low, promo_only_words) {
+                return AdminCommand { kind: ACTION_PRESENT, show_ix: ix }
+            }
+        }
+    }
+    if show_opt is .Some(ix) {
+        let aliases = std.text.lower(packs[ix].aliases)
+        let hits: u64 = 0u64
+        for a in aliases.split(",") {
+            let t = a.trim()
+            if t.len() > 0u64 && std.text.contains(low, t) { hits += 1u64 }
+        }
+        let scheduling_words = ["add", "remove", "delete", "drop", "move", "put", "reorder", "disable", "enable"]
+        // "Hey Benji, what about the suits?" is the owner addressing the host — not a start
+        // command. He is brought out live by name; "start Benji/selling suits" still pitches.
+        let addressing_benji = packs[ix].name == "anton-suits" && std.text.contains(low, "benji")
+        if hits >= 2u64 && !has_any(low, scheduling_words) && !addressing_benji {
+            return AdminCommand { kind: ACTION_PRESENT, show_ix: ix }
+        }
+    }
+
+    // 1. Promotion pause / resume.
+    if has_any(low, stop_words) && (has_any(low, promo_words) || low == "stop" || low == "pause" || low == "hold") {
+        if std.text.contains(low, "until") || std.text.contains(low, "till i") {
+            return AdminCommand { kind: ACTION_STOP_MANUAL, minutes: 0u64 }
+        }
+        let mins = first_number(low)
+        let final_mins = if mins == 0u64 { 5u64 } else { mins }
+        return AdminCommand { kind: ACTION_STOP_TIMED, minutes: final_mins }
+    }
+    if low == "start" || low == "resume" || std.text.contains(low, "start again") || std.text.contains(low, "go again")
+        || (has_any(low, start_words) && has_any(low, promo_words)) {
+        return AdminCommand { kind: ACTION_START }
+    }
+
+    // 2. Line-up changes (add / remove / move / slot).
+    if show_opt is .Some(ix) {
+        let changing = has_any(low, ["remove", "delete", "drop", "take off", "disable", "turn off", "off the air", "stop showing", "don't show", "add", "enable", "include", "put back", "bring back", "move", "first", "last", "slot", "position", "number", "reorder"])
+        if changing {
+            if has_any(low, ["remove", "delete", "drop", "take off", "disable", "turn off", "off the air", "stop showing", "don't show"]) {
+                return AdminCommand { kind: ACTION_REMOVE, show_ix: ix }
+            }
+            if has_any(low, ["add", "enable", "include", "put back", "bring back"]) {
+                return AdminCommand { kind: ACTION_ADD, show_ix: ix }
+            }
+            if has_any(low, ["first", "start with", "begin with"]) {
+                return AdminCommand { kind: ACTION_FIRST, show_ix: ix }
+            }
+            if has_any(low, ["last", "at the end", "to the end"]) {
+                return AdminCommand { kind: ACTION_LAST, show_ix: ix }
+            }
+            if has_any(low, ["slot", "position", "number", "place"]) {
+                let n = first_number(low)
+                if n > 0u64 { return AdminCommand { kind: ACTION_SLOT, show_ix: ix, minutes: n } }
+            }
+        }
+    }
+
+    // 3. Asking what is on the programme or what products exist.
+    let changing_words = has_any(low, ["add", "remove", "delete", "drop", "move", "put", "reorder", "order", "enable", "disable"])
+    let wants_products = has_any(low, ["list products", "product list", "what products", "what do you have", "what have you got", "catalog", "catalogue", "menu"])
+    if wants_products && !changing_words {
+        return AdminCommand { kind: ACTION_PRODUCTS }
+    }
+    let wants_list = has_any(low, ["list", "what's on", "what is on", "whats on", "lineup", "line-up", "schedule", "programme", "program", "programming", "shows"])
+    if wants_list && !changing_words {
+        return AdminCommand { kind: ACTION_LIST }
+    }
+    let _ = show_words
+    AdminCommand { kind: ACTION_NONE }
+}

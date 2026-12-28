@@ -1,0 +1,77 @@
+namespace blood_live.bits
+
+/// Fred Norris-style sound drops ("bits"): when a viewer comment or the owner's
+/// speech mentions a trigger word, the station plays a short clip right over the
+/// live audio. Configured in bits.txt as:
+///   trigger words (comma separated) | wav path | label
+pub const BITS_PATH: str = "bits.txt"
+/// Frames (30 fps) between two plays of the same trigger, so chat spam can't machine-gun it.
+pub const BIT_COOLDOWN_FRAMES: u64 = 180u64
+
+pub struct Bit {
+    pub words: Vec<str>
+    pub path: str
+    pub label: str
+}
+
+/// Read bits.txt into Bit definitions. Blank lines and `#` comments are skipped.
+pub fn parse(text: str) -> Vec<Bit> {
+    let out: Vec<Bit> = []
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line.len() == 0u64 { continue }
+        if line.byte(0u64) == 35u8 { continue }
+        let parts = line.split("|")
+        if parts.len() < 3u64 { continue }
+        let words: Vec<str> = []
+        for w in parts[0].split(",") {
+            let lw = std.text.lower(w.trim())
+            if lw.len() > 0u64 { words.push(lw.clone()) }
+        }
+        if words.len() == 0u64 { continue }
+        out.push(Bit { words, path: parts[1].trim().clone(), label: parts[2].trim().clone() })
+    }
+    out
+}
+
+pub fn load() -> Vec<Bit> needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text(BITS_PATH)? } catch { _ => "" }
+    parse(raw)
+}
+
+/// First configured bit whose trigger word appears in the text.
+pub fn match_text(defs: Vec<Bit>, text: str) -> Option<Bit> {
+    let low = std.text.lower(text)
+    if low.len() == 0u64 { return Option.None }
+    for b in defs {
+        for w in b.words {
+            if std.text.contains(low, w) {
+                return Option.Some { value: Bit { words: b.words.clone(), path: b.path.clone(), label: b.label.clone() } }
+            }
+        }
+    }
+    Option.None
+}
+
+/// Decode a bit WAV into 48 kHz mono s16 PCM (empty on error).
+pub fn load_pcm(path: str) -> Vec<i16> needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(path)? } catch { _ => return [] }
+    blood_live.audio.pcm16_from_wav(bytes)
+}
+
+/// Mix a bit clip into `out` starting at `start` sample of the clip. The clip is
+/// laid over whatever speech is already in the frame (saturating sum), like a
+/// Fred drop under/over the host. Returns the clip position after this frame.
+pub fn overlay(mut out: [i16], clip: [i16], start: u64) -> u64 {
+    let n = out.len()
+    let i: u64 = 0u64
+    let p = start
+    while i < n && p < clip.len() {
+        let sum = out[i].to_i32() + clip[p].to_i32()
+        let clamped = if sum > 32767i32 { 32767i32 } else if sum < -32768i32 { -32768i32 } else { sum }
+        out[i] = clamped.to_i16()
+        i += 1u64
+        p += 1u64
+    }
+    p
+}

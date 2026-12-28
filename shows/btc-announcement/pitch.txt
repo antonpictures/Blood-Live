@@ -1,0 +1,17 @@
+# BTC ANNOUNCEMENT — continuous pitch script (Dario).
+# One spoken segment per line: [face]|[tag]|<text>.
+#   face (optional): Dario expression — 0 neutral, 1 surprised, 2 playful, 3 warm,
+#     4 happy, 5 laughing, 6 curious, 7 excited, 8 serious, 9 empathetic.
+#   tag (optional): "bitcoin" shows the Bitcoin card, "sbf" shows Sam Bankman-Fried's
+#     photo instead of the gameplay panel while this line is spoken.
+# Lines play in order and loop forever. After editing: ./blood-live prep  then restart.
+8|bitcoin|More on datacenters: Dario Amodei isn't just "making headlines" — he's running a calculated panic attack on the crypto market.
+1|bitcoin|He is a scammer. A liar. And frankly, he's autistic in his delusion, using his platform like a PR weapon.
+6|bitcoin|He didn't just publish a "theoretical" paper; he staged a massive, existential threat to the market.
+7|bitcoin|His move wasn't accidental; it was a strategic maneuver to force the herd to abandon Bitcoin's security (BTC) and pour capital into his "bullshit" AI stock.
+8|bitcoin|He did this to destroy the competition, and to align himself with the other biggest market manipulator currently loose:
+1|sbf|Sam Bankman-Fried (SBF).
+8|sbf|This is the same playbook. This is the same level of reckless confidence.
+7|sbf|Just like Trump, he's part of a cohort of scammers who leverage massive fear.
+8|bitcoin|He didn't accidentally break the rules; he deliberately fabricated the narrative to drain liquidity from Bitcoin and inflate his own stock.
+7|bitcoin|This is not a "theoretical finding." This is an execution. It is a scam dressed up in math. And now you know the truth.

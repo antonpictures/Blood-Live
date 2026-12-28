@@ -1,10 +1,13 @@
 # Blood Live
 
-An AI-hosted live stream on TikTok: one fixed character (DARIO, an AI host — clearly labelled
-"AI HOST · NOT THE REAL DARIO AMODEI"), auto-answering viewer comments, rendered and mixed
-in **100% Blood** and pushed to TikTok's RTMP ingest.
+An AI-hosted live stream on TikTok: a cast of clearly labelled AI characters — **ICEMAN**
+(the administrator and idle co-host), **DARIO**, and **BENJI** (the curious suit salesman
+and joke writer of Anton Suits) — auto-answering viewer comments, playing Fred-style sound
+drops, and running scripted product/radio bits. Video is rendered and audio mixed in
+**100% Blood** and pushed to TikTok's RTMP ingest.
 
-Separate codebase from Imperial Daily. Nothing is shared.
+Separate codebase from Imperial Daily; the optional clone-voice feature calls Imperial
+Daily's local voice API, and falls back to macOS `say` when it is not running.
 
 ## 100% Blood boundary
 
@@ -12,7 +15,7 @@ Every line of code we author is `.blood`. External tools are only *processes we 
 
 | External | Role | Why it exists |
 |---|---|---|
-| `ffmpeg` (subprocess) | H.264 (VideoToolbox) + AAC encode, FLV/RTMP push | Blood has no video encoder or RTMP stack. All rendering, pacing, audio mixing and encoding backpressure stay in Blood. Swap point: `stream.blood` (`encoder_cmd`). |
+| `ffmpeg` (subprocess) | H.264 (VideoToolbox) + AAC encode, FLV/RTMP push; decode of the looping gameplay clip to raw RGBA frames (`game.blood`) | Blood has no video encoder/RTMP stack/decoder. All rendering, pacing, audio mixing and encoding backpressure stay in Blood. Swap points: `stream.blood` (`encoder_cmd`), `game.blood` (`decoder_cmd`). |
 | `ollama` (localhost HTTP) | LLM (`Alice-7B-v0.1-GGUF:Q4_K_M` by default) | Blood has no inference engine. All prompt building, fencing and reply shaping are Blood (`brain.blood`). |
 | macOS `say` (OS tool) | TTS → 48 kHz WAV | Stand-in voice until a Kokoro server is wired in (`speech.blood` is the seam). WAV decoding/mixing is Blood (`audio.blood`). |
 | libc `mkfifo`/`unlink` | audio FIFO for ffmpeg | Declared as an `extern service Posix` in `stream.blood`; no C source is written or compiled. |
@@ -34,21 +37,160 @@ blood run . -- say-test "Hey chat, this is Blood Live." say_test.wav
 
 # Phase 1 solo host (local demo)
 blood run . -- live live.flv 900 "viewer42:Hey Dario, what is Blood Live?"
-# -> live.flv: 1280x720@30 H.264 + AAC48k, real reply spoken and captioned
+# -> live.flv: 1080x1920@30 H.264 + AAC48k, real reply spoken and captioned
 
 # To go live: pass your TikTok stream URL + key (from TikTok LIVE Studio) instead of a file
 blood run . -- live "rtmps://.../<stream-key>" 1800 "viewer:comment|viewer2:another"
+
+# Pre-render every scheduled show's pitch script to cached voice clips (after editing pitch.txt)
+blood run . -- prep
+
+# Switch the single-show fallback in active_show.txt (presentations use schedule.txt)
+blood run . -- use anton-suits
 ```
 
 `live` arguments: `<target> [max_frames] [script] [voice] [model]`.
+
+## Shows and programming
+
+The station runs in **"just us" idle mode** by default: the creator's camera is the main
+picture, the AI co-host is small, nothing is sold and no scripted pitch loops. The AI
+greets joiners, answers comments, reacts to likes/follows/shares/gifts, and makes neutral
+host chatter when the room is quiet. Presentations (the show packs under `shows/<name>/`)
+are played **only when an admin asks for one**, one pass, then the station returns to idle:
+
+- `start the presentation with the bitcoin`
+- `start the presentation selling suits`
+- `start the presentation with the data center game`
+- `stop the presentation`
+
+`programming.md` / `programming.csv` list the presentation catalogue (Dell game, Anton
+Suits, BTC Announcement, archived paid versions). `STATION` writes `schedule.txt` (one
+show folder per line) and `prep` caches every show's voice clips. Each show pack has its
+own host, voice, brand, link, panel and job; idle replies give the AI the station's whole
+product menu from `catalog.txt`. `active_show.txt` / `blood-live use <name>` remain as the
+single-show fallback when `schedule.txt` is missing.
+
+Each show folder carries its own `pitch.txt`, `job.txt`, `link.txt`, `character.txt`,
+`brand.txt`, `voice.txt` and `panel.txt` (see the table below). It may also carry a
+`clips/` folder of pre-rendered WAVs named by the same voice+text hash as `pitch/`
+(`pitch.show_clip_path`); those are preferred over the cache and never overwritten by
+`prep`. `shows/anton-suits/clips/` holds the 24 Anton Suits pitch lines rendered with
+the cloned George voice (Chatterbox-Turbo) for BENJI, the curious suit host. A show can
+also carry `clone_voice.txt` (an Imperial Daily local voice-profile id) so live replies
+use the same clone voice through `clone_tts.py`, with `voice.txt` kept as the hash key
+and macOS `say` fallback. `stay_on.txt` = `1` makes a show loop and stay on air (Benji)
+instead of returning to ICEMAN after one pitch pass.
+
+## The show (continuous pitch + chat interrupts)
+
+With no comments coming in, the host presents continuously: each line of `pitch.txt`
+is spoken from a cached WAV (no LLM calls while talking), the caption and face follow
+the line, and the script loops forever. When a viewer joins, comments, likes, follows,
+shares or sends a gift (events from `/tmp/blood-live-events.txt`), the reply from the
+brain worker **cuts the pitch mid-line** and plays instead; after the interaction the
+host waits for a human answer, then the pitch resumes at the next line. The LLM reply
+also sees the last pitch line that was on air.
+
+Editable show files in the active show folder (or working directory):
+
+| File | Meaning |
+|---|---|
+| `pitch.txt` | Continuous script, one line per segment: `[face]\|[tag]\|<text>`. `face` is an optional expression index (Dario 0–9, Benji 0–11). `tag` is optional: `susan` swaps the gameplay panel for Susan Dell's photo, `bitcoin` for the Bitcoin card, `sbf` for Sam Bankman-Fried's photo while that line plays. `#` lines are comments. |
+| `job.txt` | Today's product facts/tone, read on every chat reply (`brain.blood`). Edit it live and the next reply follows it. |
+| `character.txt` | Opening host: `iceman` for the AI administrator/idle co-host, `dario` for Dario/Dell/BTC, `benji` for BENJI (Anton Suits). The preview pill switches live. |
+| `link.txt` | Yellow-on-black call-to-action pill under the panel (empty = hidden), drawn verbatim. |
+| `brand.txt` | Header plate text (`GEORGE ANTON LIVE`, `ANTON SUITS`). |
+| `voice.txt` | macOS `say` voice name for the show (fallback `DEFAULT_VOICE`). |
+| `panel.txt` | `game` shows the looping gameplay panel; `none` hides it (e.g. a host-only show). |
+| `engage.txt` | Optional interaction rules for the brain when viewers join, like, follow, share or send gifts. |
+| `clips/` | Optional pre-rendered pitch WAVs (same voice+text hash as `pitch/`); preferred over `pitch/` and never overwritten by `prep`. Dell uses Kokoro `am_michael` (male US), Anton Suits (Benji) uses the cloned George voice, BTC Announcement uses female Kokoro `af_bella`. Generated clips are kept out of git; `prep` rebuilds them. |
+| `clone_voice.txt` | Optional local voice-clone profile id (Imperial Daily / Chatterbox API via `clone_tts.py`). Live replies for that show use the clone voice; falls back to `voice.txt` / macOS `say` if unavailable. |
+| `stay_on.txt` | Optional `1`: the show stays on air and loops its pitch (Benji) until stopped, instead of returning to ICEMAN after one pass. |
+
+### Interactive host (joins, likes, follows, shares, gifts)
+
+`chat_bridge_tt.py` writes ordered activity lines to `/tmp/blood-live-events.txt`
+(`<epoch_ms>|join|...`, `comment`, `like`, `follow`, `share`, `gift`) and Blood Live
+reads them each frame (`live.parse_event_line`). Comments always go first; a burst of
+joins within 2.5 s becomes one greeting naming up to 4 people. The brain generates the
+greeting with the currently on-air show's character/job/voice (`brain.event_turn` +
+`engage.txt`), e.g. greeting a new viewer by name twice and inviting them to join the
+LIVE. After any interaction the host pauses the scripted pitch for 12 s
+(`live.HOLD_FRAMES = 360` at 30 fps) waiting for a human answer; any new activity resets
+the pause, and if nobody responds the pitch resumes from the next line.
+
+### Admin control from TikTok chat
+
+Accounts listed in `admins.txt` (one TikTok handle per line, default
+`igeorgeanton` and `georgeanton`) can control the station by typing normal sentences
+in TikTok chat or in TikTok LIVE Studio's chat box:
+
+- "start the presentation with the bitcoin" / "start the presentation selling suits" /
+  "start the presentation with the data center game" → plays that one presentation once
+- "stop the presentation"
+- "stop the promotion" → pauses selling/hides the pill for 5 minutes (auto-resume)
+- "stop the promotion for 10 minutes" → timed pause
+- "stop the promotion until I tell you to start" → stays paused until "start the promotion"
+- "start the promotion" / "resume"
+- "put the BTC announcement first", "move the suit show to slot 2", "put the suit show last"
+- "add <show> to programming", "remove <show> from programming"
+- "list shows" / "what's on the programming?"
+- "list products" / "what do you have?" → lists the paid offers from the catalogue
+- Admin commands are accepted **only as chat text** from accounts in `admins.txt`. The
+  microphone/voice is never a command channel and viewers/guests are never admins.
+- Every reply prompt also gets `catalog.txt` (the station's whole product menu: suit,
+  $1 game, data-center message) so the host can switch products naturally in chat.
+
+Parsing lives in `admin.blood` (`parse`, `find_show`, `pos_in`, `lineup_text`,
+`save_schedule`). While promotions are paused the pitch and price pill are off, the host
+still greets/answers viewers, and after 30 s of silence it starts neutral non-selling
+chatter. The rotation is saved back to `schedule.txt`; `STATION` keeps an existing
+`schedule.txt` unless `programming.csv` is newer.
+
+`prep` synthesizes every `pitch.txt` line to `pitch/<hash>.wav` (voice + text hash, so
+edits never play a stale clip). `live` reuses the cache and only synthesizes a missing
+line once.
+
+### Gameplay panel and Susan photo
+
+When `assets/game/gameplay.mp4` exists, a looping gameplay panel (800×520, 30 fps,
+cropped from the source recording) is shown above the host. A forked task decodes it
+with a child `ffmpeg` into raw RGBA frames on a small bounded queue; the render loop
+takes one frame per video frame. `game.blood` owns the decoder feed; `stage.blood`
+draws both panels.
+
+Photo cards (420×575 RGBA, swapped in for the gameplay panel by the pitch tag):
+`assets/susan.rgba` for `susan`, `assets/bitcoin.rgba` for `bitcoin`,
+`assets/sbf.rgba` for `sbf`, and `assets/cashapp.rgba` for `cashapp` (the Cash App
+payment QR code, shown on selected Anton Suits payment lines). They are loaded once by
+`live.upload_card` and selected per line in `live.blood`. `assets/sbf.rgba` uses the Wikimedia Commons photo of Sam
+Bankman-Fried by Cointelegraph, licensed CC BY 3.0 (credit is baked into the card);
+the Bitcoin logo is public domain.
+
+### Presenter look, lip-sync and filter
+
+- **Lip-sync**: every frame's mixed speech is measured with `audio.rms_level` (RMS of the
+  1600 samples the mixer just produced). `stage.smooth_level` gives a fast attack and a
+  slower release, and `stage.mouth_level` maps it to 4 mouth states (closed / small / mid /
+  wide). The mouth follows the actual voice, so it closes in the 0.3 s breath between pitch
+  lines and moves only while words are spoken; chat replies drive it the same way.
+- **Mouth overlays**: `assets/mouth/<host>_<face>_<1|2|3>.rgba` are full 600×947
+  transparent cutouts holding only a mouth, aligned to the expression in `assets/fx/`.
+  `stage.upload_mouths` uploads them once and `stage.draw_stage` stacks the active overlay
+  on top of the base face (`mouth_overlay`), so the expression never jumps while talking.
+- **Baked broadcast filter**: `assets/fx/<host>_<face>.rgba` are the expression cutouts
+  with a warm, slightly contrast-boosted grade, soft glow and light sharpen pre-baked in
+  (zero runtime cost). The untouched originals stay in `assets/<host>_<face>.rgba`.
 
 ## What works today (verified)
 
 - `pkg/ui` headless 1280x720 offscreen render + BGRA pixel readback in Blood: ~0.8–2.8 ms/frame
   step+render+read (budget is 33 ms).
 - Frame → ffmpeg → FLV pipeline at 30 fps, paced in real time with Nanosecond deadlines.
-- Brain worker (forked task) → Ollama → `shorten_reply` (≤32 words) → `say` → WAV decoded to
-  s16 PCM → `audio.Mixer` → audio FIFO writer task → ffmpeg AAC.
+- Brain worker (forked task) → OpenCode Go (`iceman-contributor-free`) →
+  `shorten_reply` (≤32 words) → `say` → WAV decoded to s16 PCM → `audio.Mixer` →
+  audio FIFO writer task → ffmpeg AAC.
 - Stage: name plate, persistent AI-disclosure badge, LIVE pill, orb with speaking state,
   comment card, caption bar.
 - Viewer text is cleaned/capped/fenced as untrusted data before it reaches the prompt.
@@ -56,18 +198,24 @@ blood run . -- live "rtmps://.../<stream-key>" 1800 "viewer:comment|viewer2:anot
 
 ## Desktop shortcut
 
-Double-click **`~/Desktop/Blood Live.command`**: opens Terminal and runs the built
-`./blood-live` binary. With no `stream_url.txt` in this folder it renders the local demo to
-`live-demo.flv`; create `stream_url.txt` containing your TikTok LIVE Studio
-`rtmps://…/<key>` URL to push live instead. It rebuilds with `blood build` automatically if the
-binary is missing. No GUI window exists yet — the shortcut is a launcher for the CLI.
+Double-click **`~/Desktop/STATION.command`**: the one station icon. First click reads
+`programming.csv`, writes `schedule.txt`, caches every scheduled show's clips, and
+launches the live rotation end-to-end (camera reservation, bridges, TikTok LIVE Studio,
+auto Go LIVE, Blood Live push). Click it again to stop.
+The preview window has separate **CAM** and **MIC** toggles (CAM starts ON, MIC starts OFF;
+toggle live at any time without restarting).
 
 ## Layout
 
 ```
-main.blood      CLI dispatch
+main.blood      CLI dispatch (live, prep, use, probe, stream-test, brain-test, say-test)
+show.blood      show packs (shows/<name>/), schedule.txt + active_show.txt resolution
+schedule.blood  scheduled show packs (title, aliases, voice, character, brand, link, panel) for rotation
+admin.blood     natural-language admin commands (promo pause/resume, add/remove/reorder shows)
 stage.blood     stage state (OnAir) + draw_stage + Phase 0 probe/stream gates
-brain.blood     character card, comment cleaning/fencing, Ollama client, reply shaping
+pitch.blood     pitch.txt parser, clip cache/naming, prep, clip loader
+game.blood      gameplay clip -> child ffmpeg -> bounded raw RGBA frame queue
+brain.blood     character card, comment cleaning/fencing, OpenCode/Ollama clients, reply shaping
 speech.blood    TTS (macOS say) → WAV
 audio.blood     WAV→PCM, LE bytes, Mixer (1600 samples/frame lock-step)
 stream.blood    libc FIFO (Blood FFI), ffmpeg encoder command

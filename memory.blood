@@ -1,0 +1,200 @@
+namespace blood_live.memory
+
+/// Long-term people memory: TikTok viewers who joined or interacted with the
+/// station, persisted across streams in `people_memory.txt`.
+/// People come first on this station — the host remembers them and welcomes
+/// returning viewers by name; products come after.
+pub const MEMORY_PATH: str = "people_memory.txt"
+pub const MAX_KNOWN: u64 = 500u64
+pub const SUMMARY_LIMIT: u64 = 30u64
+
+pub struct Person {
+    pub handle: str
+    pub display: str
+    pub first_ts: u64
+    pub last_ts: u64
+    pub joins: u64
+    pub comments: u64
+    pub likes: u64
+    pub follows: u64
+    pub shares: u64
+    pub gifts: u64
+    pub last_text: str
+}
+
+fn bytes_of(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < s.len() {
+        out.push_byte(s.byte(i))
+        i += 1u64
+    }
+    out
+}
+
+/// Keep memory lines flat and safe: no pipes or line breaks, trim, cap length.
+pub fn clean(raw: str, maxlen: u64) -> str {
+    let one = std.text.join(raw.split("|"), " ")
+    let two = std.text.join(one.split("\n"), " ")
+    let three = std.text.join(two.split("\r"), " ")
+    let t = three.trim()
+    if t.len() > maxlen {
+        return t[0..t.floor_char_boundary(maxlen)].trim().clone()
+    }
+    t.clone()
+}
+
+/// Line format: handle|display|first_ts|last_ts|joins|comments|likes|follows|shares|gifts|last_text
+pub fn parse_line(raw: str) -> Option<Person> {
+    let line = raw.trim()
+    if line.len() == 0u64 { return Option.None }
+    let p = line.split("|")
+    if p.len() < 10u64 { return Option.None }
+    let handle = p[0].trim().clone()
+    if handle.len() == 0u64 { return Option.None }
+    let d = p[1].trim()
+    let display = if d.len() > 0u64 { d.clone() } else { handle.clone() }
+    let last_text = if p.len() > 10u64 { p[10].trim().clone() } else { "" }
+    Option.Some { value: Person {
+        handle,
+        display,
+        first_ts: std.num.parse_u64(p[2].trim()) ?? 0u64,
+        last_ts: std.num.parse_u64(p[3].trim()) ?? 0u64,
+        joins: std.num.parse_u64(p[4].trim()) ?? 0u64,
+        comments: std.num.parse_u64(p[5].trim()) ?? 0u64,
+        likes: std.num.parse_u64(p[6].trim()) ?? 0u64,
+        follows: std.num.parse_u64(p[7].trim()) ?? 0u64,
+        shares: std.num.parse_u64(p[8].trim()) ?? 0u64,
+        gifts: std.num.parse_u64(p[9].trim()) ?? 0u64,
+        last_text,
+    } }
+}
+
+fn copy_person(p: Person) -> Person {
+    Person {
+        handle: p.handle.clone(),
+        display: p.display.clone(),
+        first_ts: p.first_ts,
+        last_ts: p.last_ts,
+        joins: p.joins,
+        comments: p.comments,
+        likes: p.likes,
+        follows: p.follows,
+        shares: p.shares,
+        gifts: p.gifts,
+        last_text: p.last_text.clone(),
+    }
+}
+
+pub fn load() -> Vec<Person> needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text(MEMORY_PATH)? } catch { _ => "" }
+    let out: Vec<Person> = []
+    for line in raw.split("\n") {
+        let parsed = parse_line(line)
+        if parsed is .Some(p) {
+            out.push(p)
+        }
+    }
+    out
+}
+
+pub fn save(people: Vec<Person>) needs { std.sys.Fs } {
+    let buf = ""
+    for p in people {
+        let line = "${p.handle}|${p.display}|${p.first_ts}|${p.last_ts}|${p.joins}|${p.comments}|${p.likes}|${p.follows}|${p.shares}|${p.gifts}|${p.last_text}\n"
+        buf = "${buf}${line}"
+    }
+    std.sys.Fs.write(MEMORY_PATH, bytes_of(buf)) catch { _ => () }
+}
+
+/// True if this handle is already in remembered people (case-insensitive).
+pub fn has(people: Vec<Person>, handle: str) -> bool {
+    let low = std.text.lower(handle.trim())
+    if low.len() == 0u64 { return false }
+    for p in people {
+        if std.text.lower(p.handle) == low { return true }
+    }
+    false
+}
+
+/// Record one viewer interaction and return the updated people list
+/// (updated person moves to the end = newest last).
+pub fn record(people: Vec<Person>, handle_raw: str, display_raw: str, kind: str, text_raw: str, ts: u64) -> Vec<Person> {
+    let handle = clean(handle_raw, 60u64)
+    if handle.len() == 0u64 {
+        let same: Vec<Person> = []
+        for q in people { same.push(copy_person(q)) }
+        return same
+    }
+    let low = std.text.lower(handle)
+    let disp = clean(display_raw, 60u64)
+    let text = clean(text_raw, 140u64)
+    let out: Vec<Person> = []
+    let cur = Person {
+        handle: handle.clone(),
+        display: if disp.len() > 0u64 { disp.clone() } else { handle.clone() },
+        first_ts: ts, last_ts: ts,
+        joins: 0u64, comments: 0u64, likes: 0u64, follows: 0u64, shares: 0u64, gifts: 0u64,
+        last_text: "",
+    }
+    let i: u64 = 0u64
+    while i < people.len() {
+        let p = people[i]
+        if std.text.lower(p.handle) == low {
+            cur.handle = p.handle.clone()
+            if disp.len() > 0u64 { cur.display = disp.clone() } else if cur.display.len() == 0u64 { cur.display = p.display.clone() }
+            cur.first_ts = if p.first_ts > 0u64 && p.first_ts < ts { p.first_ts } else if ts > 0u64 { ts } else { p.first_ts }
+            cur.last_ts = ts
+            cur.joins = p.joins
+            cur.comments = p.comments
+            cur.likes = p.likes
+            cur.follows = p.follows
+            cur.shares = p.shares
+            cur.gifts = p.gifts
+            cur.last_text = p.last_text.clone()
+        } else {
+            out.push(copy_person(p))
+        }
+        i += 1u64
+    }
+    if kind == "join" { cur.joins = cur.joins + 1u64 }
+    else if kind == "comment" { cur.comments = cur.comments + 1u64 }
+    else if kind == "like" { cur.likes = cur.likes + 1u64 }
+    else if kind == "follow" { cur.follows = cur.follows + 1u64 }
+    else if kind == "share" { cur.shares = cur.shares + 1u64 }
+    else if kind == "gift" { cur.gifts = cur.gifts + 1u64 }
+    if text.len() > 0u64 && (kind == "comment" || kind == "gift") {
+        cur.last_text = text.clone()
+    }
+    out.push(cur)
+    while out.len() > MAX_KNOWN {
+        let _ = out.try_remove(0u64)
+    }
+    out
+}
+
+/// Compact prompt-ready summary of the most recent remembered people, newest first.
+pub fn summary(people: Vec<Person>, limit: u64) -> str {
+    let total = people.len()
+    if total == 0u64 { return "" }
+    let parts: Vec<str> = []
+    let start = if total > limit { total - limit } else { 0u64 }
+    let i = total
+    while i > start {
+        i -= 1u64
+        let p = people[i]
+        let counts = "j${p.joins} c${p.comments} l${p.likes} f${p.follows} s${p.shares} g${p.gifts}"
+        let base = if p.display.len() > 0u64 && std.text.lower(p.display) != std.text.lower(p.handle) {
+            "@${p.handle} (${p.display}) [${counts}]"
+        } else {
+            "@${p.handle} [${counts}]"
+        }
+        if p.last_text.len() > 0u64 {
+            parts.push("${base} last said: \"${p.last_text}\"")
+        } else {
+            parts.push(base.clone())
+        }
+    }
+    let joined = std.text.join(parts, " | ")
+    "${total} remembered, newest first: ${joined}"
+}

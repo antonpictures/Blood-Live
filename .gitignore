@@ -16,6 +16,39 @@
 say_test.wav
 probe.png
 live_frame.png
+# the gameplay clip is a source asset, not a build artifact
+!assets/game/gameplay.mp4
+
+# generated pitch voice cache (rebuilt by `blood-live prep`)
+/pitch/
+
+# generated voice clips (pitch cache + cloned/pre-rendered show clips)
+/shows/*/clips/
+/shows/*/paid-offer/clips/
+
+# archived paid offers with old payment instructions (kept on disk, not public)
+/shows/*/paid-offer/
+/assets/CashApp.png
+/assets/cashapp.rgba
+# unused pre-cut root assets (runtime uses assets/fx, assets/mouth, assets/game)
+/assets/dario_*.rgba
+/assets/george_*.rgba
+/assets/expr_*.rgba
+/assets/dario_mouth_*.rgba
+
+# third-party / ripped sound drops (config bits.txt stays tracked)
+/bits/*.wav
+
+# local runtime state + viewer memory (contains real TikTok usernames)
+/people_memory.txt
+/active_show.txt
+ICEMAN_CONVERSATION_2026-12-28.md
+
+# build/runtime artifacts
+*.profraw
+.DS_Store
+blood-live.new
+/tmp/
 
 # local secrets
 stream_url.txt

@@ -1,0 +1,117 @@
+namespace blood_live.show
+
+/// Each show is a folder under `shows/<name>/` holding its own editable files:
+/// pitch.txt, job.txt, link.txt, character.txt, brand.txt, voice.txt, panel.txt.
+/// `active_show.txt` names the show on air. When it is missing (or a file is absent
+/// from the show folder) lookups fall back to the file in the working directory, so
+/// the original single-show layout keeps working.
+pub const SHOWS_DIR: str = "shows"
+pub const ACTIVE_PATH: str = "active_show.txt"
+
+pub fn valid_name(name: str) -> bool {
+    if name.len() == 0u64 || name.len() > 64u64 { return false }
+    let i: u64 = 0u64
+    while i < name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 45u8 || b == 95u8
+        if !ok { return false }
+        i += 1u64
+    }
+    true
+}
+
+/// Name in `active_show.txt`, trimmed; empty when no show is selected.
+pub fn active() -> str needs { std.sys.Fs } {
+    let t = try { std.sys.Fs.read_text(ACTIVE_PATH)? } catch { _ => "" }
+    t.trim()
+}
+
+/// Resolve a show file: `shows/<active>/<name>` when that file exists, else `<name>`.
+pub fn file(name: str) -> str needs { std.sys.Fs } {
+    let a = active()
+    if a.len() > 0u64 {
+        let p = "${SHOWS_DIR}/${a}/${name}"
+        let exists = try { let _ = std.sys.Fs.lstat(p)?; true } catch { _ => false }
+        if exists { return p }
+    }
+    name.clone()
+}
+
+/// Read a show text file with the active-show lookup and root fallback.
+pub fn read_text(name: str) -> str needs { std.sys.Fs } {
+    let p = file(name)
+    try { std.sys.Fs.read_text(p)? } catch { _ => "" }
+}
+
+/// Read `name` from a specific show folder under shows/ (no active-show fallback).
+pub fn text_in(show_name: str, name: str) -> str needs { std.sys.Fs } {
+    let p = "${SHOWS_DIR}/${show_name}/${name}"
+    try { std.sys.Fs.read_text(p)? } catch { _ => "" }
+}
+
+/// Every show folder under shows/ (sorted by name), for the live line-up list.
+pub fn all_show_names() -> Vec<str> needs { std.sys.Fs } {
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(SHOWS_DIR)? } catch { _ => [] }
+    let out: Vec<str> = []
+    for e in entries {
+        if e.kind == std.sys.FileKind.Dir && valid_name(e.name) {
+            out.push(e.name.clone())
+        }
+    }
+    out
+}
+
+/// Parse a schedule.txt body: one show folder per line, in broadcast order.
+/// Blank lines and `#` comments are ignored.
+pub fn parse_schedule(raw: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in raw.split("\n") {
+        let s = line.trim()
+        if s.len() == 0u64 { continue }
+        if s.byte(0u64) == 35u8 { continue }
+        out.push(s.clone())
+    }
+    out
+}
+
+/// Broadcast rotation from schedule.txt (written by STATION from programming.csv).
+/// Falls back to the single active show when no schedule exists.
+pub fn schedule_names() -> Vec<str> needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text("schedule.txt")? } catch { _ => "" }
+    let out = parse_schedule(raw)
+    if out.len() > 0u64 { return out }
+    let a = active()
+    if a.len() > 0u64 { out.push(a.clone()) }
+    out
+}
+
+/// `blood-live use <show>`: point `active_show.txt` at `shows/<show>/`.
+pub fn use_show(name: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if !valid_name(name) {
+        std.sys.Stdio.write_out("use: invalid show name\n") catch { _ => () }
+        return 2u8
+    }
+    let pitch_path = "${SHOWS_DIR}/${name}/pitch.txt"
+    let found = try { let _ = std.sys.Fs.lstat(pitch_path)?; true } catch { _ => false }
+    if !found {
+        let msg = "use: no show '${name}' (expected ${pitch_path})\n"
+        std.sys.Stdio.write_out(msg) catch { _ => () }
+        return 1u8
+    }
+    let bytes: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < name.len() {
+        bytes.push_byte(name.byte(i))
+        i += 1u64
+    }
+    bytes.push_byte(10u8)
+    let wrote = try { let _ = std.sys.Fs.write(ACTIVE_PATH, bytes)?; true } catch { _ => false }
+    if !wrote {
+        let msg = "use: could not write ${ACTIVE_PATH}\n"
+        std.sys.Stdio.write_out(msg) catch { _ => () }
+        return 3u8
+    }
+    let msg = "use: active show is now ${name} — run prep to cache its voice clips.\n"
+    std.sys.Stdio.write_out(msg) catch { _ => () }
+    0u8
+}

@@ -1,15 +1,56 @@
 namespace blood_live.live
 
 pub struct Comment { pub handle: str, pub text: str }
-pub struct Reply { handle: str, comment: str, text: str, pcm: Vec<i16> }
+/// One viewer interaction from the TikTok activity bridge (or a scripted comment).
+pub struct ViewerEvent {
+    pub kind: u64
+    pub handle: str
+    pub display: str
+    pub text: str
+    pub label: str
+    pub count: u64
+    pub ts_ms: u64
+}
+pub struct Reply { handle: str, comment: str, text: str, pcm: Vec<i16>, face_ix: u64, kind: u64 }
+
+pub const EV_COMMENT: u64 = 0u64
+pub const EV_JOIN: u64 = 1u64
+pub const EV_LIKE: u64 = 2u64
+pub const EV_FOLLOW: u64 = 3u64
+pub const EV_SHARE: u64 = 4u64
+pub const EV_GIFT: u64 = 5u64
+/// Operator command (from an account listed in admins.txt) and synthetic idle chatter.
+pub const EV_ADMIN: u64 = 6u64
+pub const EV_CHAT: u64 = 7u64
+pub const EV_OWNER: u64 = 8u64
+/// Pre-written line to speak verbatim (e.g. the ability list pages).
+pub const EV_SAY: u64 = 9u64
+/// After any interaction the scripted pitch waits this many frames (12 s at 30 fps)
+/// for the viewer to answer; any new activity resets the wait.
+pub const HOLD_FRAMES: u64 = 360u64
+/// Consecutive joins within this window are greeted in one line.
+pub const JOIN_BURST_MS: u64 = 2500u64
+pub const MAX_JOIN_NAMES: u64 = 4u64
+pub const MAX_PENDING_EVENTS: u64 = 30u64
 
 pub struct Session {
-    inbox: Vec<Comment>
-    ready: Vec<Comment>
+    inbox: Vec<ViewerEvent>
+    ready: Vec<ViewerEvent>
     outbox: Vec<Reply>
     closed: bool = false
     pub processed: u64 = 0u64
     pub errors: u64 = 0u64
+    pub character: u64 = 0u64
+    pub pitch_now: str = ""
+    /// Show folder currently on air (for reading its job.txt) and its voice.
+    pub show: str = ""
+    pub voice: str = ""
+    /// Recent viewer joiners/commenters as "Display (@handle), ..." so the host knows who is here.
+    pub roster: str = ""
+    /// Long-term people memory summary (returning viewers across streams).
+    pub people: str = ""
+    /// True while the admin has paused promotions: reply prompts must not sell.
+    pub promo_paused: bool = false
 }
 
 /// Audio waiting for the FIFO writer task.
@@ -18,12 +59,12 @@ pub struct AudioQ {
     closed: bool = false
 }
 
-fn take_comment(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Option<Comment> {
-    std.sync.Shared.with_mutex<Session, Option<Comment>>(session, |mut s: Session| -> Option<Comment> {
+fn take_event(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Option<ViewerEvent> {
+    std.sync.Shared.with_mutex<Session, Option<ViewerEvent>>(session, |mut s: Session| -> Option<ViewerEvent> {
         if s.closed { return Option.None }
         if s.ready.is_empty() {
             while s.inbox.len() > 0u64 {
-                let got: Option<Comment> = try { let c = s.inbox.pop()?; Option.Some { value: move c } } catch { _ => Option.None }
+                let got: Option<ViewerEvent> = try { let c = s.inbox.pop()?; Option.Some { value: move c } } catch { _ => Option.None }
                 if got is .Some(c) {
                     s.ready.push(move c)
                 } else {
@@ -31,13 +72,73 @@ fn take_comment(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Option<Com
                 }
             }
         }
-        let head: Option<Comment> = try { let c = s.ready.pop()?; Option.Some { value: move c } } catch { _ => Option.None }
+        let head: Option<ViewerEvent> = try { let c = s.ready.pop()?; Option.Some { value: move c } } catch { _ => Option.None }
         head
     })
 }
 
 fn session_closed(session: std.sync.Shared<std.sync.Mutex<Session>>) -> bool {
     std.sync.Shared.with_mutex<Session, bool>(session, |mut s: Session| -> bool { s.closed })
+}
+
+fn get_character(session: std.sync.Shared<std.sync.Mutex<Session>>) -> u64 {
+    std.sync.Shared.with_mutex<Session, u64>(session, |mut s: Session| -> u64 { s.character })
+}
+
+fn set_character(session: std.sync.Shared<std.sync.Mutex<Session>>, ch: u64) {
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.character = ch })
+}
+
+fn get_show(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
+    std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str { s.show.clone() })
+}
+
+fn set_show(session: std.sync.Shared<std.sync.Mutex<Session>>, name: str) {
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.show = name.clone() })
+}
+
+fn get_voice(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
+    std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str { s.voice.clone() })
+}
+
+fn set_voice(session: std.sync.Shared<std.sync.Mutex<Session>>, voice: str) {
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.voice = voice.clone() })
+}
+
+fn get_promo_paused(session: std.sync.Shared<std.sync.Mutex<Session>>) -> bool {
+    std.sync.Shared.with_mutex<Session, bool>(session, |mut s: Session| -> bool { s.promo_paused })
+}
+
+fn set_promo_paused(session: std.sync.Shared<std.sync.Mutex<Session>>, paused: bool) {
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.promo_paused = paused })
+}
+
+fn set_pitch_now(session: std.sync.Shared<std.sync.Mutex<Session>>, text: str) {
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.pitch_now = text.clone() })
+}
+
+fn get_pitch_now(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
+    std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str { s.pitch_now.clone() })
+}
+
+fn set_roster(session: std.sync.Shared<std.sync.Mutex<Session>>, roster: str) {
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.roster = roster.clone() })
+}
+
+fn get_roster(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
+    std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str { s.roster.clone() })
+}
+
+fn set_people(session: std.sync.Shared<std.sync.Mutex<Session>>, people: str) {
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.people = people.clone() })
+}
+
+fn get_people(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
+    std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str { s.people.clone() })
+}
+
+fn show_stays_live(name: str) -> bool needs { std.sys.Fs } {
+    blood_live.show.text_in(name, "stay_on.txt").trim() == "1"
 }
 
 fn drain_outbox(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Vec<Reply> {
@@ -95,27 +196,106 @@ fn worker(
     model: str,
     voice: str,
     tts_path: str,
-) needs { http.Client, std.sys.Process, std.sys.Fs, std.tasks.Tasks } {
+) needs { http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     defer std.sync.Shared.release_mutex<Session>(move session)
     loop {
-        let item = take_comment(session)
+        let item = take_event(session)
         if item is .Some(c) {
-            let t0 = std.perf.now_ns()
-            let user = blood_live.brain.viewer_turn(c.handle, c.text)
-            let sys = blood_live.brain.system_prompt()
-            let reply_text = try {
-                let raw = blood_live.brain.ollama_reply(blood_live.brain.DEFAULT_OLLAMA, model, sys, user)?
-                blood_live.brain.shorten_reply(raw)
-            } catch { _ => "Sorry chat, my brain glitched for a second. Ask me again." }
-            let pcm = blood_live.speech.say_pcm(reply_text, tts_path, voice)
-            let ms = (std.perf.now_ns() - t0) / 1_000_000u64
-            let _ = ms
-            let handle_copy = c.handle.clone()
-            let text_copy = c.text.clone()
+            let ch = get_character(session)
+            let reply_text = if c.kind == EV_SAY {
+                c.text.clone()
+            } else if (c.kind == EV_OWNER || c.kind == EV_COMMENT) && blood_live.abilities.is_list_request(c.text) {
+                blood_live.abilities.page_text(0u64)
+            } else {
+                let user = blood_live.brain.event_turn(c.kind, c.display, c.handle, c.text, c.count)
+                let show_name = get_show(session)
+                let job = if show_name.len() > 0u64 {
+                    blood_live.show.text_in(show_name, blood_live.brain.JOB_PATH).trim().clone()
+                } else {
+                    blood_live.brain.read_job()
+                }
+                let catalog = blood_live.brain.read_catalog()
+                let job_full = if catalog.len() > 0u64 { "${job}\n\n${catalog}" } else { job.clone() }
+                let abilities = blood_live.abilities.all_text()
+                let job_full2 = "${job_full}\n\nYOUR ABILITIES (you can answer what you can and cannot do):\n${abilities}"
+                let sys = if c.kind == EV_OWNER {
+                    let cat = blood_live.brain.read_catalog()
+                    let owner_extra = if cat.len() > 0u64 {
+                        "\n\nSTATION CONTEXT — on-air show '${show_name}'. Product facts (use when George asks about the show, prices or products; do not pitch unprompted):\n${cat}"
+                    } else { "" }
+                    "${blood_live.brain.owner_system_prompt(ch)}${owner_extra}"
+                } else {
+                    blood_live.brain.system_prompt_for(ch, job_full2)
+                }
+                let now_line = get_pitch_now(session)
+                let sys_base = if c.kind != EV_OWNER && now_line.len() > 0u64 {
+                    "${sys}\n\nOn air right now you are mid-pitch to the viewers; the last scripted line you said was: ${now_line}"
+                } else {
+                    sys.clone()
+                }
+                let engage = if show_name.len() > 0u64 && c.kind != EV_OWNER {
+                    blood_live.show.text_in(show_name, "engage.txt").trim().clone()
+                } else {
+                    ""
+                }
+                let sys_ctx = if engage.len() > 0u64 {
+                    "${sys_base}\n\nInteraction style for this show:\n${engage}"
+                } else {
+                    sys_base
+                }
+                let sys_ctx_final = if get_promo_paused(session) && c.kind != EV_CHAT {
+                    "${sys_ctx}\n\nPromotions are paused by the station administrator: do not sell, pitch or mention products unless the viewer directly asks about one."
+                } else {
+                    sys_ctx
+                }
+                let know = if blood_live.abilities.asks_tiktok_knowledge(c.text) {
+                    blood_live.brain.read_tiktok_knowledge()
+                } else {
+                    ""
+                }
+                let roster = get_roster(session)
+                let people = get_people(session)
+                let roster_ctx = if roster.len() > 0u64 {
+                    "\n\nViewers who recently joined or commented in the LIVE (display name and @username): ${roster}. If asked who joined or about a viewer's username, answer from this list and never invent a viewer's name or age."
+                } else {
+                    ""
+                }
+                let people_ctx = if people.len() > 0u64 {
+                    "\n\nPEOPLE MEMORY — people matter most on this station. TikTok viewers you remember from earlier interactions, newest first: ${people}. If someone you remember comes back, welcome them back by name and tell them you remember them. If George or a viewer asks who you remember, or asks about a username, answer from this list and the LIVE roster; never invent a person."
+                } else {
+                    ""
+                }
+                let tline = blood_live.brain.local_time_line()
+                let time_ctx = if tline.len() > 0u64 {
+                    "\n\nCURRENT LOCAL TIME (station time): ${tline}. Use the right time of day in greetings and answers (good morning / afternoon / evening); if asked what time it is, answer from this and never guess."
+                } else {
+                    ""
+                }
+                let sys_ctx_final2 = if know.len() > 0u64 {
+                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}"
+                } else {
+                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}"
+                }
+                let raw = blood_live.brain.reply(sys_ctx_final2, user)
+                if raw.len() > 0u64 {
+                    blood_live.brain.shorten_reply(raw)
+                } else {
+                    blood_live.brain.fallback_reply(c.kind, c.display, c.text)
+                }
+            }
+            let voice_now = get_voice(session)
+            let reply_voice = if voice_now.len() > 0u64 { voice_now } else { voice.clone() }
+            // Clone voice for shows with shows/<name>/clone_voice.txt (Benji); falls back to say.
+            let show_now = get_show(session)
+            let pcm = blood_live.speech.pcm_for_show(show_now, reply_text, tts_path, reply_voice)
+            let face_ix = blood_live.brain.pick_face_for(ch, reply_text)
+            let handle_out = if c.kind == EV_COMMENT { c.handle.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY { "" } else { c.display.clone() }
+            let comment_out = if c.kind == EV_COMMENT { c.text.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY { "" } else { c.label.clone() }
+            let kind_copy = c.kind
             let said_copy = reply_text.clone()
             let pcm_copy = pcm.clone()
             std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
-                s.outbox.push(Reply { handle: handle_copy.clone(), comment: text_copy.clone(), text: said_copy.clone(), pcm: pcm_copy.clone() })
+                s.outbox.push(Reply { handle: handle_out.clone(), comment: comment_out.clone(), text: said_copy.clone(), pcm: pcm_copy.clone(), face_ix, kind: kind_copy })
                 s.processed += 1u64
             })
         } else {
@@ -141,6 +321,181 @@ pub fn parse_script(script: str) -> Vec<Comment> {
     out
 }
 
+/// Parse one line from `/tmp/blood-live-events.txt` written by chat_bridge_tt.py.
+/// Lines: `<ms>|join|<handle>|<display>`, `<ms>|comment|<handle>|<text>`,
+/// `<ms>|like|<handle>|<display>|<count>`, `<ms>|follow|...`, `<ms>|share|...`,
+/// `<ms>|gift|<handle>|<display>|<gift name>|<count>`.
+pub fn parse_event_line(line: str) -> Option<ViewerEvent> {
+    let trimmed = line.trim()
+    if trimmed.len() == 0u64 { return Option.None }
+    let parts = trimmed.split("|")
+    if parts.len() < 4u64 { return Option.None }
+    let ts_ms = std.num.parse_u64(parts[0].trim()) ?? 0u64
+    let kw = parts[1].trim()
+    let handle = parts[2].trim().clone()
+    if handle.len() == 0u64 { return Option.None }
+    if kw == "comment" {
+        let text = parts[3].trim().clone()
+        if text.len() == 0u64 { return Option.None }
+        return Option.Some { value: ViewerEvent { kind: EV_COMMENT, handle: handle.clone(), display: handle, text, label: "", count: 0u64, ts_ms } }
+    }
+    if kw == "admin" || kw == "adminvoice" {
+        let text = parts[3].trim().clone()
+        if text.len() == 0u64 { return Option.None }
+        return Option.Some { value: ViewerEvent { kind: EV_ADMIN, handle: handle.clone(), display: handle, text, label: "admin command", count: 0u64, ts_ms } }
+    }
+    let disp_raw = parts[3].trim().clone()
+    let display = if disp_raw.len() > 0u64 { disp_raw } else { handle.clone() }
+    if kw == "join" {
+        return Option.Some { value: ViewerEvent { kind: EV_JOIN, handle, display, text: "", label: "joined the LIVE", count: 0u64, ts_ms } }
+    }
+    if kw == "like" {
+        if parts.len() < 5u64 { return Option.None }
+        let count = std.num.parse_u64(parts[4].trim()) ?? 1u64
+        let label = "sent ${count} likes"
+        return Option.Some { value: ViewerEvent { kind: EV_LIKE, handle, display, text: "", label: label.clone(), count, ts_ms } }
+    }
+    if kw == "follow" {
+        return Option.Some { value: ViewerEvent { kind: EV_FOLLOW, handle, display, text: "", label: "followed you", count: 0u64, ts_ms } }
+    }
+    if kw == "share" {
+        return Option.Some { value: ViewerEvent { kind: EV_SHARE, handle, display, text: "", label: "shared the LIVE", count: 0u64, ts_ms } }
+    }
+    if kw == "gift" {
+        if parts.len() < 6u64 { return Option.None }
+        let gname = parts[4].trim().clone()
+        let count = std.num.parse_u64(parts[5].trim()) ?? 1u64
+        let label = "sent ${gname} ×${count}"
+        return Option.Some { value: ViewerEvent { kind: EV_GIFT, handle, display, text: gname.clone(), label: label.clone(), count, ts_ms } }
+    }
+    Option.None
+}
+
+/// Coalesce a burst of joins (starting at `start`) into one greeting event naming up to 4 people.
+fn pop_join_burst(mut pending: Vec<ViewerEvent>, start: u64) -> ViewerEvent {
+    let first = pending[start]
+    let first_ts = first.ts_ms
+    let names: Vec<str> = []
+    let idxs: Vec<u64> = []
+    let k = start
+    while k < pending.len() && idxs.len() < MAX_JOIN_NAMES {
+        if pending[k].kind == EV_JOIN {
+            let dt = pending[k].ts_ms - first_ts
+            if idxs.len() == 0u64 || dt <= JOIN_BURST_MS {
+                names.push(pending[k].display.clone())
+                idxs.push(k)
+            }
+        }
+        k += 1u64
+    }
+    let joined = std.text.join(names, ", ")
+    let take = idxs.len()
+    let ev = ViewerEvent {
+        kind: EV_JOIN,
+        handle: first.handle.clone(),
+        display: joined,
+        text: "",
+        label: "joined the LIVE",
+        count: take,
+        ts_ms: first_ts,
+    }
+    let r = idxs.len()
+    while r > 0u64 {
+        r -= 1u64
+        let _ = pending.try_remove(idxs[r])
+    }
+    let _ = take
+    ev
+}
+
+/// Free one slot when the pending queue is full: evict the oldest owner chat
+/// first, otherwise the oldest event of any kind.
+fn make_room(mut pending: Vec<ViewerEvent>) {
+    let oi = first_kind(pending, EV_OWNER)
+    if oi < pending.len() {
+        let _ = pending.try_remove(oi)
+    } else if pending.len() > 0u64 {
+        let _ = pending.try_remove(0u64)
+    }
+}
+
+/// Find a recently active viewer mentioned by name/handle in any reply text.
+pub fn mentioned_viewer(roster: Vec<str>, text: str) -> str {
+    let low = std.text.lower(text)
+    let i: u64 = 0u64
+    while i < roster.len() {
+        let entry = roster[i].clone()
+        let p = try { std.text.find(entry, " (@")? } catch { _ => entry.len() }
+        let name = entry[0..p].trim().clone()
+        if name.len() > 1u64 {
+            let nlow = std.text.lower(name)
+            if std.text.contains(low, nlow) { return name.clone() }
+        }
+        let hstart = try { std.text.find(entry, "@")? } catch { _ => entry.len() }
+        if hstart + 1u64 < entry.len() {
+            let h = entry[hstart + 1u64..entry.len()].trim().clone()
+            if h.len() > 2u64 && std.text.contains(low, std.text.lower(h)) { return "@${h}" }
+        }
+        i += 1u64
+    }
+    ""
+}
+
+fn first_kind(pending: Vec<ViewerEvent>, kind: u64) -> u64 {
+    let i: u64 = 0u64
+    while i < pending.len() {
+        if pending[i].kind == kind { return i }
+        i += 1u64
+    }
+    u64.MAX
+}
+
+/// Pick the next interaction to answer: written lines first, then joins (so new
+/// viewers are greeted right away), then comments, then owner chat, then the rest.
+fn next_pending_event(mut pending: Vec<ViewerEvent>) -> Option<ViewerEvent> {
+    if pending.len() == 0u64 { return Option.None }
+    let admin_ix = first_kind(pending, EV_ADMIN)
+    if admin_ix < pending.len() {
+        let ev = pending.try_remove(admin_ix)
+        if ev is .Some(e) { return Option.Some { value: e } }
+        return Option.None
+    }
+    let say_ix = first_kind(pending, EV_SAY)
+    if say_ix < pending.len() {
+        let ev = pending.try_remove(say_ix)
+        if ev is .Some(e) { return Option.Some { value: e } }
+        return Option.None
+    }
+    let join_ix = first_kind(pending, EV_JOIN)
+    if join_ix < pending.len() {
+        return Option.Some { value: pop_join_burst(mut pending, join_ix) }
+    }
+    let comment_ix = first_kind(pending, EV_COMMENT)
+    if comment_ix < pending.len() {
+        let ev = pending.try_remove(comment_ix)
+        if ev is .Some(e) { return Option.Some { value: e } }
+        return Option.None
+    }
+    let owner_ix = first_kind(pending, EV_OWNER)
+    if owner_ix < pending.len() {
+        let ev = pending.try_remove(owner_ix)
+        if ev is .Some(e) { return Option.Some { value: e } }
+        return Option.None
+    }
+    let ev = pending.try_remove(0u64)
+    ev
+}
+
+/// Load a 420x575 RGBA photo card (966000 bytes) and upload it to the stream and preview.
+/// Missing or wrong-sized files just leave the image empty (the stage falls back to the panel).
+fn upload_card(mut sh: ui.Window, mut pv: ui.Window, path: str) -> (ui.ImageId, ui.ImageId) needs { ui.WindowHost, std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    if bytes.len() != 966000u64 { return (ui.ImageId.none(), ui.ImageId.none()) }
+    let id = sh.upload_image(bytes.clone(), 420u64, 575u64)
+    let pid = if pv.is_open() { pv.upload_image(bytes.clone(), 420u64, 575u64) } else { ui.ImageId.none() }
+    (id, pid)
+}
+
 /// Live solo-host run: renders the stage at 30 fps, mixes TTS audio in Blood, pipes video frames
 /// into ffmpeg and mixed PCM into a FIFO writer task, and lets the brain worker answer comments.
 pub fn run_live(
@@ -150,8 +505,8 @@ pub fn run_live(
     voice: str,
     model: str,
     fifo_path: str,
-) -> u8 needs { ui.WindowHost, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, http.Client, blood_live.stream.Posix } fails { std.sys.IoError } {
-    let sh = ui.Window.open(blood_live.stage.STAGE_W.to_f32(), blood_live.stage.STAGE_H.to_f32(), "Blood Live Stage", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+) -> u8 needs { ui.WindowHost, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, http.Client, blood_live.stream.Posix } fails { std.sys.IoError } {
+    let sh = ui.Window.open(blood_live.stage.STAGE_W.to_f32(), blood_live.stage.STAGE_H.to_f32(), "S For Sale Stage", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
     if !sh.is_open() {
         std.sys.Stdio.write_out("live: window open failed\n")?
         return 2u8
@@ -159,6 +514,49 @@ pub fn run_live(
     defer sh.close()
     let w = ui.Scene.open<blood_live.stage.Msg>(160u64, blood_live.stage.STAGE_W.to_f32(), blood_live.stage.STAGE_H.to_f32())
     w.prefer(.Instant)
+    let faces_g = blood_live.stage.upload_faces(mut sh, 0u64)?
+    let faces_d = blood_live.stage.upload_faces(mut sh, 1u64)?
+    let faces_i = blood_live.stage.upload_faces(mut sh, 2u64)?
+    let mouths_g = blood_live.stage.upload_mouths(mut sh, 0u64)?
+    let mouths_d = blood_live.stage.upload_mouths(mut sh, 1u64)?
+    let mouths_i = blood_live.stage.upload_mouths(mut sh, 2u64)?
+    // Visible studio copy: exactly the same OnAir state rendered for the stream.
+    let pv = ui.Window.open(405.0, 720.0, "STUDIO PREVIEW (what TikTok sees)", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 270.0, min_h_pt: 480.0 })
+    defer pv.close()
+    if pv.is_open() {
+        pv.set_visible(true)
+        std.sys.Stdio.write_out("live: studio preview window open\n") catch { _ => () }
+    }
+    let pv_events: Vec<ui.engine.HostEvent> = Vec.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
+    let _ = pv.poll(0u64, mut pv_events.items.slice_mut(0u64, 32u64))
+    let pv_none = blood_live.stage.none_faces()
+    let pv_faces_g = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 0u64)? } else { pv_none }
+    let pv_faces_d = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 1u64)? } else { pv_none }
+    let pv_faces_i = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 2u64)? } else { pv_none }
+    let pv_mouths_g = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 0u64)? } else { blood_live.stage.none_mouths() }
+    let pv_mouths_d = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 1u64)? } else { blood_live.stage.none_mouths() }
+    let pv_mouths_i = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 2u64)? } else { blood_live.stage.none_mouths() }
+    let wp = ui.Scene.open<blood_live.stage.Msg>(160u64, 405.0, 720.0)
+    wp.prefer(.Instant)
+    let sh_cam: ui.ImageId = ui.ImageId.none()
+    let pv_cam: ui.ImageId = ui.ImageId.none()
+    // Photo cards swapped in for the gameplay panel by pitch tags:
+    // "susan" -> Susan Dell, "bitcoin" -> Bitcoin, "sbf" -> Sam Bankman-Fried,
+    // "cashapp" -> the Cash App payment QR code.
+    let (sh_photo, pv_photo) = upload_card(mut sh, mut pv, "assets/susan.rgba")?
+    let (sh_bitcoin, pv_bitcoin) = upload_card(mut sh, mut pv, "assets/bitcoin.rgba")?
+    let (sh_sbf, pv_sbf) = upload_card(mut sh, mut pv, "assets/sbf.rgba")?
+    let (sh_cashapp, pv_cashapp) = upload_card(mut sh, mut pv, "assets/cashapp.rgba")?
+    let (sh_puny, pv_puny) = upload_card(mut sh, mut pv, "assets/punisher.rgba")?
+    let (sh_puny2, pv_puny2) = upload_card(mut sh, mut pv, "assets/punisher2.rgba")?
+    let (sh_puny3, pv_puny3) = upload_card(mut sh, mut pv, "assets/punisher3.rgba")?
+    let (sh_puny4, pv_puny4) = upload_card(mut sh, mut pv, "assets/punisher4.rgba")?
+    // Looping gameplay panel (decoded by the game feed task, one frame per video frame).
+    let sh_game: ui.ImageId = ui.ImageId.none()
+    let pv_game: ui.ImageId = ui.ImageId.none()
+    // Camera/mic bridge flags are owned by STATION.command: it reserves the MacBook
+    // camera before opening Studio so Studio cannot lock it, and the CAM toggle only
+    // decides whether the captured picture replaces the gradient background.
     let sz = sh.pixel_size()
     if sz.is_empty() {
         std.sys.Stdio.write_out("live: empty pixel size\n")?
@@ -174,23 +572,98 @@ pub fn run_live(
     }
     defer blood_live.stream.remove_fifo(fifo_path)
 
-    let child = std.sys.spawn_io(blood_live.stream.encoder_cmd(px_w, px_h, fifo_path, target), std.sys.SpawnOptions.piped())?
+    // Local monitor (program-minus-mic) for the host's headphones: the launcher sets
+    // /tmp/iceman-monitor-on = 1 and runs monitor_player.py (ffplay) reading this FIFO.
+    // It plays ICEMAN, pitches and Fred drops with no RTMP/HLS delay, while the mic is
+    // left out so the host never hears himself echoing in his headphones.
+    let monitor_fifo = "/tmp/blood-live-monitor.fifo"
+    let mon_flag_raw = try { std.sys.Fs.read_text("/tmp/iceman-monitor-on")? } catch { _ => "" }
+    let monitor_want = mon_flag_raw.trim() == "1"
+    let monitor_active = if monitor_want {
+        blood_live.stream.make_fifo(monitor_fifo)
+    } else {
+        false
+    }
 
     let frame: Vec<u8> = Vec.filled<u8>(total, 0u8)
     let pcm_out: Vec<i16> = Vec.filled<i16>(blood_live.audio.SAMPLES_PER_FRAME, 0i16)
     let mixer = blood_live.audio.Mixer.new()
     let comments = parse_script(script)
-    let session = std.sync.Shared.new_mutex<Session>(Session { inbox: [], ready: [], outbox: [] })
+    // Broadcast rotation: every show in schedule.txt (or the single active show),
+    // plus every other show folder so the admin can add it live.
+    // Cached pitch clips: synthesized now only if the cache is missing (prep pre-builds them).
+    let scheduled_names = blood_live.show.schedule_names()
+    let packs = blood_live.schedule.load(voice.clone())
+    let valid_packs: Vec<blood_live.schedule.ShowPack> = []
+    let clips_list: Vec<Vec<blood_live.pitch.Clip>> = []
+    let pi: u64 = 0u64
+    while pi < packs.len() {
+        let clips = blood_live.pitch.load_clips_for(packs[pi].name, packs[pi].voice)
+        if clips.len() > 0u64 {
+            valid_packs.push(blood_live.schedule.ShowPack {
+                name: packs[pi].name.clone(),
+                title: packs[pi].title.clone(),
+                aliases: packs[pi].aliases.clone(),
+                voice: packs[pi].voice.clone(),
+                character: packs[pi].character,
+                brand: packs[pi].brand.clone(),
+                link: packs[pi].link.clone(),
+                panel_on: packs[pi].panel_on,
+            })
+            clips_list.push(clips)
+        }
+        pi += 1u64
+    }
+    if valid_packs.len() == 0u64 {
+        std.sys.Stdio.write_out("live: no playable shows in schedule.txt or active_show.txt\n")?
+        return 6u8
+    }
+    let rotation = blood_live.schedule.rotation_for(valid_packs, scheduled_names)
+    let catalogue: Vec<u64> = []
+    let as_i: u64 = 0u64
+    while as_i < valid_packs.len() {
+        catalogue.push(as_i)
+        as_i += 1u64
+    }
+    let initial_ix = rotation[0u64]
+    // Default idle host is ICEMAN (the station's AI administrator) when its pack is loaded.
+    let idle_ix = initial_ix
+    let find_i: u64 = 0u64
+    while find_i < valid_packs.len() {
+        if valid_packs[find_i].name == "iceman" { idle_ix = find_i }
+        find_i += 1u64
+    }
+    let benji_ix = idle_ix
+    let bj_i: u64 = 0u64
+    while bj_i < valid_packs.len() {
+        if valid_packs[bj_i].name == "anton-suits" { benji_ix = bj_i }
+        bj_i += 1u64
+    }
+    let initial_char = valid_packs[idle_ix].character
+    let show_link = valid_packs[idle_ix].link.clone()
+    let show_brand = valid_packs[idle_ix].brand.clone()
+    std.sys.Stdio.write_out("live: ${valid_packs.len()} presentation(s) available, idle host '${valid_packs[idle_ix].name}', first presentation '${valid_packs[initial_ix].name}' with ${clips_list[initial_ix].len()} pitch segments, opening character ${initial_char}, brand '${show_brand}', link '${show_link}'\n") catch { _ => () }
+    let child = std.sys.spawn_io(blood_live.stream.encoder_cmd(px_w, px_h, fifo_path, target), std.sys.SpawnOptions.piped())?
+    let session = std.sync.Shared.new_mutex<Session>(Session {
+        inbox: [], ready: [], outbox: [],
+        character: initial_char,
+        show: valid_packs[idle_ix].name.clone(),
+        voice: valid_packs[idle_ix].voice.clone(),
+    })
     let audio_q = std.sync.Shared.new_mutex<AudioQ>(AudioQ { bytes: [] })
+    let monitor_q = std.sync.Shared.new_mutex<AudioQ>(AudioQ { bytes: [] })
     let tts_path = "/tmp/blood-live-tts.wav"
     let worker_model = model.clone()
     let worker_voice = voice.clone()
     let worker_tts = tts_path.clone()
     let writer_fifo = fifo_path.clone()
+    let monitor_writer_path = if monitor_active { monitor_fifo.clone() } else { "/dev/null" }
     let code: u8 = 0u8
     let failed: bool = false
     let frames_sent: u64 = 0u64
     let start = std.perf.now_ns()
+    let game_q = blood_live.game.new_queue()
+    let game_available = blood_live.game.clip_present()
 
     scope {
         let worker_task = fork {
@@ -199,49 +672,711 @@ pub fn run_live(
         let audio_task = fork {
             audio_writer(audio_q.share(), writer_fifo.clone())
         }
-        let app = blood_live.stage.OnAir { live: true, tick: 0u64 }
+        let monitor_task = fork {
+            audio_writer(monitor_q.share(), monitor_writer_path.clone())
+        }
+        let game_task = fork {
+            blood_live.game.feed_worker(game_q.share(), game_available)
+        }
+        let app = blood_live.stage.OnAir { live: true, tick: 0u64, link: "", brand: show_brand.clone(), cohost: true }
+        let presenting = false
+        // Benji can also stay on as a live host (addressed by name: "Hey Benji...").
+        let benji_live = false
+        let present_paused = false
+        let present_ix = initial_ix
+        let panel_on = false
+        let promo_paused = false
+        let promo_until: u64 = 0u64
+        let next_chatter: u64 = 0u64
         let next_comment: u64 = 0u64
+        let chat_ix: u64 = 0u64
+        let pending_events: Vec<ViewerEvent> = []
+        let roster: Vec<str> = []
+        let roster_joined = ""
+        // Long-term people memory across streams (people first, then products).
+        let known = blood_live.memory.load()
+        set_people(session, blood_live.memory.summary(known.clone(), blood_live.memory.SUMMARY_LIMIT))
+        let memline = "live: people remembered from past streams = ${known.len()}\n"
+        std.sys.Stdio.write_out(memline) catch { _ => () }
+        let ability_page: u64 = 0u64
+        let ability_paging = false
+        let hold_until: u64 = 0u64
         let awaiting = false
-        let idle: u64 = 0u64
+        let awaiting_kind: u64 = EV_COMMENT
+        let reply_playing = false
+        let pitch_ix: u64 = 0u64
         let i: u64 = 0u64
+        let photo_kind = 0u64
+        let current_face: u64 = 1u64
+        let character_ix: u64 = initial_char
+        // Defaults: webcam picture ON, microphone ON so the creator is heard live.
+        let cam_on = true
+        let mic_on = true
+        let mic_flag: Vec<u8> = []
+        mic_flag.push_byte(49u8)
+        std.sys.Fs.write("/tmp/iceman-mic-on", mic_flag) catch { _ => () }
+        // Pop-up subtitle chunks, synced to the currently playing speech.
+        let cap_chunks: Vec<str> = []
+        let cap_total: u64 = 0u64
+        let flash_frames: u64 = 0u64
+        let flash_name: str = ""
+        let flash_label: str = ""
+        // Fred Norris-style sound drops: trigger word -> short clip mixed over the audio.
+        let bit_defs = blood_live.bits.load()
+        let bit_pcm: Vec<i16> = []
+        let bit_pos: u64 = 0u64
+        let bit_cd: u64 = 0u64
+        // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
+        let mouth_smooth: f32 = 0.0
         while i < max_frames {
-            // 1. take any finished replies from the brain worker
+            if cam_on && i % 2u64 == 0u64 {
+                let cam_opt: Option<Vec<u8>> = try {
+                    let b = std.sys.Fs.read("/tmp/iceman-camera.rgba")?
+                    if b.len() == 1166400u64 { Option.Some { value: move b } } else { Option.None }
+                } catch { _ => Option.None }
+                if cam_opt is .Some(cb) {
+                    let b1 = cb.clone()
+                    let b2 = cb.clone()
+                    if sh_cam.is_none() {
+                        sh_cam = sh.upload_image(b1, 405u64, 720u64)
+                    } else {
+                        sh_cam = sh.replace_image(sh_cam, b1, 405u64, 720u64)
+                    }
+                    if pv.is_open() {
+                        if pv_cam.is_none() {
+                            pv_cam = pv.upload_image(b2, 405u64, 720u64)
+                        } else {
+                            pv_cam = pv.replace_image(pv_cam, b2, 405u64, 720u64)
+                        }
+                    }
+                }
+            }
+            // 0. pull the next gameplay frame and upload it to the stream + preview.
+            let gopt = blood_live.game.next_frame(game_q)
+            if gopt is .Some(gb) {
+                let g1 = gb.clone()
+                if sh_game.is_none() {
+                    sh_game = sh.upload_image(g1, blood_live.game.GAME_W, blood_live.game.GAME_H)
+                } else {
+                    sh_game = sh.replace_image(sh_game, g1, blood_live.game.GAME_W, blood_live.game.GAME_H)
+                }
+                if pv.is_open() {
+                    let g2 = gb.clone()
+                    if pv_game.is_none() {
+                        pv_game = pv.upload_image(g2, blood_live.game.GAME_W, blood_live.game.GAME_H)
+                    } else {
+                        pv_game = pv.replace_image(pv_game, g2, blood_live.game.GAME_W, blood_live.game.GAME_H)
+                    }
+                }
+            }
+            // 1. take any finished replies from the brain worker. A reply cuts the pitch
+            //    immediately (interrupt replaces the queued pitch audio with the reply).
+            let reply_first = true
             for r in drain_outbox(session) {
+                if r.kind == EV_CHAT && presenting {
+                    awaiting = false
+                    continue
+                }
                 app.caption = r.text.clone()
                 app.handle = r.handle.clone()
                 app.comment = r.comment.clone()
-                mixer.enqueue(r.pcm)
+                cap_chunks = blood_live.stage.caption_chunks(r.text.clone())
+                cap_total = r.pcm.len()
+                photo_kind = 0u64
+                if reply_first {
+                    mixer.interrupt(r.pcm.clone())
+                    reply_first = false
+                } else {
+                    mixer.enqueue(r.pcm.clone())
+                }
+                current_face = r.face_ix
+                if current_face >= blood_live.stage.face_count(character_ix) { current_face = 0u64 }
                 awaiting = false
-                idle = 0u64
-                let line = "[reply @${r.handle}] ${r.text}\n"
+                reply_playing = true
+                hold_until = i + HOLD_FRAMES
+                // Big flashing username banner for every special viewer action (join,
+                // comment, like, follow, share, gift) and whenever ICEMAN names a viewer.
+                // It stays up for the whole spoken reply, not just a few seconds.
+                let flash_dur = r.pcm.len() / 1600u64 + 45u64
+                if flash_dur < 150u64 { flash_dur = 150u64 }
+                if r.kind == EV_JOIN && r.handle.len() > 0u64 {
+                    flash_name = r.handle.clone()
+                    flash_label = "NEW VIEWER"
+                    flash_frames = flash_dur
+                } else if r.kind == EV_COMMENT && r.handle.len() > 0u64 {
+                    flash_name = "@${r.handle}"
+                    flash_label = "COMMENT"
+                    flash_frames = flash_dur
+                } else if r.kind == EV_LIKE && r.handle.len() > 0u64 {
+                    flash_name = r.handle.clone()
+                    flash_label = "LIKES"
+                    flash_frames = flash_dur
+                } else if r.kind == EV_FOLLOW && r.handle.len() > 0u64 {
+                    flash_name = r.handle.clone()
+                    flash_label = "NEW FOLLOWER"
+                    flash_frames = flash_dur
+                } else if r.kind == EV_SHARE && r.handle.len() > 0u64 {
+                    flash_name = r.handle.clone()
+                    flash_label = "SHARED THE LIVE"
+                    flash_frames = flash_dur
+                } else if r.kind == EV_GIFT && r.handle.len() > 0u64 {
+                    flash_name = r.handle.clone()
+                    flash_label = "GIFT"
+                    flash_frames = flash_dur
+                } else {
+                    let mentioned = mentioned_viewer(roster, r.text)
+                    if mentioned.len() > 0u64 {
+                        flash_name = mentioned
+                        flash_label = "VIEWER"
+                        flash_frames = flash_dur
+                    }
+                }
+                let tag = if r.kind == EV_COMMENT { "reply" } else { "engage" }
+                let line = "[${tag} @${r.handle}] ${r.text}\n"
                 std.sys.Stdio.write_out(line) catch { _ => () }
             }
-            // 2. feed the next scripted comment when the host is idle
-            if !awaiting && !mixer.is_speaking() && next_comment < comments.len() && idle >= 45u64 {
-                let c = comments[next_comment]
-                let h = c.handle.clone()
-                let t = c.text.clone()
+            if reply_playing && !mixer.is_speaking() {
+                reply_playing = false
+                hold_until = i + HOLD_FRAMES
+            }
+            // 2. Pull new viewer activity from the TikTok bridge. Any interaction
+            //    immediately interrupts the pitch; after it, the host pauses for
+            //    HOLD_FRAMES waiting for a human answer before the script resumes.
+            let text_opt: Option<str> = try {
+                Option.Some { value: std.sys.Fs.read_text("/tmp/blood-live-events.txt")? }
+            } catch { _ => Option.None }
+            if text_opt is .Some(text) {
+                let trimmed = text.trim()
+                // Empty events file = fresh start (bridge restarted/truncated): read from line 0.
+                if trimmed.len() == 0u64 {
+                    chat_ix = 0u64
+                } else {
+                    let lines = trimmed.split("\n")
+                    if lines.len() < chat_ix { chat_ix = 0u64 }
+                    while chat_ix < lines.len() {
+                        let line = lines[chat_ix].trim()
+                        chat_ix += 1u64
+                        if line.len() == 0u64 { continue }
+                        let parsed = parse_event_line(line)
+                        if parsed is .Some(ev) {
+                            if pending_events.len() >= MAX_PENDING_EVENTS {
+                                make_room(mut pending_events)
+                            }
+                            let is_viewer = (ev.kind == EV_JOIN || ev.kind == EV_COMMENT || ev.kind == EV_LIKE || ev.kind == EV_FOLLOW || ev.kind == EV_SHARE || ev.kind == EV_GIFT) && ev.handle.len() > 0u64 && !blood_live.admin.is_admin(ev.handle)
+                            if is_viewer {
+                                let was_known = blood_live.memory.has(known.clone(), ev.handle)
+                                if ev.kind == EV_JOIN || ev.kind == EV_COMMENT {
+                                    let disp = if ev.display.len() > 0u64 { ev.display.clone() } else { ev.handle.clone() }
+                                    let base = if std.text.lower(disp) == std.text.lower(ev.handle) { "@${ev.handle}" } else { "${disp} (@${ev.handle})" }
+                                    let entry = if was_known { "${base} [returning viewer]" } else { base.clone() }
+                                    let already = std.text.contains(roster_joined, "@${ev.handle}")
+                                    if !already {
+                                        roster.push(entry.clone())
+                                        if roster.len() > 24u64 { let _ = roster.try_remove(0u64) }
+                                        roster_joined = std.text.join(roster, ", ")
+                                        set_roster(session, roster_joined.clone())
+                                    }
+                                }
+                                let mkind = if ev.kind == EV_JOIN { "join" } else if ev.kind == EV_COMMENT { "comment" } else if ev.kind == EV_LIKE { "like" } else if ev.kind == EV_FOLLOW { "follow" } else if ev.kind == EV_SHARE { "share" } else { "gift" }
+                                let mtext = if ev.kind == EV_COMMENT { ev.text.clone() } else if ev.kind == EV_GIFT { ev.label.clone() } else { "" }
+                                known = blood_live.memory.record(known.clone(), ev.handle.clone(), ev.display.clone(), mkind, mtext, ev.ts_ms)
+                                blood_live.memory.save(known.clone())
+                                // A brand-new person is saved for next time, but keep them out of
+                                // the prompt for this first reply so a first-timer isn't greeted
+                                // as "welcome back". Returning people update the prompt at once.
+                                if was_known {
+                                    set_people(session, blood_live.memory.summary(known.clone(), blood_live.memory.SUMMARY_LIMIT))
+                                }
+                            }
+                            let k = if ev.kind == EV_COMMENT && blood_live.admin.is_admin(ev.handle) { EV_ADMIN } else { ev.kind }
+                            if (k == EV_COMMENT || k == EV_ADMIN) && i >= bit_cd {
+                                let hit = blood_live.bits.match_text(bit_defs.clone(), ev.text)
+                                if hit is .Some(b) {
+                                    let bpcm = blood_live.bits.load_pcm(b.path)
+                                    if bpcm.len() > 0u64 {
+                                        bit_pcm = bpcm
+                                        bit_pos = 0u64
+                                        bit_cd = i + blood_live.bits.BIT_COOLDOWN_FRAMES
+                                        let bline = "[bit] ${b.label} <- ${b.path}\n"
+                                        std.sys.Stdio.write_out(bline) catch { _ => () }
+                                    }
+                                }
+                            }
+                            pending_events.push(ViewerEvent { kind: k, handle: ev.handle.clone(), display: ev.display.clone(), text: ev.text.clone(), label: ev.label.clone(), count: ev.count, ts_ms: ev.ts_ms })
+                        }
+                    }
+                }
+            }
+            // 2a. Admin commands from admins.txt accounts take effect immediately and
+            //     silently on air (only the caption bar confirms them to the operator).
+            let admin_ix = first_kind(pending_events, EV_ADMIN)
+            while admin_ix < pending_events.len() {
+                let aopt = pending_events.try_remove(admin_ix)
+                if aopt is .Some(aev) {
+                    let cmd = blood_live.admin.parse(aev.text, valid_packs)
+                    let alog = "[admin @${aev.handle}] ${aev.text}\n"
+                    std.sys.Stdio.write_out(alog) catch { _ => () }
+                    if cmd.kind == blood_live.admin.ACTION_PRESENT {
+                        presenting = true
+                        benji_live = false
+                        present_paused = false
+                        present_ix = cmd.show_ix
+                        pitch_ix = 0u64
+                        photo_kind = 0u64
+                        current_face = 0u64
+                        promo_paused = false
+                        promo_until = 0u64
+                        set_promo_paused(session, false)
+                        if awaiting && awaiting_kind == EV_CHAT { awaiting = false }
+                        character_ix = valid_packs[present_ix].character
+                        set_character(session, character_ix)
+                        set_show(session, valid_packs[present_ix].name.clone())
+                        set_voice(session, valid_packs[present_ix].voice.clone())
+                        app.brand = valid_packs[present_ix].brand.clone()
+                        app.link = valid_packs[present_ix].link.clone()
+                        app.cohost = false
+                        panel_on = valid_packs[present_ix].panel_on
+                        mixer.stop()
+                        hold_until = i
+                        app.caption = "PRESENTATION: ${valid_packs[present_ix].title}"
+                        std.sys.Stdio.write_out("[presentation] start ${valid_packs[present_ix].name}\n") catch { _ => () }
+                    } else if cmd.kind == blood_live.admin.ACTION_STOP_PRESENT {
+                        if presenting || present_paused || benji_live {
+                            presenting = false
+                            benji_live = false
+                            present_paused = false
+                            pitch_ix = 0u64
+                            photo_kind = 0u64
+                            mixer.stop()
+                            panel_on = false
+                            app.cohost = true
+                            app.link = ""
+                            character_ix = valid_packs[idle_ix].character
+                            set_character(session, character_ix)
+                            set_show(session, valid_packs[idle_ix].name.clone())
+                            set_voice(session, valid_packs[idle_ix].voice.clone())
+                            app.brand = valid_packs[idle_ix].brand.clone()
+                            app.caption = "PRESENTATION STOPPED"
+                            hold_until = i + HOLD_FRAMES
+                            next_chatter = i + 900u64
+                            std.sys.Stdio.write_out("[presentation] stopped -> idle\n") catch { _ => () }
+                        }
+                    } else if cmd.kind == blood_live.admin.ACTION_STOP_TIMED || cmd.kind == blood_live.admin.ACTION_STOP_MANUAL {
+                        promo_paused = true
+                        promo_until = if cmd.kind == blood_live.admin.ACTION_STOP_TIMED { i + cmd.minutes * 60u64 * 30u64 } else { 0u64 }
+                        hold_until = i + HOLD_FRAMES
+                        next_chatter = i + 900u64
+                        mixer.stop()
+                        app.link = ""
+                        app.cohost = true
+                        panel_on = false
+                        presenting = false
+                        benji_live = false
+                        present_paused = false
+                        pitch_ix = 0u64
+                        photo_kind = 0u64
+                        character_ix = valid_packs[idle_ix].character
+                        set_character(session, character_ix)
+                        set_show(session, valid_packs[idle_ix].name.clone())
+                        set_voice(session, valid_packs[idle_ix].voice.clone())
+                        app.brand = valid_packs[idle_ix].brand.clone()
+                        set_promo_paused(session, true)
+                        if cmd.kind == blood_live.admin.ACTION_STOP_TIMED {
+                            app.caption = "PROMOTION PAUSED · ${cmd.minutes} MIN"
+                        } else {
+                            app.caption = "PROMOTION PAUSED · UNTIL ADMIN RESUMES"
+                        }
+                    } else if cmd.kind == blood_live.admin.ACTION_START {
+                        promo_paused = false
+                        promo_until = 0u64
+                        hold_until = i
+                        set_promo_paused(session, false)
+                        app.link = if presenting { valid_packs[present_ix].link.clone() } else { "" }
+                        app.caption = "PROMOTION RESUMED"
+                    } else if cmd.kind == blood_live.admin.ACTION_LIST {
+                        let txt = blood_live.admin.lineup_text(catalogue, valid_packs)
+                        app.caption = txt.clone()
+                        hold_until = i + 90u64
+                    } else if cmd.kind == blood_live.admin.ACTION_PRODUCTS {
+                        let txt = blood_live.admin.products_text(catalogue, valid_packs)
+                        app.caption = txt.clone()
+                        hold_until = i + 120u64
+                    } else if cmd.kind == blood_live.admin.ACTION_ADD {
+                        let pos = blood_live.admin.pos_in(catalogue, cmd.show_ix)
+                        if pos == u64.MAX {
+                            catalogue.push(cmd.show_ix)
+                            let _ = blood_live.admin.save_schedule(catalogue, valid_packs)
+                            app.caption = "ADDED TO PROGRAMMING: ${valid_packs[cmd.show_ix].title}"
+                        }
+                    } else if cmd.kind == blood_live.admin.ACTION_REMOVE {
+                        let pos = blood_live.admin.pos_in(catalogue, cmd.show_ix)
+                        if pos < catalogue.len() && catalogue.len() > 1u64 {
+                            let _ = catalogue.try_remove(pos)
+                            let _ = blood_live.admin.save_schedule(catalogue, valid_packs)
+                            app.caption = "REMOVED FROM PROGRAMMING: ${valid_packs[cmd.show_ix].title}"
+                        }
+                    } else if cmd.kind == blood_live.admin.ACTION_FIRST || cmd.kind == blood_live.admin.ACTION_LAST || cmd.kind == blood_live.admin.ACTION_SLOT {
+                        let pos = blood_live.admin.pos_in(catalogue, cmd.show_ix)
+                        if pos != u64.MAX {
+                            let _ = catalogue.try_remove(pos)
+                        }
+                        let target: u64 = if cmd.kind == blood_live.admin.ACTION_FIRST {
+                            0u64
+                        } else if cmd.kind == blood_live.admin.ACTION_LAST {
+                            catalogue.len()
+                        } else {
+                            let want = if cmd.minutes > 0u64 { cmd.minutes - 1u64 } else { 0u64 }
+                            if want > catalogue.len() { catalogue.len() } else { want }
+                        }
+                        try { catalogue.insert(target, cmd.show_ix)? } catch { _ => () }
+                        let _ = blood_live.admin.save_schedule(catalogue, valid_packs)
+                        app.caption = "PROGRAMMING: ${blood_live.admin.lineup_text(catalogue, valid_packs)}"
+                    }
+                    if cmd.kind == blood_live.admin.ACTION_NONE {
+                        // Not a station command: abilities list (5 at a time) or normal chat.
+                        if blood_live.abilities.is_list_request(aev.text) {
+                            let total = blood_live.abilities.read_all().len()
+                            let txt = blood_live.abilities.page_text(0u64)
+                            pending_events.push(ViewerEvent { kind: EV_SAY, handle: aev.handle.clone(), display: "George", text: txt.clone(), label: "abilities", count: 0u64, ts_ms: aev.ts_ms })
+                            ability_page = 1u64
+                            ability_paging = total > blood_live.abilities.PAGE_SIZE
+                        } else if ability_paging && blood_live.abilities.is_more_request(aev.text) {
+                            let txt = blood_live.abilities.page_text(ability_page * blood_live.abilities.PAGE_SIZE)
+                            ability_page += 1u64
+                            if ability_page * blood_live.abilities.PAGE_SIZE >= blood_live.abilities.read_all().len() {
+                                ability_paging = false
+                            }
+                            pending_events.push(ViewerEvent { kind: EV_SAY, handle: aev.handle.clone(), display: "George", text: txt.clone(), label: "abilities", count: 0u64, ts_ms: aev.ts_ms })
+                        } else {
+                            ability_paging = false
+                            // Fred-style drop when the owner talks about a trigger topic too.
+                            if i >= bit_cd {
+                                let ohit = blood_live.bits.match_text(bit_defs.clone(), aev.text)
+                                if ohit is .Some(b) {
+                                    let opcm = blood_live.bits.load_pcm(b.path)
+                                    if opcm.len() > 0u64 {
+                                        bit_pcm = opcm
+                                        bit_pos = 0u64
+                                        bit_cd = i + blood_live.bits.BIT_COOLDOWN_FRAMES
+                                        let obline = "[bit] ${b.label} <- owner\n"
+                                        std.sys.Stdio.write_out(obline) catch { _ => () }
+                                    }
+                                }
+                            }
+                            // Coalesce owner speech: keep only the latest unanswered owner message
+                            // so continuous talking cannot pile up and starve viewer greetings.
+                            let old_owner = first_kind(pending_events, EV_OWNER)
+                            if old_owner < pending_events.len() {
+                                let _ = pending_events.try_remove(old_owner)
+                            }
+                            pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
+                        }
+                    } else {
+                        ability_paging = false
+                    }
+                }
+                admin_ix = first_kind(pending_events, EV_ADMIN)
+            }
+            // Timed promotion pause auto-resumes; manual pause waits for the admin.
+            if promo_paused && promo_until > 0u64 && i >= promo_until {
+                promo_paused = false
+                promo_until = 0u64
+                set_promo_paused(session, false)
+                app.link = if presenting { valid_packs[present_ix].link.clone() } else { "" }
+                app.caption = "PROMOTION RESUMED"
+                std.sys.Stdio.write_out("[admin] promotion auto-resumed\n") catch { _ => () }
+            }
+            // In "just us" idle mode (no presentation running) and while chat is quiet,
+            // keep the AI co-host talking to viewers with neutral chatter so the LIVE
+            // stays alive and active.
+            if !presenting && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter {
                 std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
-                    s.inbox.push(Comment { handle: h.clone(), text: t.clone() })
+                    s.inbox.push(ViewerEvent { kind: EV_CHAT, handle: "station", display: "chat", text: "", label: "", count: 0u64, ts_ms: 0u64 })
                 })
-                let line = "[comment @${c.handle}] ${c.text}\n"
-                std.sys.Stdio.write_out(line) catch { _ => () }
-                next_comment += 1u64
                 awaiting = true
-                idle = 0u64
+                awaiting_kind = EV_CHAT
+                hold_until = i + HOLD_FRAMES
+                next_chatter = i + 900u64
+                if benji_live { next_chatter = i + 240u64 }
+                let cline = if benji_live { "[host] Benji chatter\n" } else { "[host] idle chatter\n" }
+                std.sys.Stdio.write_out(cline) catch { _ => () }
             }
-            if !awaiting && !mixer.is_speaking() {
-                idle += 1u64
-                if next_comment >= comments.len() && idle >= 60u64 { break }
+            if !awaiting && !reply_playing {
+                if next_comment < comments.len() && pending_events.len() == 0u64 {
+                    let c = comments[next_comment]
+                    pending_events.push(ViewerEvent { kind: EV_COMMENT, handle: c.handle.clone(), display: c.handle.clone(), text: c.text.clone(), label: "", count: 0u64, ts_ms: 0u64 })
+                    next_comment += 1u64
+                }
+                let chosen_opt = next_pending_event(mut pending_events)
+                if chosen_opt is .Some(ev) {
+                    if ev.kind == EV_OWNER {
+                        mixer.stop()
+                        next_chatter = i + 900u64
+                        if benji_live { next_chatter = i + 240u64 }
+                        // Radio-show directing: George addresses who should speak. "Hey Benji..."
+                        // brings Benji out / lets him answer; "Hey ICEMAN..." brings ICEMAN back.
+                        let olow = std.text.lower(ev.text)
+                        let addr_benji = std.text.contains(olow, "benji") || std.text.contains(olow, "curious george")
+                        let addr_iceman = std.text.contains(olow, "iceman") || std.text.contains(olow, "ice man")
+                        let want_benji = addr_benji && !addr_iceman
+                        let want_iceman = addr_iceman && !addr_benji
+                        if presenting {
+                            if want_benji && present_ix == benji_ix {
+                                // Benji's own show: pause so Benji answers, then resume the pitch.
+                                presenting = false
+                                present_paused = true
+                                panel_on = false
+                                photo_kind = 0u64
+                                app.cohost = true
+                                app.link = ""
+                                character_ix = valid_packs[present_ix].character
+                                set_character(session, character_ix)
+                                set_show(session, valid_packs[present_ix].name.clone())
+                                set_voice(session, valid_packs[present_ix].voice.clone())
+                                app.brand = valid_packs[present_ix].brand.clone()
+                                std.sys.Stdio.write_out("[presentation] paused for owner (Benji answers)\n") catch { _ => () }
+                            } else if want_benji {
+                                // Another show is on: cut to Benji live instead of ICEMAN.
+                                presenting = false
+                                present_paused = false
+                                panel_on = false
+                                photo_kind = 0u64
+                                pitch_ix = 0u64
+                                benji_live = true
+                                app.cohost = true
+                                app.link = valid_packs[benji_ix].link.clone()
+                                character_ix = valid_packs[benji_ix].character
+                                set_character(session, character_ix)
+                                set_show(session, valid_packs[benji_ix].name.clone())
+                                set_voice(session, valid_packs[benji_ix].voice.clone())
+                                app.brand = valid_packs[benji_ix].brand.clone()
+                                app.caption = "BENJI IS LIVE"
+                                std.sys.Stdio.write_out("[host] Benji live (addressed by owner)\n") catch { _ => () }
+                            } else {
+                                presenting = false
+                                present_paused = true
+                                panel_on = false
+                                photo_kind = 0u64
+                                app.cohost = true
+                                app.link = ""
+                                character_ix = valid_packs[idle_ix].character
+                                set_character(session, character_ix)
+                                set_show(session, valid_packs[idle_ix].name.clone())
+                                set_voice(session, valid_packs[idle_ix].voice.clone())
+                                app.brand = valid_packs[idle_ix].brand.clone()
+                                std.sys.Stdio.write_out("[presentation] paused for owner\n") catch { _ => () }
+                            }
+                        } else if want_benji && !benji_live {
+                            benji_live = true
+                            app.cohost = true
+                            app.link = valid_packs[benji_ix].link.clone()
+                            character_ix = valid_packs[benji_ix].character
+                            set_character(session, character_ix)
+                            set_show(session, valid_packs[benji_ix].name.clone())
+                            set_voice(session, valid_packs[benji_ix].voice.clone())
+                            app.brand = valid_packs[benji_ix].brand.clone()
+                            app.caption = "BENJI IS LIVE"
+                            std.sys.Stdio.write_out("[host] Benji live (addressed by owner)\n") catch { _ => () }
+                        } else if want_iceman && benji_live {
+                            benji_live = false
+                            app.cohost = true
+                            app.link = ""
+                            character_ix = valid_packs[idle_ix].character
+                            set_character(session, character_ix)
+                            set_show(session, valid_packs[idle_ix].name.clone())
+                            set_voice(session, valid_packs[idle_ix].voice.clone())
+                            app.brand = valid_packs[idle_ix].brand.clone()
+                            std.sys.Stdio.write_out("[host] ICEMAN live (addressed by owner)\n") catch { _ => () }
+                        }
+                    }
+                    let k = ev.kind
+                    let kh = ev.handle.clone()
+                    let kd = ev.display.clone()
+                    let kt = ev.text.clone()
+                    let kl = ev.label.clone()
+                    let kc = ev.count
+                    let kts = ev.ts_ms
+                    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
+                        s.inbox.push(ViewerEvent { kind: k, handle: kh.clone(), display: kd.clone(), text: kt.clone(), label: kl.clone(), count: kc, ts_ms: kts })
+                    })
+                    let logline = if ev.kind == EV_COMMENT {
+                        "[comment @${ev.handle}] ${ev.text}\n"
+                    } else {
+                        "[event ${ev.kind} @${ev.display}] ${ev.label}\n"
+                    }
+                    std.sys.Stdio.write_out(logline) catch { _ => () }
+                    awaiting = true
+                    awaiting_kind = ev.kind
+                    hold_until = i + HOLD_FRAMES
+                }
+            }
+            // 3. on-demand presentations: plays one show once, then returns to idle
+            //    "just us" mode. Nothing automatic starts in idle mode. Talking to the
+            //    owner pauses a presentation and brings ICEMAN back; it resumes after
+            //    the conversation goes quiet.
+            if present_paused && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until {
+                present_paused = false
+                presenting = true
+                app.cohost = false
+                character_ix = valid_packs[present_ix].character
+                set_character(session, character_ix)
+                set_show(session, valid_packs[present_ix].name.clone())
+                set_voice(session, valid_packs[present_ix].voice.clone())
+                app.brand = valid_packs[present_ix].brand.clone()
+                app.link = valid_packs[present_ix].link.clone()
+                panel_on = valid_packs[present_ix].panel_on
+                std.sys.Stdio.write_out("[presentation] resume\n") catch { _ => () }
+            }
+            if presenting && !mixer.is_speaking() && pitch_ix >= clips_list[present_ix].len() {
+                if show_stays_live(valid_packs[present_ix].name.clone()) {
+                    // BENJI stays alive on air: loop his suit bit and keep answering live.
+                    pitch_ix = 0u64
+                    photo_kind = 0u64
+                    hold_until = i + 30u64
+                    std.sys.Stdio.write_out("[presentation] loop (Benji stays live)\n") catch { _ => () }
+                } else {
+                    presenting = false
+                    benji_live = false
+                    pitch_ix = 0u64
+                    photo_kind = 0u64
+                    panel_on = false
+                    app.cohost = true
+                    app.link = ""
+                    character_ix = valid_packs[idle_ix].character
+                    set_character(session, character_ix)
+                    set_show(session, valid_packs[idle_ix].name.clone())
+                    set_voice(session, valid_packs[idle_ix].voice.clone())
+                    app.brand = valid_packs[idle_ix].brand.clone()
+                    app.caption = "Ask me anything in the comments, chat."
+                    hold_until = i + HOLD_FRAMES
+                    next_chatter = i + 900u64
+                    std.sys.Stdio.write_out("[presentation] finished -> idle\n") catch { _ => () }
+                }
+            }
+            if presenting && !mixer.is_speaking() && !awaiting && i >= hold_until {
+                let ci = pitch_ix
+                let pc = clips_list[present_ix][ci].pcm.clone()
+                let pt = clips_list[present_ix][ci].text.clone()
+                let pf = clips_list[present_ix][ci].face
+                cap_chunks = blood_live.stage.caption_chunks(pt.clone())
+                cap_total = pc.len()
+                mixer.interrupt(pc)
+                app.caption = pt.clone()
+                app.handle = ""
+                app.comment = ""
+                photo_kind = blood_live.pitch.photo_kind(clips_list[present_ix][ci].tag)
+                current_face = blood_live.pitch.clip_face(character_ix, pf, pt)
+                set_pitch_now(session, pt.clone())
+                pitch_ix = ci + 1u64
+                let pline = "[pitch] ${pt}\n"
+                std.sys.Stdio.write_out(pline) catch { _ => () }
+            }
+            // 4. render one frame. Mix this frame's speech first so the mouth follows
+            //    the audio being spoken right now (not the previous frame).
+            mixer.render(mut pcm_out.items.slice_mut(0u64, pcm_out.len()))
+            if bit_pos < bit_pcm.len() {
+                bit_pos = blood_live.bits.overlay(mut pcm_out.items.slice_mut(0u64, pcm_out.len()), bit_pcm.view_of(), bit_pos)
+            }
+            let remaining = blood_live.audio.Mixer.remaining(mixer)
+            let cap_progress = if cap_total > 0u64 {
+                if remaining >= cap_total { 0.0f32 } else { (cap_total - remaining).to_f32() / cap_total.to_f32() }
             } else {
-                idle = 0u64
+                1.0f32
             }
-            // 3. render one frame
+            app.caption_chunk = if mixer.is_speaking() && cap_chunks.len() > 0u64 {
+                blood_live.stage.caption_chunk_at(cap_chunks, cap_progress)
+            } else {
+                ""
+            }
+            if flash_frames > 0u64 { flash_frames -= 1u64 }
+            app.flash_name = if flash_frames > 0u64 { flash_name.clone() } else { "" }
+            app.flash_label = if flash_frames > 0u64 { flash_label.clone() } else { "" }
+            app.flash_tick = flash_frames
+            let raw_level = blood_live.audio.rms_level(pcm_out.view_of())
+            mouth_smooth = blood_live.stage.smooth_level(mouth_smooth, raw_level)
+            let mouth_lv = blood_live.stage.mouth_level(mouth_smooth)
+            if current_face >= blood_live.stage.face_count(character_ix) { current_face = 0u64 }
             app.speaking = mixer.is_speaking()
             app.tick = i
+            app.k = 1.0
+            app.cam_on = cam_on
+            app.mic_on = mic_on
+            app.cam = sh_cam
+            app.game = sh_game
+            app.game_on = presenting && game_available && panel_on
+            app.photo = if photo_kind == 2u64 { sh_bitcoin } else if photo_kind == 3u64 { sh_sbf } else if photo_kind == 4u64 { sh_cashapp } else if photo_kind == 5u64 { sh_puny } else if photo_kind == 6u64 { sh_puny2 } else if photo_kind == 7u64 { sh_puny3 } else if photo_kind == 8u64 { sh_puny4 } else { sh_photo }
+            app.photo_on = presenting && photo_kind != 0u64
+            app.show_ui = false
+            app.character = character_ix
+            app.cohost = !presenting
+            let faces = if character_ix == 2u64 { faces_i } else if character_ix == 1u64 { faces_d } else { faces_g }
+            app.face = blood_live.stage.face_at(faces, current_face)
+            app.mouth = if character_ix == 2u64 {
+                blood_live.stage.mouth_overlay(mouths_i, mouth_lv, current_face)
+            } else if character_ix == 1u64 {
+                blood_live.stage.mouth_overlay(mouths_d, mouth_lv, current_face)
+            } else {
+                blood_live.stage.mouth_overlay(mouths_g, mouth_lv, current_face)
+            }
             w.invalidate()
             let kind = w.step_host_with(app, mut sh, blood_live.stage.draw_stage)
             let _ = sh.flush_offscreen(w.slab.v.decl.bytes.view_of(), kind, false)
+            // Mirror the same frame into the vertical studio preview.
+            if pv.is_open() {
+                app.k = 0.375
+                app.cam_on = cam_on
+                app.mic_on = mic_on
+                app.cam = pv_cam
+                app.game = pv_game
+                app.game_on = presenting && game_available && panel_on
+                app.photo = if photo_kind == 2u64 { pv_bitcoin } else if photo_kind == 3u64 { pv_sbf } else if photo_kind == 4u64 { pv_cashapp } else if photo_kind == 5u64 { pv_puny } else if photo_kind == 6u64 { pv_puny2 } else if photo_kind == 7u64 { pv_puny3 } else if photo_kind == 8u64 { pv_puny4 } else { pv_photo }
+                app.photo_on = presenting && photo_kind != 0u64
+                app.show_ui = true
+                app.character = character_ix
+                app.cohost = !presenting
+                let pv_faces = if character_ix == 2u64 { pv_faces_i } else if character_ix == 1u64 { pv_faces_d } else { pv_faces_g }
+                app.face = blood_live.stage.face_at(pv_faces, current_face)
+                app.mouth = if character_ix == 2u64 {
+                    blood_live.stage.mouth_overlay(pv_mouths_i, mouth_lv, current_face)
+                } else if character_ix == 1u64 {
+                    blood_live.stage.mouth_overlay(pv_mouths_d, mouth_lv, current_face)
+                } else {
+                    blood_live.stage.mouth_overlay(pv_mouths_g, mouth_lv, current_face)
+                }
+                wp.invalidate()
+                let pkind = wp.step_host_with(app, mut pv, blood_live.stage.draw_stage)
+                let _ = pv.flush(wp.slab.v.decl.bytes.view_of(), pkind, true)
+                let npv = pv.poll(0u64, mut pv_events.items.slice_mut(0u64, 32u64))
+                let ei: u64 = 0u64
+                while ei < npv && ei < 32u64 {
+                    let ev = pv_events[ei]
+                    if ev.kind == 4u32 {
+                        let cx: f32 = ev.a.to_f32() / 16.0
+                        let cy: f32 = ev.b.to_f32() / 16.0
+                        if cy > 58.0 && cy < 136.0 && cx > 265.0 {
+                            character_ix = if character_ix == 1u64 { 0u64 } else { 1u64 }
+                            current_face = 0u64
+                            set_character(session, character_ix)
+                        } else if cy > 58.0 && cy < 136.0 && cx < 95.0 {
+                            // CAM toggle: picture only (bridge already holds the camera).
+                            cam_on = !cam_on
+                        } else if cy > 58.0 && cy < 136.0 && cx < 265.0 {
+                            // MIC toggle: sound only. Independent of the camera picture.
+                            mic_on = !mic_on
+                            let mb: Vec<u8> = []
+                            if mic_on { mb.push_byte(49u8) } else { mb.push_byte(48u8) }
+                            std.sys.Fs.write("/tmp/iceman-mic-on", mb) catch { _ => () }
+                        } else if cy > 140.0 && cy < 660.0 && cx < 85.0 {
+                            let nf = blood_live.stage.face_count(character_ix)
+                            current_face = if current_face == 0u64 { nf - 1u64 } else { current_face - 1u64 }
+                        } else if cy > 140.0 && cy < 660.0 && cx > 320.0 {
+                            let nf = blood_live.stage.face_count(character_ix)
+                            current_face = (current_face + 1u64) % nf
+                        }
+                    }
+                    ei += 1u64
+                }
+            }
             let got = {
                 let dst: [u8] = frame.items.slice_mut(0u64, total)
                 sh.read_pixels(mut dst)
@@ -256,7 +1391,37 @@ pub fn run_live(
                 failed = true
                 break
             }
-            mixer.render(mut pcm_out.items.slice_mut(0u64, pcm_out.len()))
+            // Local monitor copy BEFORE the mic is mixed in: ICEMAN, pitches and drops go to
+            // the host's headphones with zero stream delay and no self-echo. Bounded queue:
+            // if no monitor player is listening, old monitor audio is dropped (stream never stalls).
+            if monitor_active {
+                let mon_bytes = blood_live.audio.pcm16_to_le(pcm_out.view_of())
+                std.sync.Shared.with_mutex<AudioQ, ()>(monitor_q, |mut a: AudioQ| {
+                    if a.bytes.len() < 384000u64 {
+                        a.bytes.push_bytes(mon_bytes.view_of())
+                    }
+                })
+            }
+            if mic_on {
+                let mic_opt: Option<Vec<u8>> = try {
+                    let mb = std.sys.Fs.read("/tmp/iceman-mic-chunk.pcm")?
+                    if mb.len() >= 3200u64 { Option.Some { value: move mb } } else { Option.None }
+                } catch { _ => Option.None }
+                if mic_opt is .Some(mb) {
+                    let si: u64 = 0u64
+                    while si < 1600u64 {
+                        let lo = mb[si * 2u64].to_u32()
+                        let hi = mb[si * 2u64 + 1u64].to_u32()
+                        let raw = lo | (hi << 8u32)
+                        let ms = if raw >= 32768u32 { raw.to_i32() - 65536i32 } else { raw.to_i32() }
+                        let cur = pcm_out[si].to_i32()
+                        let sum = cur + ms
+                        let clamped = if sum > 32767i32 { 32767i32 } else if sum < -32768i32 { -32768i32 } else { sum }
+                        pcm_out[si] = clamped.to_i16()
+                        si += 1u64
+                    }
+                }
+            }
             let bytes = blood_live.audio.pcm16_to_le(pcm_out.view_of())
             std.sync.Shared.with_mutex<AudioQ, ()>(audio_q, |mut a: AudioQ| {
                 a.bytes.push_bytes(bytes.view_of())
@@ -276,12 +1441,21 @@ pub fn run_live(
         //    never sit waiting for more video while our audio writer waits for it to read audio.
         std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.closed = true })
         std.sync.Shared.with_mutex<AudioQ, ()>(audio_q, |mut a: AudioQ| { a.closed = true })
+        std.sync.Shared.with_mutex<AudioQ, ()>(monitor_q, |mut a: AudioQ| { a.closed = true })
+        blood_live.game.close(game_q)
         child.close_stdin()
         let _ = std.tasks.Task.join_ok(move worker_task)
         let _ = std.tasks.Task.join_ok(move audio_task)
+        let _ = std.tasks.Task.join_ok(move monitor_task)
+        let _ = std.tasks.Task.join_ok(move game_task)
     }
     std.sync.Shared.release_mutex<Session>(move session)
     std.sync.Shared.release_mutex<AudioQ>(move audio_q)
+    std.sync.Shared.release_mutex<AudioQ>(move monitor_q)
+    blood_live.game.release(move game_q)
+    if monitor_active {
+        blood_live.stream.remove_fifo(monitor_fifo)
+    }
     let out = child.close()?
     let elapsed_ms = (std.perf.now_ns() - start) / 1_000_000u64
     std.sys.Stdio.write_out("live: sent ${frames_sent} frames (${elapsed_ms} ms) to $target, failed=${failed}\nffmpeg: ${out}\n")?

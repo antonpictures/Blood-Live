@@ -1,0 +1,28 @@
+# YOUTUBE AD PUNISHER — radio-show bit / product spot (ICEMAN).
+# One spoken segment per line: [face]|[tag]|<text>.
+# Tags show the user-made promo cards for the extension:
+#   punisher  = Otto's Daily Byte "KILL ADS" cartoon
+#   punisher2 = "reloads videos the moment an ad appears" swipe card
+#   punisher3 = "JUST SHIPPED — YouTube Ad Punisher" dev card
+#   punisher4 = the YouTube Ad Punisher page hero
+# Radio-style spot: fast, punchy, funny. No URLs, no links, no payment instructions.
+7|punisher|Every reload is a vote: I will not watch your ad. That is the whole idea behind YouTube Ad Punisher, and it is a radio bit you are going to love.
+4|punisher2|It is a Chrome extension for YouTube. The second an ad starts playing, it reloads the page and drops you right back where you were in the video.
+2|punisher3|Think about it. Normal ad blockers get detected, and the skip button makes you sit there for five seconds like a hostage. The Punisher just hits reload.
+6|punisher|Silent survey ad? It clicks skip survey for you. Fake buffering screen — you know, the spinner that never ends? It reloads that too.
+3|punisher4|It works on Chrome, Brave, Edge and Opera. Users loved it so much they made their own ads for it — look at that beaver holding the KILL ADS sign. That is fan art, chat.
+8|punisher2|Here is the crazy part. This thing sells for one dollar. One buck. A single dollar, for the whole extension.
+4|punisher3|But it is open source and free on GitHub — three hundred and sixty-one stars, MIT license. If you know how to load an extension, it is yours for nothing.
+6|punisher|No spyware, no background network calls, no nonsense. Your history of ads and reloads stays on your own machine.
+7|punisher2|And if you want to know the best part — you can export that history to CSV and see exactly how much of your life YouTube tried to steal.
+2|punisher4|It is called the YouTube Ad Punisher. Search for it on GitHub, or toss George a dollar and grab a copy for the station.
+3|punisher|Wait, there is more. The maker, George Anton, says it best: every reload is a vote that says I will not watch your ad.
+5|punisher2|Ad blockers are getting sued by YouTube. The Punisher does not block anything — it just politely reloads the page and runs away. Cowardly, and effective.
+6|punisher3|People are already using it on their laptops and their desktops. One user said the spinner finally stopped haunting his dreams.
+4|punisher4|If you are sick of thirty seconds of car insurance before a ten second video, this is the extension for you.
+7|punisher|Who here uses an ad blocker? Drop a comment and tell me the worst ad you have ever been forced to watch.
+2|punisher2|If a silent survey ad shows up, it clicks skip. If a fake buffer shows up, it reloads. And if you are on Safari, there is a little experimental helper script too.
+8|punisher3|Three reloads and it switches tabs for a second, then it comes back swinging. This thing is stubborn.
+3|punisher|It is a browser extension, it is about a hundred lines of JavaScript, and it is free on GitHub. You cannot beat free.
+5|punisher4|YouTube Ad Punisher. A dollar in the store, free on GitHub, made by George Anton. Every reload is a vote, chat. Say it with me!
+4|punisher|Every reload is a vote! I will not watch your ad! Tell your friends, follow the show, and drop a comment if you are grabbing it tonight.

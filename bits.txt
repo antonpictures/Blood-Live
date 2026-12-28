@@ -1,0 +1,29 @@
+# Fred-style sound drops. Format: trigger words (comma separated) | wav path | label
+# Keep the words lowercase; matching ignores case and fires on any mention in chat or owner speech.
+
+# --- known song hooks ---
+love, loves, loved, loving, luv | bits/love.wav | I Love You Baby
+don't stop, dont stop, believ | bits/journey.wav | Don't Stop Believin'
+survive | bits/survive.wav | I Will Survive
+tiger | bits/tiger.wav | Eye of the Tiger
+rock you, we will rock | bits/rockyou.wav | We Will Rock You
+caroline | bits/caroline.wav | Sweet Caroline
+never gonna, rickroll, rick roll | bits/rickroll.wav | Never Gonna Give You Up
+prayer, halfway there | bits/prayer.wav | Livin' on a Prayer
+dancing queen, abba | bits/dancingqueen.wav | Dancing Queen
+africa | bits/africa.wav | Africa
+gangnam, oppa | bits/gangnam.wav | Gangnam Style
+
+# --- sound effects pack ---
+lol, haha, funny, laugh, lmao | bits/laugh.wav | Canned Laugh
+rimshot, ba dum, bad pun, punchline | bits/rimshot.wav | Rimshot
+fail, failed, failure, sad, broke | bits/sadtrombone.wav | Sad Trombone
+crickets, awkward, silence | bits/crickets.wav | Crickets
+applause, bravo, congrats, congratulations, clap | bits/applause.wav | Applause
+money, cash, cha ching, cha-ching, payday, dollar | bits/cash.wav | Cha-Ching
+airhorn, hype, let's go, lets go | bits/airhorn.wav | Airhorn
+buzzer, wrong, incorrect, nope | bits/buzzer.wav | Buzzer
+drumroll, drum roll, reveal | bits/drumroll.wav | Drumroll
+correct, bingo, genius, right answer | bits/ding.wav | Ding
+boing, spring | bits/boing.wav | Boing
+expensive, overpriced, too much, bankrupt | bits/failhorn.wav | Price Is Right Fail Horn

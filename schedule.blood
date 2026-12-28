@@ -1,0 +1,96 @@
+namespace blood_live.schedule
+
+/// One program in the broadcast rotation. The show's folder under shows/ holds its
+/// pitch, voice, character, brand, link, panel and job files.
+pub struct ShowPack {
+    pub name: str
+    pub title: str
+    pub aliases: str
+    pub voice: str
+    pub character: u64
+    pub brand: str
+    pub link: str
+    pub panel_on: bool
+}
+
+pub fn voice_for(show_name: str, fallback: str) -> str needs { std.sys.Fs } {
+    let v = blood_live.show.text_in(show_name, "voice.txt").trim()
+    if v.len() > 0u64 { v.clone() } else { fallback.clone() }
+}
+
+pub fn character_for(show_name: str) -> u64 needs { std.sys.Fs } {
+    let t = blood_live.show.text_in(show_name, "character.txt")
+    let low = std.text.lower(t.trim())
+    if std.text.contains(low, "iceman") { return 2u64 }
+    if std.text.contains(low, "dario") { return 1u64 }
+    0u64
+}
+
+pub fn panel_on_for(show_name: str) -> bool needs { std.sys.Fs } {
+    let raw = blood_live.show.text_in(show_name, "panel.txt")
+    let low = std.text.lower(raw.trim())
+    !(std.text.contains(low, "none") || std.text.contains(low, "off"))
+}
+
+fn append_unique(mut names: Vec<str>, name: str) {
+    let i: u64 = 0u64
+    while i < names.len() {
+        if names[i] == name { return }
+        i += 1u64
+    }
+    names.push(name.clone())
+}
+
+/// Scheduled shows first (in schedule order), then every other show folder so the
+/// admin can add a previously unscheduled show live.
+pub fn load_names() -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for n in blood_live.show.schedule_names() { append_unique(mut names, n) }
+    for n in blood_live.show.all_show_names() { append_unique(mut names, n) }
+    names
+}
+
+/// Build the rotation (indices into the loaded packs) from the scheduled names.
+pub fn rotation_for(packs: Vec<ShowPack>, scheduled: Vec<str>) -> Vec<u64> {
+    let rot: Vec<u64> = []
+    for name in scheduled {
+        let i: u64 = 0u64
+        while i < packs.len() {
+            if packs[i].name == name {
+                rot.push(i)
+                break
+            }
+            i += 1u64
+        }
+    }
+    if rot.len() == 0u64 {
+        let j: u64 = 0u64
+        while j < packs.len() {
+            rot.push(j)
+            j += 1u64
+        }
+    }
+    rot
+}
+
+/// Load every show pack (scheduled first, then the rest of shows/).
+pub fn load(fallback_voice: str) -> Vec<ShowPack> needs { std.sys.Fs } {
+    let names = load_names()
+    let out: Vec<ShowPack> = []
+    for name in names {
+        if !blood_live.show.valid_name(name) { continue }
+        let title = blood_live.show.text_in(name, "title.txt").trim().clone()
+        let title_final = if title.len() > 0u64 { title } else { name.clone() }
+        out.push(ShowPack {
+            name: name.clone(),
+            title: title_final,
+            aliases: blood_live.show.text_in(name, "aliases.txt").trim().clone(),
+            voice: voice_for(name, fallback_voice),
+            character: character_for(name),
+            brand: blood_live.show.text_in(name, "brand.txt").trim().clone(),
+            link: blood_live.show.text_in(name, "link.txt").trim().clone(),
+            panel_on: panel_on_for(name),
+        })
+    }
+    out
+}

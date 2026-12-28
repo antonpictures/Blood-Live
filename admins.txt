@@ -1,0 +1,4 @@
+# Accounts allowed to control the TV station.
+# Type normal sentences from these TikTok accounts.
+igeorgeanton
+georgeanton

@@ -1,0 +1,98 @@
+namespace blood_live.pitch_tests
+
+test "parse_pitch skips comments and blank lines" {
+    let segs = blood_live.pitch.parse_pitch("# comment\n\n  hello there  \n   \n")
+    assert segs.len() == 1u64
+    assert segs[0].text == "hello there"
+    assert segs[0].face == blood_live.pitch.AUTO_FACE
+}
+
+test "parse_pitch reads an optional leading face index" {
+    let segs = blood_live.pitch.parse_pitch("7|excited line\n12|second line\n3 |spaced\ntext with | pipe\n")
+    assert segs.len() == 4u64
+    assert segs[0].face == 7u64 && segs[0].text == "excited line"
+    assert segs[1].face == 12u64 && segs[1].text == "second line"
+    assert segs[2].face == 3u64 && segs[2].text == "spaced"
+    assert segs[3].face == blood_live.pitch.AUTO_FACE && segs[3].text == "text with | pipe"
+}
+
+test "parse_pitch reads an optional visual tag after the face" {
+    let segs = blood_live.pitch.parse_pitch("3|susan|Her foundation is about children.\n4|plain line\nsusan|auto face with tag\n")
+    assert segs.len() == 3u64
+    assert segs[0].face == 3u64 && segs[0].tag == "susan" && segs[0].text == "Her foundation is about children."
+    assert segs[1].face == 4u64 && segs[1].tag == "" && segs[1].text == "plain line"
+    assert segs[2].face == blood_live.pitch.AUTO_FACE && segs[2].tag == "susan" && segs[2].text == "auto face with tag"
+}
+
+test "parse_pitch only treats known tags as tags" {
+    let segs = blood_live.pitch.parse_pitch("7|notatag|hello\n")
+    assert segs.len() == 1u64
+    assert segs[0].tag == ""
+    assert segs[0].text == "notatag|hello"
+}
+
+test "parse_pitch knows the bitcoin and sbf photo tags" {
+    let segs = blood_live.pitch.parse_pitch("8|bitcoin|Bitcoin is under attack.\n1|sbf|Enter Sam Bankman-Fried.\n")
+    assert segs.len() == 2u64
+    assert segs[0].tag == "bitcoin" && segs[0].text == "Bitcoin is under attack."
+    assert segs[1].tag == "sbf" && segs[1].text == "Enter Sam Bankman-Fried."
+    assert blood_live.pitch.photo_kind("susan") == 1u64
+    assert blood_live.pitch.photo_kind("bitcoin") == 2u64
+    assert blood_live.pitch.photo_kind("sbf") == 3u64
+    assert blood_live.pitch.photo_kind("") == 0u64
+    assert blood_live.pitch.photo_kind("punisher") == 5u64
+    assert blood_live.pitch.photo_kind("punisher2") == 6u64
+    assert blood_live.pitch.photo_kind("punisher3") == 7u64
+    assert blood_live.pitch.photo_kind("punisher4") == 8u64
+    let pun = blood_live.pitch.parse_pitch("5|punisher3|Kill ads.\n")
+    assert pun.len() == 1u64 && pun[0].tag == "punisher3" && pun[0].text == "Kill ads."
+}
+
+test "parse_pitch keeps lines with too-long numeric prefix intact" {
+    let segs = blood_live.pitch.parse_pitch("123|not a face\n")
+    assert segs.len() == 1u64
+    assert segs[0].text == "123|not a face"
+    assert segs[0].face == blood_live.pitch.AUTO_FACE
+}
+
+test "clip_path is stable, voice-aware and lives in the clip dir" {
+    let a = blood_live.pitch.clip_path("Reed", "hello there")
+    let b = blood_live.pitch.clip_path("Reed", "hello there")
+    let c = blood_live.pitch.clip_path("Reed", "hello there!")
+    let d = blood_live.pitch.clip_path("Samantha", "hello there")
+    assert a == b
+    assert a != c
+    assert a != d
+    assert a.starts_with("pitch/")
+    assert a.ends_with(".wav")
+}
+
+test "show_clip_path is per-show and uses the same clip hash as the cache" {
+    let cache = blood_live.pitch.clip_path("Daniel (English (UK))", "hello there")
+    let show = blood_live.pitch.show_clip_path("anton-suits", "Daniel (English (UK))", "hello there")
+    assert show.starts_with("shows/anton-suits/clips/")
+    assert show.ends_with(".wav")
+    assert show != cache
+}
+
+test "clip_face uses explicit faces in range and falls back to text" {
+    assert blood_live.pitch.clip_face(1u64, 4u64, "hello") == 4u64
+    // Index 10 is out of range for Dario (10 faces): falls back to text picking.
+    let fallback = blood_live.pitch.clip_face(1u64, 10u64, "Is that a question?")
+    assert fallback == blood_live.brain.pick_face_for(1u64, "Is that a question?")
+    assert fallback < 10u64
+}
+
+test "mixer interrupt cuts the current clip and plays the new one" {
+    let m = blood_live.audio.Mixer.new()
+    let long: Vec<i16> = Vec.filled<i16>(blood_live.audio.SAMPLES_PER_FRAME * 5u64, 7i16)
+    m.enqueue(long)
+    let out: Vec<i16> = Vec.filled<i16>(blood_live.audio.SAMPLES_PER_FRAME, 0i16)
+    m.render(mut out.items.slice_mut(0u64, blood_live.audio.SAMPLES_PER_FRAME))
+    assert m.is_speaking()
+    let reply: Vec<i16> = Vec.filled<i16>(blood_live.audio.SAMPLES_PER_FRAME, 9i16)
+    m.interrupt(reply)
+    m.render(mut out.items.slice_mut(0u64, blood_live.audio.SAMPLES_PER_FRAME))
+    assert out[0] == 9i16 && out[blood_live.audio.SAMPLES_PER_FRAME - 1u64] == 9i16
+    assert !m.is_speaking()
+}

@@ -1,0 +1,31 @@
+# ANTON SUITS — continuous pitch script (BENJI).
+# One spoken segment per line: [face]|[tag]|<text>.
+#   face (optional): Benji expression — 0 neutral, 1 warm smile, 2 happy, 3 laughing,
+#     4 curious, 5 excited, 6 serious, 7 thinking, 8 surprised, 9 empathetic,
+#     10 playful, 11 skeptical.
+# No off-platform payment or payment-code prompts.
+# Lines play once, then Benji stays on air as the live host until stopped.
+1|Welcome to Anton Suits, chat. I am Benji — yes, Benji — and I have been thinking about suits in a way that is probably unhealthy.
+4|Look at this. Clean, sharp, brand new, with the Anton label inside. One suit, nine hundred and ninety-nine dollars.
+5|And here is the deal: before New Year's, it is buy one, get one free. You get one suit, and a second suit for absolutely nothing.
+10|Now, I am a simple suit salesman, but sometimes I wonder: why do suits have so many pockets? Are we smuggling snacks? Are we hiding tiny sandwiches?
+6|Listen close, because this is a classic suit. Regular fit, brand new, with the Anton label inside. No gimmicks, no weird science.
+7|I asked a mannequin once what it thought of this jacket. It said nothing. Very rude. But I respect its confidence.
+2|If you want to look sharp at a party, a wedding, a meeting, or just around the house while pretending to be a spy, this is the suit.
+4|Somebody in chat is going to say, Benji, why are you like this? And the honest answer is: I was assembled from a very curious coat hanger.
+8|Do not ask me how we fit a second suit in the deal for free. It is not a magic trick. It is just a very good offer, and possibly a tiny bit of sorcery.
+3|I told George the price is nine hundred and ninety-nine dollars. He said, Benji, that is a lot of dollars. I said, yes, that is why we give you two suits.
+6|Here is the serious part: send me your usual suit size, jacket and pants, in the comments. If it does not fit, the buyer sends it back and we swap it for the right size.
+4|What occasion are you dressing for? A wedding? A court date? Meeting someone's parents? A heist? Tell me in the comments. I do not judge. I am a man made of occasional wires.
+2|Look at that finish. Look at that lapel. I once stared at this lapel for two hours trying to remember what I had for breakfast.
+10|My favorite suit joke? Two suits walk into a bar. Actually, no, they do not. They are fabric and they have no legs. But you laughed. I heard you.
+5|Buy one, get one free before New Year's. One for you, one for a friend, or two for you. I do not know your life.
+1|If you have questions about sizing, price, or whether I believe ghosts wear suits — they do, by the way — drop them in the chat.
+4|Sometimes I look at a washing machine and think, do the clothes go on an adventure? I hope so. Please wash this suit gently, by the way.
+7|I am not claiming this is some designer label from Milan. I am Benji, standing here, telling you it is a classic, regular-fit, brand-new suit with our label inside.
+2|You know who looks good in a suit? You. And also that guy in the comments who has not said anything yet. Yes, you. I can feel you lurking.
+8|One time I tried to iron a shirt and ended up writing a short novel about it. It was not a good novel. The shirt looked great though.
+6|So, to recap: classic suit, brand-new, Anton label, nine hundred and ninety-nine dollars, buy one get one free before New Year's. And free sizing swaps.
+4|Tell me, chat: if a suit could talk, what would it say? I think my left sleeve would be a motivational speaker.
+10|This is the part of the show where Benji gets a little weird. You are used to it by now. Buy a suit, feel better. Or just keep watching. You are part of the show too.
+1|Thank you for watching Anton Suits. I am Benji. Stay curious, check your size, and remember: the suit does not make the man. The suit makes the man look like he definitely knows where the olives are.

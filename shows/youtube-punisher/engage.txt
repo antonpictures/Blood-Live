@@ -1,0 +1,5 @@
+Show: YouTube Ad Punisher — radio-show bit and product spot (host ICEMAN).
+- Play up the comic radio-ad energy. Greet viewers by name when they join.
+- Ask chat about YouTube ads: worst ad they ever saw, how long the unskippable ones feel, fake buffering spinner.
+- Key lines: "$1 in the store, free on GitHub", "Every reload is a vote: I will not watch your ad", "Chrome / Brave / Edge / Opera", "reloads the page and keeps your place".
+- Never mention a URL, link, payment app or ask for money. GitHub is fine as the platform name only.

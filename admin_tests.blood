@@ -1,0 +1,130 @@
+namespace blood_live.admin_tests
+
+fn test_packs() -> Vec<blood_live.schedule.ShowPack> {
+    let out: Vec<blood_live.schedule.ShowPack> = []
+    out.push(blood_live.schedule.ShowPack {
+        name: "dell-datacenter-evasion",
+        title: "Dell Datacenter Evasion",
+        aliases: "dell, datacenter, evasion, game",
+        voice: "Daniel (English (UK))",
+        character: 1u64,
+        brand: "GEORGE ANTON LIVE",
+        link: "$$1 · Cash App $$iGeorgeAnton · email in note",
+        panel_on: true,
+    })
+    out.push(blood_live.schedule.ShowPack {
+        name: "anton-suits",
+        title: "Anton Suits",
+        aliases: "suit, suits, anton, benji, benji brox",
+        voice: "Daniel (English (UK))",
+        character: 0u64,
+        brand: "ANTON SUITS",
+        link: "suit link",
+        panel_on: false,
+    })
+    out.push(blood_live.schedule.ShowPack {
+        name: "btc-announcement",
+        title: "BTC Announcement",
+        aliases: "btc, bitcoin, crypto, sbf, amodei, announcement",
+        voice: "Ava (Premium)",
+        character: 1u64,
+        brand: "GEORGE ANTON LIVE",
+        link: "",
+        panel_on: false,
+    })
+    out
+}
+
+test "admins.txt lists the operator accounts" {
+    let raw = "# operators\nigeorgeanton\n@georgeanton\n"
+    assert blood_live.admin.is_admin_in(raw, "igeorgeanton")
+    assert blood_live.admin.is_admin_in(raw, "GeorgeAnton")
+    assert !blood_live.admin.is_admin_in(raw, "randomviewer")
+}
+
+test "stop promotion defaults to 5 minutes and reads a spoken number" {
+    let packs = test_packs()
+    let c = blood_live.admin.parse("stop the promotion", packs)
+    assert c.kind == blood_live.admin.ACTION_STOP_TIMED && c.minutes == 5u64
+    let c2 = blood_live.admin.parse("pause advertising for 10 minutes", packs)
+    assert c2.kind == blood_live.admin.ACTION_STOP_TIMED && c2.minutes == 10u64
+}
+
+test "stop promotion until I tell you is manual" {
+    let packs = test_packs()
+    let c = blood_live.admin.parse("stop the promotion until I tell you to start it again", packs)
+    assert c.kind == blood_live.admin.ACTION_STOP_MANUAL
+    let s = blood_live.admin.parse("ok start the promotion again", packs)
+    assert s.kind == blood_live.admin.ACTION_START
+}
+
+test "add remove and reorder shows by name" {
+    let packs = test_packs()
+    let rm = blood_live.admin.parse("remove the suit show from the programming", packs)
+    assert rm.kind == blood_live.admin.ACTION_REMOVE && rm.show_ix == 1u64
+    let add = blood_live.admin.parse("add the btc announcement to programming", packs)
+    assert add.kind == blood_live.admin.ACTION_ADD && add.show_ix == 2u64
+    let first = blood_live.admin.parse("put the suit show first", packs)
+    assert first.kind == blood_live.admin.ACTION_FIRST && first.show_ix == 1u64
+    let slot = blood_live.admin.parse("move btc to slot 2", packs)
+    assert slot.kind == blood_live.admin.ACTION_SLOT && slot.show_ix == 2u64 && slot.minutes == 2u64
+}
+
+test "find_show picks the show whose name appears first" {
+    let packs = test_packs()
+    let opt = blood_live.admin.find_show(packs, "put anton after dell")
+    match opt {
+        Option.Some(ix) => { assert ix == 1u64 }
+        Option.None => { assert false }
+    }
+}
+
+test "presentation commands pick one show and stop" {
+    let packs = test_packs()
+    let btc = blood_live.admin.parse("start the presentation with the bitcoin", packs)
+    assert btc.kind == blood_live.admin.ACTION_PRESENT && btc.show_ix == 2u64
+    let suit = blood_live.admin.parse("start the presentation selling suits", packs)
+    assert suit.kind == blood_live.admin.ACTION_PRESENT && suit.show_ix == 1u64
+    let game = blood_live.admin.parse("start the presentation with the data center game", packs)
+    assert game.kind == blood_live.admin.ACTION_PRESENT && game.show_ix == 0u64
+    let stop = blood_live.admin.parse("stop the presentation", packs)
+    assert stop.kind == blood_live.admin.ACTION_STOP_PRESENT
+    let natural_suit = blood_live.admin.parse("start selling suits", packs)
+    assert natural_suit.kind == blood_live.admin.ACTION_PRESENT && natural_suit.show_ix == 1u64
+    let natural_btc = blood_live.admin.parse("bitcoin announcement", packs)
+    assert natural_btc.kind == blood_live.admin.ACTION_PRESENT && natural_btc.show_ix == 2u64
+    let natural_game = blood_live.admin.parse("start the game", packs)
+    assert natural_game.kind == blood_live.admin.ACTION_PRESENT && natural_game.show_ix == 0u64
+}
+
+test "addressing Benji by name is conversation, while start/stop Benji are commands" {
+    let packs = test_packs()
+    let hey = blood_live.admin.parse("Hey Benji, what do you think about the suits?", packs)
+    assert hey.kind == blood_live.admin.ACTION_NONE
+    let start = blood_live.admin.parse("start Benji", packs)
+    assert start.kind == blood_live.admin.ACTION_PRESENT && start.show_ix == 1u64
+    let stop = blood_live.admin.parse("stop Benji", packs)
+    assert stop.kind == blood_live.admin.ACTION_STOP_PRESENT
+}
+
+test "list products and products text" {
+    let packs = test_packs()
+    let c = blood_live.admin.parse("what products do we have", packs)
+    assert c.kind == blood_live.admin.ACTION_PRODUCTS
+    let rot: Vec<u64> = [0u64, 1u64, 2u64]
+    let txt = blood_live.admin.products_text(rot, packs)
+    assert txt.starts_with("PRODUCTS: ")
+    assert std.text.contains(txt, "Dell Datacenter Evasion")
+    assert std.text.contains(txt, "Anton Suits")
+}
+
+test "list shows and lineup text" {
+    let packs = test_packs()
+    let c = blood_live.admin.parse("list shows", packs)
+    assert c.kind == blood_live.admin.ACTION_LIST
+    let rot: Vec<u64> = [0u64, 1u64, 2u64]
+    let txt = blood_live.admin.lineup_text(rot, packs)
+    assert txt == "PROGRAMMING: 1. Dell Datacenter Evasion → 2. Anton Suits → 3. BTC Announcement"
+    assert blood_live.admin.pos_in(rot, 2u64) == 2u64
+    assert blood_live.admin.pos_in(rot, 9u64) == u64.MAX
+}

@@ -2,7 +2,14 @@ namespace blood_live.speech
 
 /// Voice used until a Kokoro server is wired in. macOS `say` is an OS-level tool called from
 /// Blood; the resulting WAV is decoded and mixed by our own code.
-pub const DEFAULT_VOICE: str = "Ava (Premium)"
+pub const DEFAULT_VOICE: str = "Reed (English (US))"
+
+/// Voice for the active show: `voice.txt` when present, else DEFAULT_VOICE.
+pub fn configured_voice() -> str needs { std.sys.Fs } {
+    let raw = blood_live.show.read_text("voice.txt")
+    let v = raw.trim()
+    if v.len() > 0u64 { v } else { DEFAULT_VOICE }
+}
 
 /// Render text to a 48 kHz mono s16le WAV with macOS `say`.
 pub fn say_to_wav(text: str, path: str, voice: str) -> bool needs { std.sys.Process } {
@@ -28,4 +35,57 @@ pub fn say_pcm(text: str, path: str, voice: str) -> Vec<i16> needs { std.sys.Pro
     if !say_to_wav(text, path, voice) { return [] }
     let bytes = try { std.sys.Fs.read(path)? } catch { _ => return [] }
     blood_live.audio.pcm16_from_wav(bytes)
+}
+
+/// Optional clone-voice profile id for a show (`shows/<show>/clone_voice.txt`).
+/// Empty when the show uses plain macOS `say`.
+pub fn clone_profile_for(show_name: str) -> str needs { std.sys.Fs } {
+    if show_name.len() == 0u64 { return "" }
+    let p = "${blood_live.show.SHOWS_DIR}/${show_name}/clone_voice.txt"
+    let raw = try { std.sys.Fs.read_text(p)? } catch { _ => "" }
+    raw.trim().clone()
+}
+
+/// Chatterbox clone TTS via the local Imperial Daily voice API (`clone_tts.py`).
+/// Returns 48 kHz mono PCM, empty on any failure so the caller can fall back to `say`.
+pub fn clone_pcm(text: str, text_path: str, out_wav: str, profile: str) -> Vec<i16> needs { std.sys.Process, std.sys.Fs } {
+    if profile.len() == 0u64 || text.len() == 0u64 { return [] }
+    let raw: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < text.len() {
+        raw.push_byte(text.byte(i))
+        i += 1u64
+    }
+    let wrote = try { let _ = std.sys.Fs.write(text_path, raw)?; true } catch { _ => false }
+    if !wrote { return [] }
+    let cmd = std.sys.command("/usr/local/bin/python3")
+    std.sys.arg(mut cmd, "-u")
+    std.sys.arg(mut cmd, "clone_tts.py")
+    std.sys.arg(mut cmd, "--profile")
+    std.sys.arg(mut cmd, profile)
+    std.sys.arg(mut cmd, "--text-file")
+    std.sys.arg(mut cmd, text_path)
+    std.sys.arg(mut cmd, "--out")
+    std.sys.arg(mut cmd, out_wav)
+    let ok = try {
+        let _ = std.sys.Process.run(cmd)?
+        true
+    } catch {
+        _ => false
+    }
+    if !ok { return [] }
+    let bytes = try { std.sys.Fs.read(out_wav)? } catch { _ => return [] }
+    if bytes.len() < 44u64 { return [] }
+    blood_live.audio.pcm16_from_wav(bytes)
+}
+
+/// Speak for the active show: clone voice when the show has a `clone_voice.txt`
+/// profile and the local clone service answers; otherwise macOS `say` (always works).
+pub fn pcm_for_show(show_name: str, text: str, path: str, voice: str) -> Vec<i16> needs { std.sys.Process, std.sys.Fs } {
+    let profile = clone_profile_for(show_name)
+    if profile.len() > 0u64 {
+        let pcm = clone_pcm(text, "/tmp/blood-live-clone.txt", path, profile)
+        if pcm.len() > 0u64 { return pcm }
+    }
+    say_pcm(text, path, voice)
 }

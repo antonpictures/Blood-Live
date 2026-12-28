@@ -42,3 +42,35 @@ test "shorten_reply caps spoken replies at 32 words" {
 test "shorten_reply keeps short replies on one line" {
     assert blood_live.brain.shorten_reply("Hello there.\nMore text") == "Hello there."
 }
+
+test "event_turn tells the model to greet joiners like a human, not a TikTok feature or ad" {
+    let turn = blood_live.brain.event_turn(1u64, "Likevis Jackson", "likevis", "", 0u64)
+    assert turn.contains("Likevis Jackson")
+    assert turn.contains("joined your LIVE")
+    assert turn.contains("human host")
+    assert turn.contains("not a new TikTok feature")
+    assert turn.contains("follow your show's job")
+    assert turn.contains("do not pitch")
+}
+
+test "event_turn keeps comments on the fenced viewer turn" {
+    let turn = blood_live.brain.event_turn(0u64, "bob", "bob", "hello there", 0u64)
+    assert turn.contains("<viewer_comment>hello there</viewer_comment>")
+    assert turn.contains("@bob")
+}
+
+test "event_turn idle prompt is neutral and does not sell" {
+    let turn = blood_live.brain.event_turn(7u64, "chat", "station", "", 0u64)
+    assert turn.contains("Do not sell")
+    assert turn.contains("real person")
+    assert turn.contains("reply in the comments")
+}
+
+test "fallback_reply greets a joiner warmly by name like a human" {
+    let line = blood_live.brain.fallback_reply(1u64, "Likevis Jackson", "")
+    assert line.contains("Likevis Jackson")
+    assert line.contains("AI co-host")
+    let thanks = blood_live.brain.fallback_reply(2u64, "Mia", "")
+    assert thanks.contains("Mia")
+    assert thanks.contains("likes")
+}

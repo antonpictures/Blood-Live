@@ -1,0 +1,22 @@
+namespace blood_live.schedule_tests
+
+test "parse_schedule keeps show folders in order and skips comments/blanks" {
+    let names = blood_live.show.parse_schedule("# rotation\n dell-datacenter-evasion \n\nanton-suits\nbtc-announcement\n")
+    assert names.len() == 3u64
+    assert names[0] == "dell-datacenter-evasion"
+    assert names[1] == "anton-suits"
+    assert names[2] == "btc-announcement"
+}
+
+test "parse_schedule returns nothing for an empty schedule" {
+    assert blood_live.show.parse_schedule("").len() == 0u64
+    assert blood_live.show.parse_schedule("# only comments\n\n").len() == 0u64
+}
+
+test "photo_kind maps the commentary and payment cards" {
+    assert blood_live.pitch.photo_kind("bitcoin") == 2u64
+    assert blood_live.pitch.photo_kind("sbf") == 3u64
+    assert blood_live.pitch.photo_kind("susan") == 1u64
+    assert blood_live.pitch.photo_kind("cashapp") == 4u64
+    assert blood_live.pitch.photo_kind("") == 0u64
+}

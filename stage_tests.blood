@@ -1,0 +1,69 @@
+namespace blood_live.stage_tests
+
+test "mouth_level maps RMS loudness to 4 mouth states" {
+    assert blood_live.stage.mouth_level(0.0) == 0u64
+    assert blood_live.stage.mouth_level(0.029) == 0u64
+    assert blood_live.stage.mouth_level(0.030) == 1u64
+    assert blood_live.stage.mouth_level(0.069) == 1u64
+    assert blood_live.stage.mouth_level(0.070) == 2u64
+    assert blood_live.stage.mouth_level(0.129) == 2u64
+    assert blood_live.stage.mouth_level(0.130) == 3u64
+    assert blood_live.stage.mouth_level(1.0) == 3u64
+}
+
+test "smooth_level attacks faster than it releases" {
+    let up = blood_live.stage.smooth_level(0.0, 0.20) - 0.10
+    let down = blood_live.stage.smooth_level(0.20, 0.0) - 0.10
+    assert up > 0.0
+    assert down > 0.0
+    // From silence a syllable reaches 70% of the target in one frame.
+    let attack = blood_live.stage.smooth_level(0.0, 0.20)
+    let a = attack - 0.14
+    assert a < 0.0001 && a > -0.0001
+    // Release keeps 55% of the previous level when the input drops to silence.
+    let release = blood_live.stage.smooth_level(0.20, 0.0)
+    let r = release - 0.11
+    assert r < 0.0001 && r > -0.0001
+}
+
+test "mouth_overlay returns none when the mouth is closed" {
+    let m = blood_live.stage.none_mouths()
+    assert blood_live.stage.mouth_overlay(m, 0u64, 0u64).is_none()
+    assert blood_live.stage.mouth_overlay(m, 1u64, 0u64).is_none()
+    assert blood_live.stage.mouth_overlay(m, 2u64, 0u64).is_none()
+    assert blood_live.stage.mouth_overlay(m, 3u64, 0u64).is_none()
+}
+
+test "face_count matches uploaded expression sets" {
+    assert blood_live.stage.face_count(1u64) == 10u64
+    assert blood_live.stage.face_count(0u64) == 12u64
+}
+
+test "caption_chunks splits speech into short pop-up subtitles" {
+    let chunks = blood_live.stage.caption_chunks("Three plus two is five, George.")
+    assert chunks.len() == 2u64
+    assert chunks[0] == "Three plus two"
+    assert chunks[1] == "is five, George."
+    assert blood_live.stage.caption_chunk_at(chunks, 0.0) == "Three plus two"
+    assert blood_live.stage.caption_chunk_at(chunks, 0.6) == "is five, George."
+    assert blood_live.stage.caption_chunk_at(chunks, 1.0) == "is five, George."
+    let empty: Vec<str> = []
+    assert blood_live.stage.caption_chunk_at(empty, 0.5) == ""
+}
+
+test "link_lines breaks the game link after the first slash" {
+    let (a, b) = blood_live.stage.link_lines("FREE ▶ antonpictures.itch.io/dell-datacenter-evasion")
+    assert a == "FREE ▶ antonpictures.itch.io/"
+    assert b == "dell-datacenter-evasion"
+}
+
+test "link_lines breaks a long non-URL link at a space and keeps short links whole" {
+    let (a, b) = blood_live.stage.link_lines("$$999 · Cash App $$iGeorgeAnton · BOGO till New Year")
+    assert (b.len() > 0u64)
+    assert a != ""
+    assert !std.text.contains(a, "\n")
+    let (c, d) = blood_live.stage.link_lines("FREE")
+    assert c == "FREE" && d == ""
+    let (e, f) = blood_live.stage.link_lines("FREE ▶ example.com")
+    assert e == "FREE ▶ example.com" && f == ""
+}

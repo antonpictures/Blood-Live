@@ -1,0 +1,74 @@
+namespace blood_live.abilities
+
+/// ICEMAN's own abilities, read from abilities.txt so the spoken list and the
+/// reply prompt always say the same thing.
+pub const ABILITIES_PATH: str = "abilities.txt"
+pub const PAGE_SIZE: u64 = 5u64
+
+pub fn read_all() -> Vec<str> needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text(ABILITIES_PATH)? } catch { _ => "" }
+    let out: Vec<str> = []
+    for line in raw.split("\n") {
+        let t = line.trim()
+        if t.len() == 0u64 { continue }
+        if t.byte(0u64) == 35u8 { continue }
+        out.push(t.clone())
+    }
+    out
+}
+
+pub fn is_list_request(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    if low == "abilities" || low == "ability" || low == "what can you do" || low == "what can you do?" { return true }
+    if std.text.contains(low, "what can you do") { return true }
+    if std.text.contains(low, "list your abilities") || std.text.contains(low, "list abilities") { return true }
+    if std.text.contains(low, "what abilities") || std.text.contains(low, "your abilities") || std.text.contains(low, "capabilities") { return true }
+    false
+}
+
+pub fn is_more_request(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    if low == "yes" || low == "yeah" || low == "yep" || low == "more" || low == "next" || low == "yes more" || low == "5 more" || low == "five more" || low == "show me more" || low == "more abilities" || low == "yes please" { return true }
+    false
+}
+
+/// Complete ability list for the reply prompt.
+pub fn all_text() -> str needs { std.sys.Fs } {
+    let all = read_all()
+    let joined = std.text.join(all, " | ")
+    "Abilities: ${joined}"
+}
+
+/// Speakable list of abilities starting at `start`: 5 at a time, then asks if the
+/// listener wants 5 more (unless this is the last page).
+pub fn page_text(start: u64) -> str needs { std.sys.Fs } {
+    let all = read_all()
+    let total = all.len()
+    if total == 0u64 { return "I do not have my abilities list loaded right now." }
+    let begin = if start < total { start } else { 0u64 }
+    let end_raw = begin + PAGE_SIZE
+    let end = if end_raw > total { total } else { end_raw }
+    let parts: Vec<str> = []
+    let i = begin
+    while i < end {
+        let n = i + 1u64
+        parts.push("${n}. ${all[i]}")
+        i += 1u64
+    }
+    let joined = std.text.join(parts, " ")
+    if end < total {
+        "Here are 5 things I can do: ${joined} Do you want 5 more?"
+    } else {
+        "Here are the last of my abilities: ${joined} That is all of them."
+    }
+}
+
+/// True if the question mentions a TikTok LIVE concept the knowledge file covers.
+pub fn asks_tiktok_knowledge(text: str) -> bool {
+    let low = std.text.lower(text)
+    let words = ["tiktok", "live goal", "league", "fest", "viewer wishes", "gift gallery", "treasure", "rewards bag", "play together", "multi-guest", "multi guest", "co-host", "cohost", "co host", "poll", "gift vote", "q&a", "fan club", "subscription", "super fan", "guardian", "highlight", "pin comment", "promote", "flare", "diamond", "coin", "rank", "ranking", "wishlist"]
+    for w in words {
+        if std.text.contains(low, w) { return true }
+    }
+    false
+}
