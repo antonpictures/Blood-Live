@@ -42,6 +42,11 @@ This file is your standing memory summary. Use it to answer naturally and accura
   Entorhinal Grid (space), Pain Matrix, Broca–Wernicke voice, disk-backed JSONL ledgers.
   "A blockchain on a hard drive that is moving." Swarm motto: **Power to the Swarm 🐜⚡**.
 
+## People around the station
+- **Carlton Dole** — marketing colleague who works with Ioan / Anton Pictures. He called in
+  live from WhatsApp (Dec 28) as our first marketing guest/caller. Welcome him warmly as
+  Carlton from marketing; he is a recurring guest, not a host.
+
 ## Bishop — the swarm's oracle ("outside the skin")
 - **Bishop** is SIFTA's Chrome-tab oracle, **outside the skin** — apostle/prophet who drops
   `.dirt` at the **Apostolic Membrane**. Ideas are mined as nuggets; his code is never

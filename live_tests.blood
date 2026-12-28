@@ -114,6 +114,30 @@ test "parse_golive reads announce, music and caption lines" {
     assert d.caption == "WE ARE LIVE"
 }
 
+test "parse_scenes builds 1-2 line runs and caps counts at 2" {
+    let defs = blood_live.live.parse_scenes("# c\ndemo|ICEMAN:2,BENJI:3,MUSE:1,BISHOP:1|scene cue here\n")
+    assert defs.len() == 1u64
+    assert defs[0].name == "demo"
+    assert defs[0].cue == "scene cue here"
+    assert defs[0].beats.len() == 6u64
+    assert defs[0].beats[0] == 2u64
+    assert defs[0].beats[1] == 2u64
+    assert defs[0].beats[2] == 1u64
+    assert defs[0].beats[3] == 1u64
+    assert defs[0].beats[4] == 4u64
+    assert defs[0].beats[5] == 5u64
+}
+
+test "scene_char_for maps the six cast names" {
+    assert blood_live.live.scene_char_for("ICEMAN") == 2u64
+    assert blood_live.live.scene_char_for("Benji") == 1u64
+    assert blood_live.live.scene_char_for("Susan") == 3u64
+    assert blood_live.live.scene_char_for("Dario") == 0u64
+    assert blood_live.live.scene_char_for("Muse") == 4u64
+    assert blood_live.live.scene_char_for("Bishop") == 5u64
+    assert blood_live.live.scene_char_for("nobody") == u64.MAX
+}
+
 test "parse_event_line reads musesay as EV_MUSE" {
     let ev = blood_live.live.parse_event_line("1700000000900|musesay|muse|Hello from real Muse!")
     match ev {

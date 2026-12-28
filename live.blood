@@ -29,6 +29,8 @@ pub const EV_OWNER: u64 = 8u64
 pub const EV_SAY: u64 = 9u64
 /// Real Muse reply from muse_bridge.py (Meta Model API) — spoken verbatim as MUSE.
 pub const EV_MUSE: u64 = 10u64
+/// Scene beat: a cast member's turn in a scripted speaking permutation.
+pub const EV_SCENE: u64 = 11u64
 /// After any interaction the scripted pitch waits this many frames (12 s at 30 fps)
 /// for the viewer to answer; any new activity resets the wait.
 pub const HOLD_FRAMES: u64 = 360u64
@@ -220,6 +222,58 @@ pub fn golive_config() -> GoLiveCfg needs { std.sys.Fs } {
     parse_golive(raw)
 }
 
+/// One programmed scene: name, speaking-beat order (character ids, runs of 1-2),
+/// and a short cue telling the cast what the scene is about.
+pub struct SceneDef {
+    pub name: str
+    pub beats: Vec<u64>
+    pub cue: str
+}
+
+pub fn scene_char_for(token: str) -> u64 {
+    let low = std.text.lower(token.trim())
+    if low == "iceman" || low == "i" { return 2u64 }
+    if low == "benji" || low == "b" { return 1u64 }
+    if low == "susan" || low == "s" { return 3u64 }
+    if low == "dario" || low == "d" { return 0u64 }
+    if low == "muse" || low == "m" { return 4u64 }
+    if low == "bishop" || low == "bi" || low == "p" { return 5u64 }
+    u64.MAX
+}
+
+/// Parse scenes.txt: `name|SPEAKER:count,SPEAKER:count,...|cue` (count capped at 2,
+/// so no host ever speaks three times in a row inside a scene).
+pub fn parse_scenes(raw: str) -> Vec<SceneDef> {
+    let out: Vec<SceneDef> = []
+    for line in raw.split("\n") {
+        let l = line.trim()
+        if l.len() == 0u64 || l.byte(0u64) == 35u8 { continue }
+        let parts = l.split("|")
+        if parts.len() < 3u64 { continue }
+        let name = parts[0].trim().clone()
+        let cue = parts[2].trim().clone()
+        let beats: Vec<u64> = []
+        for tok in parts[1].split(",") {
+            let t = tok.trim()
+            if t.len() == 0u64 { continue }
+            let sub = t.split(":")
+            let ch = scene_char_for(sub[0].clone())
+            if ch == u64.MAX { continue }
+            let cnt_raw = if sub.len() >= 2u64 { std.num.parse_u64(sub[1].trim()) ?? 1u64 } else { 1u64 }
+            let cnt = if cnt_raw < 1u64 { 1u64 } else if cnt_raw > 2u64 { 2u64 } else { cnt_raw }
+            let k: u64 = 0u64
+            while k < cnt {
+                beats.push(ch)
+                k += 1u64
+            }
+        }
+        if beats.len() > 0u64 {
+            out.push(SceneDef { name: name.clone(), beats: beats.clone(), cue: cue.clone() })
+        }
+    }
+    out
+}
+
 fn speaker_name(ch: u64) -> str {
     if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "BENJI" } else if ch == 3u64 { "SUSAN" } else if ch == 4u64 { "MUSE" } else if ch == 5u64 { "BISHOP" } else { "DARIO" }
 }
@@ -380,7 +434,11 @@ fn worker(
             } else if (c.kind == EV_OWNER || c.kind == EV_COMMENT) && blood_live.abilities.is_list_request(c.text) {
                 blood_live.abilities.page_text(0u64)
             } else {
-                let user = blood_live.brain.event_turn(c.kind, c.display, c.handle, c.text, c.count)
+                let user = if c.kind == EV_SCENE {
+                    c.text.clone()
+                } else {
+                    blood_live.brain.event_turn(c.kind, c.display, c.handle, c.text, c.count)
+                }
                 let show_name = get_show(session)
                 let job = if show_name.len() > 0u64 {
                     blood_live.show.text_in(show_name, blood_live.brain.JOB_PATH).trim().clone()
@@ -906,6 +964,15 @@ pub fn run_live(
         let next_comment: u64 = 0u64
         let chat_ix: u64 = 0u64
         let pending_events: Vec<ViewerEvent> = []
+        // Programmed speaking-permutation scenes (scenes.txt).
+        let scene_raw = try { std.sys.Fs.read_text("scenes.txt")? } catch { _ => "" }
+        let scene_defs = parse_scenes(scene_raw)
+        let scene_active = false
+        let scene_cur: u64 = 0u64
+        let scene_beat_ix: u64 = 0u64
+        let scene_next_at: u64 = 0u64
+        let scene_gap_frames: u64 = 55u64
+        let event_hold_until: u64 = 0u64
         let roster: Vec<str> = []
         let roster_joined = ""
         // Long-term people memory across streams (people first, then products).
@@ -1068,6 +1135,10 @@ pub fn run_live(
                     flash_name = "MUSE".clone()
                     flash_label = "GUEST HOST".clone()
                     flash_frames = flash_dur
+                } else if r.kind == EV_SCENE {
+                    flash_name = speaker_name(r.character)
+                    flash_label = "SCENE".clone()
+                    flash_frames = flash_dur
                 } else {
                     let mentioned = mentioned_viewer(roster, r.text)
                     if mentioned.len() > 0u64 {
@@ -1083,6 +1154,9 @@ pub fn run_live(
             if reply_playing && !mixer.is_speaking() {
                 reply_playing = false
                 hold_until = i + HOLD_FRAMES
+                if scene_active {
+                    scene_next_at = i + scene_gap_frames
+                }
             }
             // Go-live intro: 45 frames (~1.5s) after launch, ICEMAN announces the station
             // is live; when the announcement finishes, the music starts as a 30s bed:
@@ -1199,6 +1273,9 @@ pub fn run_live(
                     std.sys.Stdio.write_out(alog) catch { _ => () }
                     let aev_low = std.text.lower(aev.text.trim())
                     let intro_cmd = std.text.contains(aev_low, "play the intro") || std.text.contains(aev_low, "replay the intro") || std.text.contains(aev_low, "play intro") || std.text.contains(aev_low, "intro again")
+                    let scene_stop = std.text.contains(aev_low, "stop scene") || std.text.contains(aev_low, "end scene") || std.text.contains(aev_low, "stop the scene") || std.text.contains(aev_low, "free talk")
+                    let scene_start = std.text.contains(aev_low, "start scene") || std.text.contains(aev_low, "next scene") || std.text.contains(aev_low, "random scene") || std.text.contains(aev_low, "another scene") || std.text.contains(aev_low, "new scene") || std.text.contains(aev_low, "do a scene") || std.text.contains(aev_low, "roll call") || std.text.contains(aev_low, "opening scene") || std.text.contains(aev_low, "scene ")
+                    let scene_cmd = scene_stop || scene_start
                     if intro_cmd {
                         // Replay the ICEMAN go-live announcement + 30s music bed.
                         mixer.stop()
@@ -1213,6 +1290,51 @@ pub fn run_live(
                         hold_until = i
                         app.caption = "INTRO"
                         std.sys.Stdio.write_out("[golive] replay requested\n") catch { _ => () }
+                    } else if scene_cmd {
+                        if scene_stop {
+                            scene_active = false
+                            app.caption = "SCENE STOPPED"
+                            std.sys.Stdio.write_out("[scene] stopped\n") catch { _ => () }
+                        } else if scene_defs.len() > 0u64 {
+                            let pick = u64.MAX
+                            let si: u64 = 0u64
+                            while si < scene_defs.len() {
+                                let nm = std.text.lower(scene_defs[si].name.clone())
+                                if std.text.contains(aev_low, nm) { pick = si }
+                                si += 1u64
+                            }
+                            if pick == u64.MAX {
+                                let sn: u64 = 0u64
+                                while sn < scene_defs.len() {
+                                    if std.text.contains(aev_low, "scene ${sn + 1u64}") { pick = sn }
+                                    sn += 1u64
+                                }
+                            }
+                            if pick == u64.MAX {
+                                if scene_cur + 1u64 < scene_defs.len() { pick = scene_cur + 1u64 } else { pick = 0u64 }
+                            }
+                            if pick < scene_defs.len() {
+                                scene_cur = pick
+                                scene_active = true
+                                scene_beat_ix = 0u64
+                                scene_next_at = i + 12u64
+                                mixer.stop()
+                                awaiting = false
+                                reply_playing = false
+                                presenting = false
+                                present_paused = false
+                                panel_on = false
+                                photo_kind = 0u64
+                                turn_seq += 1u64
+                                active_seq = turn_seq
+                                pending_events.clear()
+                                cap_chunks = []
+                                cap_total = 0u64
+                                hold_until = i
+                                app.caption = "SCENE: ${scene_defs[scene_cur].name}"
+                                std.sys.Stdio.write_out("[scene] start ${scene_defs[scene_cur].name} (${scene_defs[scene_cur].beats.len()} beats)\n") catch { _ => () }
+                            }
+                        }
                     } else if cmd.kind == blood_live.admin.ACTION_PRESENT {
                         presenting = true
                         benji_live = false
@@ -1255,14 +1377,14 @@ pub fn run_live(
                             app.brand = valid_packs[idle_ix].brand.clone()
                             app.caption = "PRESENTATION STOPPED"
                             hold_until = i + HOLD_FRAMES
-                            next_chatter = i + 900u64
+                            next_chatter = i + 1500u64
                             std.sys.Stdio.write_out("[presentation] stopped -> idle\n") catch { _ => () }
                         }
                     } else if cmd.kind == blood_live.admin.ACTION_STOP_TIMED || cmd.kind == blood_live.admin.ACTION_STOP_MANUAL {
                         promo_paused = true
                         promo_until = if cmd.kind == blood_live.admin.ACTION_STOP_TIMED { i + cmd.minutes * 60u64 * 30u64 } else { 0u64 }
                         hold_until = i + HOLD_FRAMES
-                        next_chatter = i + 900u64
+                        next_chatter = i + 1500u64
                         mixer.stop()
                         app.link = ""
                         app.cohost = true
@@ -1329,7 +1451,7 @@ pub fn run_live(
                         let _ = blood_live.admin.save_schedule(catalogue, valid_packs)
                         app.caption = "PROGRAMMING: ${blood_live.admin.lineup_text(catalogue, valid_packs)}"
                     }
-                    if !intro_cmd && cmd.kind == blood_live.admin.ACTION_NONE {
+                    if !intro_cmd && !scene_cmd && cmd.kind == blood_live.admin.ACTION_NONE {
                         // Not a station command: abilities list (5 at a time) or normal chat.
                         if blood_live.abilities.is_list_request(aev.text) {
                             let total = blood_live.abilities.read_all().len()
@@ -1374,6 +1496,8 @@ pub fn run_live(
                                 let _ = pending_events.try_remove(old_owner)
                             }
                             pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
+                            // Relax: wait ~1s after George's latest words before the room answers.
+                            event_hold_until = i + 30u64
                         }
                     } else {
                         ability_paging = false
@@ -1390,10 +1514,60 @@ pub fn run_live(
                 app.caption = "PROMOTION RESUMED"
                 std.sys.Stdio.write_out("[admin] promotion auto-resumed\n") catch { _ => () }
             }
+            // Scene beats: play the programmed speaking permutations from scenes.txt.
+            if scene_active && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 && scene_defs.len() > 0u64 && i >= scene_next_at && i >= event_hold_until {
+                if scene_beat_ix >= scene_defs[scene_cur].beats.len() {
+                    scene_active = false
+                    let doneline = "[scene] done ${scene_defs[scene_cur].name}\n"
+                    std.sys.Stdio.write_out(doneline) catch { _ => () }
+                    app.caption = "Ask me anything in the comments, chat."
+                    hold_until = i + 60u64
+                } else {
+                    let beat_ch = scene_defs[scene_cur].beats[scene_beat_ix]
+                    let prev_ch = if scene_beat_ix > 0u64 { scene_defs[scene_cur].beats[scene_beat_ix - 1u64] } else { u64.MAX }
+                    let target_ix = if beat_ch == 2u64 { idle_ix } else if beat_ch == 1u64 { benji_ix } else if beat_ch == 0u64 { dario_ix } else if beat_ch == 3u64 { susan_ix } else if beat_ch == 4u64 { muse_ix } else { bishop_ix }
+                    presenting = false
+                    present_paused = false
+                    panel_on = false
+                    photo_kind = 0u64
+                    benji_live = true
+                    app.cohost = true
+                    app.link = valid_packs[target_ix].link.clone()
+                    character_ix = valid_packs[target_ix].character
+                    set_character(session, character_ix)
+                    set_show(session, valid_packs[target_ix].name.clone())
+                    set_voice(session, valid_packs[target_ix].voice.clone())
+                    app.brand = valid_packs[target_ix].brand.clone()
+                    current_face = 0u64
+                    let spi = speaker_name(beat_ch)
+                    let sname = scene_defs[scene_cur].name.clone()
+                    let scue = scene_defs[scene_cur].cue.clone()
+                    let cue_text = if scene_beat_ix == 0u64 {
+                        "SCENE '${sname}' BEGINS. Scene: ${scue} You are ${spi}. Speak 1-2 short relaxed lines to open the scene and hand off naturally to another host."
+                    } else if beat_ch == prev_ch {
+                        "SCENE '${sname}' — your second consecutive quick line as ${spi}. Add ONE short new thought (max 14 words), do not repeat yourself."
+                    } else {
+                        "SCENE '${sname}' (${scue}) — ${spi}, it is your turn. React naturally to what was just said in the transcript, 1-2 short relaxed lines, then hand off."
+                    }
+                    turn_seq += 1u64
+                    active_seq = turn_seq
+                    let ev_seq = turn_seq
+                    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
+                        s.inbox.push(ViewerEvent { kind: EV_SCENE, handle: "scene".clone(), display: spi.clone(), text: cue_text.clone(), label: sname.clone(), count: 0u64, ts_ms: 0u64, seq: ev_seq })
+                    })
+                    awaiting = true
+                    awaiting_kind = EV_SCENE
+                    let next_same = if scene_beat_ix + 1u64 < scene_defs[scene_cur].beats.len() && scene_defs[scene_cur].beats[scene_beat_ix + 1u64] == beat_ch { true } else { false }
+                    scene_gap_frames = if next_same { 24u64 } else { 55u64 }
+                    scene_beat_ix += 1u64
+                    let sline = "[scene] ${sname} beat ${scene_beat_ix} -> ${spi}\n"
+                    std.sys.Stdio.write_out(sline) catch { _ => () }
+                }
+            }
             // In "just us" idle mode (no presentation running) and while chat is quiet,
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE
             // stays alive and active.
-            if !presenting && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 {
+            if !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 {
                 turn_seq += 1u64
                 active_seq = turn_seq
                 let chat_seq = turn_seq
@@ -1403,8 +1577,8 @@ pub fn run_live(
                 awaiting = true
                 awaiting_kind = EV_CHAT
                 hold_until = i + HOLD_FRAMES
-                next_chatter = i + 900u64
-                if benji_live { next_chatter = i + 240u64 }
+                next_chatter = i + 1500u64
+                if benji_live { next_chatter = i + 600u64 }
                 let cline = "[host] idle chatter\n"
                 if benji_live { cline = "[host] ${speaker_name(character_ix)} chatter\n" }
                 std.sys.Stdio.write_out(cline) catch { _ => () }
@@ -1436,7 +1610,7 @@ pub fn run_live(
                     }
                 }
             }
-            if !awaiting && !reply_playing {
+            if !awaiting && !reply_playing && i >= event_hold_until {
                 if next_comment < comments.len() && pending_events.len() == 0u64 {
                     let c = comments[next_comment]
                     pending_events.push(ViewerEvent { kind: EV_COMMENT, handle: c.handle.clone(), display: c.handle.clone(), text: c.text.clone(), label: "", count: 0u64, ts_ms: 0u64 })
@@ -1454,10 +1628,14 @@ pub fn run_live(
                     next_pending_event(mut pending_events)
                 }
                 if chosen_opt is .Some(ev) {
+                    if ev.kind == EV_OWNER && scene_active {
+                        scene_active = false
+                        std.sys.Stdio.write_out("[scene] interrupted by owner\n") catch { _ => () }
+                    }
                     if ev.kind == EV_OWNER {
                         mixer.stop()
-                        next_chatter = i + 900u64
-                        if benji_live { next_chatter = i + 240u64 }
+                        next_chatter = i + 1500u64
+                        if benji_live { next_chatter = i + 600u64 }
                         // Radio-show directing: George addresses who should speak. "Hey Benji..."
                         // brings Benji out / lets him answer; "Hey ICEMAN..." brings ICEMAN back.
                         let addr_benji = addresses_host(ev.text, "benji", "benji brox")
@@ -1804,7 +1982,7 @@ pub fn run_live(
                     app.brand = valid_packs[present_ix].brand.clone()
                     app.caption = "DARIO IS LIVE"
                     hold_until = i + 30u64
-                    next_chatter = i + 180u64
+                    next_chatter = i + 420u64
                     std.sys.Stdio.write_out("[presentation] finished -> Dario live (both hosts)\n") catch { _ => () }
                 } else {
                     presenting = false
@@ -1821,7 +1999,7 @@ pub fn run_live(
                     app.brand = valid_packs[idle_ix].brand.clone()
                     app.caption = "Ask me anything in the comments, chat."
                     hold_until = i + HOLD_FRAMES
-                    next_chatter = i + 900u64
+                    next_chatter = i + 1500u64
                     std.sys.Stdio.write_out("[presentation] finished -> idle\n") catch { _ => () }
                 }
             }

@@ -1,0 +1,26 @@
+# SCENES — programmed speaking permutations for GEORGE ANTON LIVE.
+# Format: name|SPEAKER:count,SPEAKER:count,...|scene cue
+# SPEAKER = ICEMAN | BENJI | SUSAN | DARIO | MUSE | BISHOP
+# count = consecutive quick lines for that speaker (max 2; 1 or 2 only).
+# Standard scenes are CAST ONLY (no caller). Caller scenes are special and added later.
+# Say on air / admin: "scene 1" ... "scene 16", "opening scene", "roll call",
+# "next scene", "random scene", "stop scene" / "free talk".
+# Permutations: runs of 1-2 lines, max 2 consecutive, 3+ speakers before a double-tap
+# returns; many different orders so it feels random while always looking intentional.
+
+opening_roll_call|ICEMAN:2,BENJI:1,SUSAN:2,DARIO:1,MUSE:2,BISHOP:1|Welcome everyone to GEORGE ANTON LIVE — relaxed opening roll call. Each host greets the room and hands off naturally to the next.
+chime_chain|SUSAN:1,ICEMAN:2,MUSE:1,BENJI:2,BISHOP:1,DARIO:2|A relaxed chain of reactions — riff on the last thing said and pass the thought along.
+double_tap_debate|ICEMAN:2,BENJI:2,SUSAN:1,DARIO:2,MUSE:1,BISHOP:2|Gentle show-vs-show debate — take a side, give one clear reason, stay friendly.
+three_before_switch|ICEMAN:1,BENJI:1,SUSAN:1,ICEMAN:2,MUSE:1,DARIO:1,BISHOP:1,BENJI:2|Three voices set the table, then one host returns with a two-line follow-up.
+viewer_cascade|ICEMAN:1,SUSAN:2,ICEMAN:1,MUSE:2,BENJI:1|A viewer comment just came in — react like a lightning panel and leave room for the chat.
+love_moment|ICEMAN:2,SUSAN:1,BENJI:2,MUSE:1|Warm moment — someone said "I love you ICEMAN". ICEMAN takes it easy, the cast adds one kind line each.
+bishop_oracle|ICEMAN:1,BISHOP:2,SUSAN:1,MUSE:2,DARIO:1,BENJI:2|Bishop the oracle holds court — precise biology-first answers, then the cast reacts.
+dario_suits|DARIO:2,SUSAN:1,ICEMAN:1,MUSE:2,BENJI:2|Dario's suit corner — playful style talk, one odd joke, then the cast bounces it around.
+benji_rant|BENJI:2,SUSAN:1,ICEMAN:1,MUSE:1,BISHOP:2,DARIO:1|Benji gets going on computers being alive and giant data centers; Susan pushes back gently, Bishop logs the receipts.
+cast_roundtable|SUSAN:1,DARIO:2,MUSE:1,BENJI:1,BISHOP:2,ICEMAN:1|Roundtable — each host shares a short thought on today's topic and hands off.
+muse_questions|MUSE:2,ICEMAN:1,SUSAN:1,BENJI:2,ICEMAN:1|Muse asks the room something curious; hosts answer one by one, relaxed and fun.
+bish_science|BISHOP:2,ICEMAN:1,MUSE:2,SUSAN:1,BENJI:1|Science minute — Bishop says what the paper actually says, the room makes it human.
+quick_riff|ICEMAN:1,DARIO:1,MUSE:1,BENJI:2,SUSAN:2,BISHOP:1|Fast-feeling riff — short punchy lines, two double-taps, natural handoffs.
+late_night|ICEMAN:2,DARIO:2,SUSAN:1,BENJI:1,MUSE:2|Late-night chill — slower, warmer, easy laughs.
+all_in|BENJI:1,SUSAN:1,DARIO:1,MUSE:1,BISHOP:1,ICEMAN:2,BENJI:1|Everyone gets one line around the table, then ICEMAN sums it up in two easy lines.
+random_bag|MUSE:2,ICEMAN:1,DARIO:2,SUSAN:1,BENJI:1,BISHOP:2|Wildcard scene — let the conversation surprise everyone; find the funny angle.
