@@ -93,6 +93,11 @@ def main():
         lines = Path(tmp.name).read_text().strip().splitlines()
         assert lines[-2].endswith('|adminvoice|igeorgeanton|Hello from REST')
         assert lines[-1].endswith('|comment|igeorgeanton|start the game')
+        # MUSE guest line: host=MUSE -> musesay event (spoken verbatim as MUSE)
+        code, body = call(base + '/api/admin', 'POST', {'text': 'Hi, real Muse here!', 'host': 'MUSE'}, auth)
+        assert code == 200 and json.loads(body)['mode'] == 'musesay'
+        lines = Path(tmp.name).read_text().strip().splitlines()
+        assert lines[-1].endswith('|musesay|muse|Hi, real Muse here!'), lines[-1]
         # unknown tool
         code, body = call(base + '/mcp', 'POST', {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'nope'}}, auth)
         assert json.loads(body)['error']['code'] == -32602

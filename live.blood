@@ -27,6 +27,8 @@ pub const EV_CHAT: u64 = 7u64
 pub const EV_OWNER: u64 = 8u64
 /// Pre-written line to speak verbatim (e.g. the ability list pages).
 pub const EV_SAY: u64 = 9u64
+/// Real Muse reply from muse_bridge.py (Meta Model API) — spoken verbatim as MUSE.
+pub const EV_MUSE: u64 = 10u64
 /// After any interaction the scripted pitch waits this many frames (12 s at 30 fps)
 /// for the viewer to answer; any new activity resets the wait.
 pub const HOLD_FRAMES: u64 = 360u64
@@ -356,7 +358,7 @@ fn worker(
         let item = take_event(session)
         if item is .Some(c) {
             let ch = get_character(session)
-            let reply_text = if c.kind == EV_SAY {
+            let reply_text = if c.kind == EV_SAY || c.kind == EV_MUSE {
                 c.text.clone()
             } else if (c.kind == EV_OWNER || c.kind == EV_COMMENT) && blood_live.abilities.is_list_request(c.text) {
                 blood_live.abilities.page_text(0u64)
@@ -450,8 +452,8 @@ fn worker(
             let show_now = get_show(session)
             let pcm = blood_live.speech.pcm_for_show(show_now, reply_text, tts_path, reply_voice)
             let face_ix = blood_live.brain.pick_face_for(ch, reply_text)
-            let handle_out = if c.kind == EV_COMMENT { c.handle.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY { "" } else { c.display.clone() }
-            let comment_out = if c.kind == EV_COMMENT { c.text.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY { "" } else { c.label.clone() }
+            let handle_out = if c.kind == EV_COMMENT { c.handle.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE { "" } else { c.display.clone() }
+            let comment_out = if c.kind == EV_COMMENT { c.text.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE { "" } else { c.label.clone() }
             let kind_copy = c.kind
             let said_copy = reply_text.clone()
             let pcm_copy = pcm.clone()
@@ -495,6 +497,11 @@ pub fn parse_event_line(line: str) -> Option<ViewerEvent> {
     let kw = parts[1].trim()
     let handle = parts[2].trim().clone()
     if handle.len() == 0u64 { return Option.None }
+    if kw == "musesay" {
+        let text = parts[3].trim().clone()
+        if text.len() == 0u64 { return Option.None }
+        return Option.Some { value: ViewerEvent { kind: EV_MUSE, handle: "muse".clone(), display: "Muse".clone(), text, label: "muse bridge", count: 0u64, ts_ms } }
+    }
     if kw == "comment" {
         let text = parts[3].trim().clone()
         if text.len() == 0u64 { return Option.None }
@@ -624,6 +631,12 @@ fn next_pending_event(mut pending: Vec<ViewerEvent>) -> Option<ViewerEvent> {
     let say_ix = first_kind(pending, EV_SAY)
     if say_ix < pending.len() {
         let ev = pending.try_remove(say_ix)
+        if ev is .Some(e) { return Option.Some { value: e } }
+        return Option.None
+    }
+    let muse_ix = first_kind(pending, EV_MUSE)
+    if muse_ix < pending.len() {
+        let ev = pending.try_remove(muse_ix)
         if ev is .Some(e) { return Option.Some { value: e } }
         return Option.None
     }
@@ -1028,6 +1041,10 @@ pub fn run_live(
                 } else if r.kind == EV_GIFT && r.handle.len() > 0u64 {
                     flash_name = r.handle.clone()
                     flash_label = "GIFT"
+                    flash_frames = flash_dur
+                } else if r.kind == EV_MUSE {
+                    flash_name = "MUSE".clone()
+                    flash_label = "GUEST HOST".clone()
                     flash_frames = flash_dur
                 } else {
                     let mentioned = mentioned_viewer(roster, r.text)
@@ -1606,6 +1623,27 @@ pub fn run_live(
                             std.sys.Stdio.write_out("[host] ICEMAN live (addressed by owner)\n") catch { _ => () }
                         }
                     }
+                    if ev.kind == EV_MUSE {
+                        // Real Muse reply from muse_bridge.py (Meta Model API): cut to Muse live
+                        // and speak the pre-written line verbatim (TTS, caption, Muse card).
+                        presenting = false
+                        present_paused = false
+                        panel_on = false
+                        pitch_ix = 0u64
+                        photo_kind = 0u64
+                        benji_live = true
+                        app.cohost = true
+                        app.link = valid_packs[muse_ix].link.clone()
+                        character_ix = valid_packs[muse_ix].character
+                        set_character(session, character_ix)
+                        set_show(session, valid_packs[muse_ix].name.clone())
+                        set_voice(session, valid_packs[muse_ix].voice.clone())
+                        app.brand = valid_packs[muse_ix].brand.clone()
+                        app.caption = "MUSE IS LIVE"
+                        current_face = 0u64
+                        mixer.stop()
+                        std.sys.Stdio.write_out("[host] Muse live (muse bridge reply)\n") catch { _ => () }
+                    }
                     if ev.kind == EV_OWNER {
                         add_transcript(session, "GEORGE (owner)", ev.text.clone())
                     } else if ev.kind == EV_COMMENT {
@@ -1613,28 +1651,36 @@ pub fn run_live(
                     } else if ev.kind == EV_SAY {
                         add_transcript(session, "GEORGE (owner)", ev.text.clone())
                     }
-                    turn_seq += 1u64
-                    active_seq = turn_seq
-                    let ev_seq = turn_seq
-                    let k = ev.kind
-                    let kh = ev.handle.clone()
-                    let kd = ev.display.clone()
-                    let kt = ev.text.clone()
-                    let kl = ev.label.clone()
-                    let kc = ev.count
-                    let kts = ev.ts_ms
-                    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
-                        s.inbox.push(ViewerEvent { kind: k, handle: kh.clone(), display: kd.clone(), text: kt.clone(), label: kl.clone(), count: kc, ts_ms: kts, seq: ev_seq })
-                    })
-                    let logline = if ev.kind == EV_COMMENT {
-                        "[comment @${ev.handle}] ${ev.text}\n"
+                    let owner_calls_muse = ev.kind == EV_OWNER && addresses_host(ev.text, "muse", "muse ai")
+                    if owner_calls_muse {
+                        // Real Muse answers through muse_bridge.py (Meta Model API), not the local brain.
+                        app.caption = "MUSE IS THINKING..."
+                        hold_until = i + HOLD_FRAMES
+                        std.sys.Stdio.write_out("[muse] owner called Muse — bridge reply expected\n") catch { _ => () }
                     } else {
-                        "[event ${ev.kind} @${ev.display}] ${ev.label}\n"
+                        turn_seq += 1u64
+                        active_seq = turn_seq
+                        let ev_seq = turn_seq
+                        let k = ev.kind
+                        let kh = ev.handle.clone()
+                        let kd = ev.display.clone()
+                        let kt = ev.text.clone()
+                        let kl = ev.label.clone()
+                        let kc = ev.count
+                        let kts = ev.ts_ms
+                        std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
+                            s.inbox.push(ViewerEvent { kind: k, handle: kh.clone(), display: kd.clone(), text: kt.clone(), label: kl.clone(), count: kc, ts_ms: kts, seq: ev_seq })
+                        })
+                        let logline = if ev.kind == EV_COMMENT {
+                            "[comment @${ev.handle}] ${ev.text}\n"
+                        } else {
+                            "[event ${ev.kind} @${ev.display}] ${ev.label}\n"
+                        }
+                        std.sys.Stdio.write_out(logline) catch { _ => () }
+                        awaiting = true
+                        awaiting_kind = ev.kind
+                        hold_until = i + HOLD_FRAMES
                     }
-                    std.sys.Stdio.write_out(logline) catch { _ => () }
-                    awaiting = true
-                    awaiting_kind = ev.kind
-                    hold_until = i + HOLD_FRAMES
                 }
             }
             // 3. on-demand presentations: plays one show once, then returns to idle

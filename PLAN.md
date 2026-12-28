@@ -28,6 +28,17 @@ Status as of 2026-12-28 12:20. "GEORGE ANTON LIVE" was relaunched at 12:18 with 
 - [ ] Muse face: replace placeholder guest card `assets/fx/muse_0.rgba` with a real/animated avatar if George provides images.
 - [ ] Note: `platform.muse.ai` = Muse Connector Platform (for the consumer Muse app); `dev.meta.ai` = Meta Model API. Two different Meta systems.
 
+## MUSE BRIDGE — real Meta Muse, not the local character
+- [x] `muse_bridge.py` (repo root): polls connector `GET /api/transcript?limit=50` every 5s, keeps last 50 lines as `speaker|text|time`.
+- [x] Triggers: owner/admin line matching "Hey Muse"/"Hi Muse"/"Muse, ..." OR scheduled guest bit (`--guest-every SECONDS`, `--guest-at HH:MM,HH:MM`).
+- [x] Calls Meta Model API (`https://api.meta.ai/v1/chat/completions`), key read from `~/.config/blood-live/meta_api_key` (never printed/logged/git). Model default `muse-spark-1.3` (override `--model`, env `MUSE_MODEL`, or `~/.config/blood-live/muse_model`); `reasoning_effort=low`.
+- [x] System prompt = `muse_memory.md` (Ioan, Anton Pictures, SIFTA, Imperial Daily, games, applications, Blood Live vision "collaboration not battle") + "You are Muse, Ioan's agent, live guest, short spoken lines, no shouting match".
+- [x] Reply → `POST /api/admin {"text": ..., "host": "MUSE"}` → connector writes `musesay|muse|<text>` → Blood Live `EV_MUSE` switches to MUSE, speaks the line verbatim with Kokoro `af_nova`, captions, MUSE face card + flashing "MUSE / GUEST HOST" banner. "Hey Muse" in Blood Live no longer uses the local brain — it shows "MUSE IS THINKING..." and waits for the bridge.
+- [x] Rate limit: 1 reply / 20s; hard cap 40 words (sanitizer strips links/markdown/emoji, TTS-friendly); kill switch owner "Muse stop" (resume "Muse resume"/"Muse on"/"Muse back"), state in `/tmp/blood-live-muse-bridge-state.json`, stop flag `/tmp/blood-live-muse-stopped`.
+- [x] Cost/usage logging: JSONL at `/tmp/blood-live-muse-bridge.jsonl` (model, tokens, estimated USD, latency, reply, sent status; no secrets).
+- [x] `people_memory.txt` is never read/sent. Offline test `muse_bridge_selftest.py` → ALL PASS (mock Meta API + mock connector: trigger, system prompt/memory, 40-word cap, cooldown, kill switch, resume, scheduled bit, cost log, no secrets).
+- [ ] Add real key to `~/.config/blood-live/meta_api_key` and test live "Hey Muse" (currently missing → bridge logs warning and skips replies). Rebuild/redeploy done; STATION launches connector + muse_bridge automatically.
+
 ## P1 — Blood Live connector for Muse Developer Platform (`platform.muse.ai/submissions`)
 Goal: let Muse (consumer assistant) read/talk to the station; submit it as a connector.
 - [x] Build connector server: `connector/blood_live_connector.py` (REST API + OpenAPI at `/openapi.json` + MCP JSON-RPC at `/mcp` + public station page at `/`). Selftest `connector/selftest.py` → ALL PASS. Backed by `connector/connector_manifest.json` + `connector/README.md`. STATION launches/stops it on `127.0.0.1:8787` (log `/tmp/blood-live-connector.log` or CAP `connector.log`); API key `~/.config/blood-live/connector_key`.

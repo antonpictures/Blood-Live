@@ -22,7 +22,8 @@ Authenticated (`Authorization: Bearer <key>` or `X-API-Key: <key>`):
 - `POST /api/send` `{"text": "..."}` — **write, live broadcast**: queues owner speech
   (`adminvoice|igeorgeanton|...` in `/tmp/blood-live-events.txt`); the active host answers on air.
 - `POST /api/admin` `{"text": "start the game"}` — **write**: queues an admin/owner chat command
-  (`comment|igeorgeanton|...`).
+  (`comment|igeorgeanton|...`). With `"host": "MUSE"` it queues a verbatim Muse guest line
+  (`musesay|muse|...`) that Blood Live speaks as MUSE (TTS, caption, Muse card, flash banner).
 - `POST /mcp` — MCP JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`), same tools.
 
 The API key is read from `--api-key`, `BLOOD_LIVE_CONNECTOR_KEY`, or
@@ -74,6 +75,23 @@ initial testing/approval conversation but a named tunnel/domain is safer.
 7. Facebook Page integration: use Muse's connected Page permissions to publish show
    announcements/highlights to George's/creator's Page; Blood Live only supplies the
    station data + on-air message tool.
+
+## Real Muse bridge (`muse_bridge.py`)
+
+`muse_bridge.py` (repo root) makes **real Meta Muse** a live guest, not the local character:
+
+- Polls `GET /api/transcript?limit=50` every 5s (keeps last 50 lines `speaker|text|time`).
+- On owner/admin "Hey Muse…" or a scheduled guest bit (`--guest-every`, `--guest-at`), sends the
+  transcript + `muse_memory.md` system prompt to Meta Model API
+  (`https://api.meta.ai/v1/chat/completions`, key from `~/.config/blood-live/meta_api_key`,
+  never logged or committed; model default `muse-spark-1.3`, override with `--model` /
+  `MUSE_MODEL` / `~/.config/blood-live/muse_model`).
+- Posts the reply to `POST /api/admin {"text": "...", "host": "MUSE"}` → Blood Live emits
+  `musesay` and speaks verbatim as MUSE (Kokoro `af_nova`, caption, MUSE card, flash banner).
+- Limits: 1 reply / 20s, max 40 words, kill switch "Muse stop" (resume "Muse resume"/"Muse on"),
+  cost logged to `/tmp/blood-live-muse-bridge.jsonl`; `people_memory.txt` is never sent.
+- Self-test offline: `/usr/local/bin/python3 muse_bridge_selftest.py` → ALL PASS.
+- `STATION.command` starts/stops both the connector and `muse_bridge.py`.
 
 ## Privacy / safety
 

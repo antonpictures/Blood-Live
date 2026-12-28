@@ -286,11 +286,14 @@ def do_send(text, mode='owner'):
     text = clean_line(text, 400)
     if not text:
         return {'ok': False, 'error': 'empty text'}
-    if text.startswith(('adminvoice|', 'comment|')) or '|' in text:
+    if text.startswith(('adminvoice|', 'comment|', 'musesay|')) or '|' in text:
         text = text.replace('|', ' ')
     try:
         with open(EVENTS, 'a') as f:
-            f.write(f"{int(time.time() * 1000)}|{mode}|igeorgeanton|{text}\n")
+            if mode == 'musesay':
+                f.write(f"{int(time.time() * 1000)}|musesay|muse|{text}\n")
+            else:
+                f.write(f"{int(time.time() * 1000)}|{mode}|igeorgeanton|{text}\n")
     except Exception as e:
         return {'ok': False, 'error': str(e)}
     return {'ok': True, 'queued': text, 'mode': mode, 'station_live': station_live()}
@@ -398,6 +401,14 @@ def openapi_spec(base):
                     'x-tool-classification': 'write',
                     'summary': 'Send an owner message to the live show (broadcast live)',
                     'requestBody': {'required': True, 'content': {'application/json': {'schema': {'type': 'object', 'properties': {'text': {'type': 'string', 'maxLength': 280}}, 'required': ['text']}}}},
+                    'responses': {'200': {'description': 'queued'}, '400': {'description': 'bad request'}, '401': {'description': 'unauthorized'}},
+                }
+            },
+            '/api/admin': {
+                'post': {
+                    'x-tool-classification': 'write',
+                    'summary': 'Queue an admin command, or a verbatim MUSE guest line when host=MUSE',
+                    'requestBody': {'required': True, 'content': {'application/json': {'schema': {'type': 'object', 'properties': {'text': {'type': 'string', 'maxLength': 280}, 'host': {'type': 'string', 'enum': ['MUSE']}}, 'required': ['text']}}}},
                     'responses': {'200': {'description': 'queued'}, '400': {'description': 'bad request'}, '401': {'description': 'unauthorized'}},
                 }
             },
@@ -586,7 +597,13 @@ class Handler(BaseHTTPRequestHandler):
         if path in ('/api/send', '/api/admin'):
             if not self._authed():
                 return self._send(401, {'ok': False, 'error': 'unauthorized'})
-            mode = 'adminvoice' if path == '/api/send' else 'comment'
+            if path == '/api/send':
+                mode = 'adminvoice'
+            elif str(body.get('host', '')).strip().upper() == 'MUSE':
+                # Real Muse guest reply: speak verbatim as MUSE (TTS, caption, Muse card).
+                mode = 'musesay'
+            else:
+                mode = 'comment'
             res = do_send(body.get('text', ''), mode)
             return self._send(200 if res.get('ok') else 400, res)
         return self._send(404, {'ok': False, 'error': 'not found'})

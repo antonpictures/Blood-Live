@@ -110,6 +110,18 @@ test "parse_golive reads announce, music and caption lines" {
     assert d.caption == "WE ARE LIVE"
 }
 
+test "parse_event_line reads musesay as EV_MUSE" {
+    let ev = blood_live.live.parse_event_line("1700000000900|musesay|muse|Hello from real Muse!")
+    match ev {
+        Option.Some(e) => {
+            assert e.kind == blood_live.live.EV_MUSE
+            assert e.handle == "muse"
+            assert e.text == "Hello from real Muse!"
+        },
+        Option.None => { assert false }
+    }
+}
+
 test "extract_wave_target reads say hi / wave phrases and trims fillers" {
     assert blood_live.live.extract_wave_target("Hey ICEMAN, say hi to thug shaker") == "thug shaker"
     assert blood_live.live.extract_wave_target("wave to Masonp14 please") == "Masonp14"
