@@ -10,11 +10,13 @@ Status as of 2026-12-28 12:20. "GEORGE ANTON LIVE" was relaunched at 12:18 with 
 - Direct Meta Model API path in `brain.blood`: if key exists at `~/.config/blood-live/meta_api_key` and `shows/muse/model.txt` names `muse-wonder-1.0` / `muse-spark-1.3` / `muse-ember-1.1`, calls `https://api.meta.ai/v1/chat/completions` (OpenAI-compatible, Bearer key), falls back to OpenCode Go.
 - Stricter vocative/command name addressing (`addresses_host` in `live.blood`) + tests.
 - Copyrighted song drops removed from `bits.txt` (SFX pack only); `/MUSIC/` gitignored.
+- Go-live intro built (`golive.txt`): ~1.5s after launch ICEMAN announces the station is live (Kokoro `bm_george`), then a 30s music clip (`bits/golive_theme.wav`, extracted from the middle of the Surf Mesa track) plays once with caption WE ARE LIVE. **Copyright risk:** swap the clip in `golive.txt`/`bits/golive_theme.wav` for owned/royalty-free audio or clear `music=` to disable.
 - Viewer bridge reliability:
   - `chat_bridge_tt.py`: exponential backoff 15s → 5min, heartbeat `/tmp/blood-live-tt-heartbeat`.
   - `studio_chat_bridge.py`: host comments still forwarded; viewer comments/joins fallback from Studio DOM when heartbeat stale (>20s); "Say hi" wave command kept.
 
 ## P0 — Verify the live build
+- [ ] Next station restart: confirm go-live intro — ICEMAN says "We are live! ..." then the 30s music clip plays (log `[golive] ICEMAN announces we are live` + `[golive] music clip plays`).
 - [ ] Still to test on air: "Hey Muse, what do you think?" → screen shows MUSE card/name bar, Kokoro `af_nova` voice, log `[host] Muse live`.
 - [ ] Re-test all host switches: "Hey Dario" (suit, George clone), "Hey Benji" (Dell game, Dario clone), "Hey Susan" (woman, af_heart), "Hey ICEMAN" (bm_george), "Hey Muse".
 - [ ] Studio DOM fallback: confirm viewer comments + joins appear as `comment|handle|text` / `join|handle|display` in `/tmp/blood-live-events.txt` when TikTokLive is offline (selectors `menu-wrapper--comment`, `username-`, `msg-content-`, join row with /joined/i were inferred, not yet observed with a real viewer).
