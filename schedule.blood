@@ -23,6 +23,7 @@ pub fn character_for(show_name: str) -> u64 needs { std.sys.Fs } {
     let low = std.text.lower(t.trim())
     if std.text.contains(low, "iceman") { return 2u64 }
     if std.text.contains(low, "dario") { return 1u64 }
+    if std.text.contains(low, "susan") { return 3u64 }
     0u64
 }
 
