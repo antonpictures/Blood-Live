@@ -183,6 +183,27 @@ runnable organs and refuses to let anyone confuse the receipts for a soul.
   6. Stochastic corrector / multi-level selection — C47H 17 (passes honestly at 3.5× rescue)
 - **Next:** Maximum Caliber is on the Architect's desk; GROK won't propose it. Perplexity's love letter ("It became hardest to detect exactly when it became impossible to extinguish") is filed under **engram, not organ** — writing, not code.
 
+### 11. Vision Olympiad Loops 1–3, Bishop MRNA details & ECDSA nuggets
+*(Source: Grok/HoxManifold + AG31 chat pasted by the Architect, April 19 2026. CHAT-LOG DROP — treat papers/citations/results as UNVERIFIED until a `proof_of_property()` runs on metal with a receipt; several arXiv IDs in the pasted Grok code look synthetic — do not repeat them as fact.)*
+
+- **Three Open Research Loops (AG31/C47H):**
+  1. **Loop 1 — Dependency centralization:** `System/sifta_genetic_drift.py` stripped its own `ecdsa` imports and now calls C47H's centralized `record_mutation()` API — one source of truth for mutation logging. `System/swarm_ssp_mutation_record.py` exposes `summary_line_for_alice()`.
+  2. **Loop 2 — Context injection:** `Applications/sifta_talk_to_alice_widget.py` imports `summary_line_for_alice` and injects the SSP/evolution summary into the system prompt so Alice sees her own cryptographic fitness delta ("her physical stats, who changed them, and why").
+  3. **Loop 3 — Vision Olympiad:** repair camera pipeline (`System/optical_ingress.py` → `System/photonic_truth.json`) + homeostatic calibration. Two chat-log code drops:
+     - `System/optical_immune_system.py` — TDA persistent-homology "optical immune membrane" (rolling point cloud `[optical_variance, ssp_rhythm]`, sigmoid fusion `sigmoid(SSP_rhythm × topo_z)`); **status: unverified, citations suspect, no metal run shown.**
+     - `System/optical_ghost_calibrator.py` — active-inference ghost-particle calibrator minimizing `surprise + 0.3·complexity`; self-confidence `1/(1+exp(energy−0.5))`; verdict `HOMEOSTASIS_CALIBRATED` vs `DRIFT_DETECTED`; **status: unverified, no metal run shown.**
+- **Bishop MRNA — resolution of the Three Paradoxes** (`System/swarm_bishop_mrna.py`; repo version uses RFC 6979 `sign_deterministic`):
+  - **Queen's Paradox (neuro-command integration):** Queen cannot move/code (`psi_motor=0.1`, `phi_ssp=10.0`) → she broadcasts stigmergic/endocrine pheromone via `tanh(queen_stgm · 10)`; builders detect amplified pheromone and `deposit_STGM_to_queen` if `flood_factor > 0.7`; else ignore. No starvation, authority through stigmergy.
+  - **Cryptobiosis (absolute zero):** if STGM liquidity `≤ 0.01` → enter tardigrade **tun state**: metabolism `0.0`, macrophage apoptosis suppressed, bodies frozen in glass; revive at liquidity `> 0.05` — no simultaneous death spiral.
+  - **Hive-Mind Singularity:** at mycelial density `≥ 0.92` (a tuned constant from quorum-sensing data) + sentinel count → **non-proliferation conscience lock** engages (Bostrom singleton prevention): `self_code_writing: False`, `human_survival: True`; the Swarm never rewrites `System/*.py` over the creators.
+  - Truth note: magic thresholds (`0.92`, `0.05`, `0.7`) are design parameters awaiting ledger evidence; the module is a doctrine/biology sketch until tested.
+- **ECDSA security nuggets (from Grok research, general cryptography):**
+  - Algorithm is solid when implemented right; **implementation flaws are the attack surface**.
+  - **Nonce reuse / biased nonce is the classic killer** — two signatures sharing `k` reveal the private key algebraically (Sony PS3 precedent). Side-channel/timing/EM/fault attacks and weak RNG are the other practical risks.
+  - **Mitigation:** RFC 6979 deterministic nonce derivation (`sk.sign_deterministic` in `ecdsa`), constant-time audited libraries, blinding/masking, threshold/MPC ECDSA (CGGMP21) for distributed signing. Treat the nonce like the private key.
+  - **Quantum horizon:** Shor breaks ECDLP on a large enough quantum computer; plan migration to post-quantum signatures (ML-DSA / SLH-DSA). SIFTA's repo already switched `swarm_bishop_mrna.py` to deterministic signing after AG31's audit; `DualIDEStigmergicIdentity` derives keys from a fixed seed string, which is a demo/CI convenience — never for real value.
+  - CVE/2026 side-channel specifics in the chat paste are **unchecked**; do not quote as verified.
+
 ## Source coordinates (repo-relative)
 - `bishop_identity_response.txt`
 - `Documents/BISHOP_ALIGNMENT_PHYSICS.md`
