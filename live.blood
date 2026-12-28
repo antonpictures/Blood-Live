@@ -1217,14 +1217,23 @@ pub fn run_live(
             if awaiting || reply_playing {
                 let oi_pre = first_kind(pending_events, EV_OWNER)
                 if oi_pre < pending_events.len() {
-                    mixer.stop()
-                    awaiting = false
-                    reply_playing = false
-                    hold_until = i
-                    preempt_owner = true
-                    cap_chunks = []
-                    cap_total = 0u64
-                    std.sys.Stdio.write_out("[director] owner redirects — cutting current turn\n") catch { _ => () }
+                    let pev = pending_events[oi_pre]
+                    let plow = std.text.lower(pev.text)
+                    let pb = std.text.contains(plow, "benji") || std.text.contains(plow, "curious george")
+                    let pi = std.text.contains(plow, "iceman") || std.text.contains(plow, "ice man")
+                    let want_h = if pb && !pi { 0u64 } else if pi && !pb { 2u64 } else { character_ix }
+                    // Only cut the current turn when George explicitly calls the OTHER host.
+                    // Same-host follow-ups coalesce instead of cancelling every sentence.
+                    if want_h != character_ix {
+                        mixer.stop()
+                        awaiting = false
+                        reply_playing = false
+                        hold_until = i
+                        preempt_owner = true
+                        cap_chunks = []
+                        cap_total = 0u64
+                        std.sys.Stdio.write_out("[director] owner redirects to other host — cutting current turn\n") catch { _ => () }
+                    }
                 }
             }
             if !awaiting && !reply_playing {
