@@ -138,6 +138,69 @@ test "scene_char_for maps the six cast names" {
     assert blood_live.live.scene_char_for("nobody") == u64.MAX
 }
 
+test "parse_scenes reads mood field and per-beat mood overrides" {
+    let defs = blood_live.live.parse_scenes("demo|ICEMAN:2:serious,MUSE:1|love|warm scene\nold|BENJI:1,SUSAN:2|plain cue\n")
+    assert defs.len() == 2u64
+    assert defs[0].mood == "love"
+    assert defs[0].cue == "warm scene"
+    assert defs[0].beats.len() == 3u64
+    assert defs[0].beat_moods[0] == "serious"
+    assert defs[0].beat_moods[1] == "serious"
+    assert defs[0].beat_moods[2] == "love"
+    assert defs[1].mood == "warm"
+    assert defs[1].cue == "plain cue"
+    assert defs[1].beat_moods[0] == "warm"
+}
+
+test "scene_number_from_text parses exact numbers (12 != 1)" {
+    assert blood_live.live.scene_number_from_text("Scene 1") == 1u64
+    assert blood_live.live.scene_number_from_text("scene 12") == 12u64
+    assert blood_live.live.scene_number_from_text("start scene #32 please") == 32u64
+    assert blood_live.live.scene_number_from_text("Hey Iceman, what do you think?") == u64.MAX
+    assert blood_live.live.scene_number_from_text("scene") == u64.MAX
+}
+
+test "pick_scene_for_context matches topic keywords to scene names" {
+    let defs = blood_live.live.parse_scenes("dario_suits|DARIO:1|playful|suits\nbenji_rant|BENJI:1|debate|game\nlove_moment|ICEMAN:1|love|love\nbishop_oracle|BISHOP:1|science|bishop\nlate_night|ICEMAN:1|warm|night\n")
+    assert blood_live.live.pick_scene_for_context(defs.clone(), "What is the price of the $999 suit?") == 0u64
+    assert blood_live.live.pick_scene_for_context(defs.clone(), "Tell me about Dell and data centers") == 1u64
+    assert blood_live.live.pick_scene_for_context(defs.clone(), "I love you Iceman") == 2u64
+    assert blood_live.live.pick_scene_for_context(defs.clone(), "Bishop explain SIFTA swarm") == 3u64
+    assert blood_live.live.pick_scene_for_context(defs.clone(), "good morning everyone") == u64.MAX
+}
+
+test "pick_unseen_scene skips the last 3 played scenes" {
+    let defs = blood_live.live.parse_scenes("a|ICEMAN:1|x\nb|ICEMAN:1|x\nc|ICEMAN:1|x\nd|ICEMAN:1|x\ne|ICEMAN:1|x\n")
+    let hist: Vec<str> = ["a", "b", "c"]
+    assert blood_live.live.pick_unseen_scene(defs.clone(), 2u64, hist.clone()) == 3u64
+    assert blood_live.live.pick_unseen_scene(defs.clone(), 3u64, hist.clone()) == 4u64
+    assert blood_live.live.pick_unseen_scene(defs.clone(), 4u64, hist.clone()) == 3u64
+}
+
+test "face_for_mood picks the right photo index per character" {
+    assert blood_live.brain.face_for_mood(0u64, "playful") == 10u64
+    assert blood_live.brain.face_for_mood(0u64, "debate") == 11u64
+    assert blood_live.brain.face_for_mood(1u64, "playful") == 2u64
+    assert blood_live.brain.face_for_mood(1u64, "serious") == 8u64
+    assert blood_live.brain.face_for_mood(3u64, "love") == 9u64
+    assert blood_live.brain.face_for_mood(3u64, "funny") == 3u64
+    assert blood_live.brain.face_for_mood(2u64, "love") == 0u64
+    assert blood_live.brain.face_for_mood(4u64, "curious") == 0u64
+    assert blood_live.brain.face_for_mood(5u64, "science") == 0u64
+}
+
+test "pick_face_for_scene prefers reply emotion, then mood, then default" {
+    // Explicit emotion in the reply wins over the scene mood.
+    assert blood_live.brain.pick_face_for_scene(3u64, "Haha that is so funny!", "serious") == 3u64
+    // No emotion words -> scene mood decides the photo.
+    assert blood_live.brain.pick_face_for_scene(1u64, "The ledger is green.", "playful") == 2u64
+    assert blood_live.brain.pick_face_for_scene(0u64, "The ledger is green.", "science") == 7u64
+    assert blood_live.brain.pick_face_for_scene(3u64, "The ledger is green.", "love") == 9u64
+    // Neutral/empty mood -> character default.
+    assert blood_live.brain.pick_face_for_scene(3u64, "The ledger is green.", "") == 1u64
+    assert blood_live.brain.pick_face_for_scene(2u64, "The ledger is green.", "love") == 0u64
+}
+
 test "parse_event_line reads musesay as EV_MUSE" {
     let ev = blood_live.live.parse_event_line("1700000000900|musesay|muse|Hello from real Muse!")
     match ev {
