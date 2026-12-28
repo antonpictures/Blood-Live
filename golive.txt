@@ -6,6 +6,9 @@
 #            Current clip: 30 seconds from the middle of the song, extracted with:
 #            ffmpeg -ss 75.5 -t 30 -i "<song>" -ac 1 -ar 48000 -sample_fmt s16 -y bits/golive_theme.wav
 # caption  = caption shown on screen while the music plays.
+# The music is a 30s bed mixed under speech: starts loud (0.94), fades to 0.18 over
+# the first 12s, and keeps playing under the cast/George. Say "play the intro" to
+# replay the announcement + music bed on air.
 announce=We are live! This is ICEMAN — GEORGE ANTON LIVE is officially on the air. Welcome, everybody!
 music=bits/golive_theme.wav
 caption=WE ARE LIVE

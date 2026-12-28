@@ -198,6 +198,23 @@ pub fn parse_golive(raw: str) -> GoLiveCfg {
     GoLiveCfg { announce: announce.clone(), music: music.clone(), caption: caption.clone() }
 }
 
+/// Mix the go-live music bed into an already-mixed frame at `gain` (0..1),
+/// saturating like the sound-drop overlay. Returns the new clip position.
+pub fn mix_bed(mut out: [i16], clip: [i16], start: u64, gain: f32) -> u64 {
+    let n = out.len()
+    let i: u64 = 0u64
+    let p = start
+    while i < n && p < clip.len() {
+        let scaled = (clip[p].to_f32() * gain).to_i32()
+        let sum = out[i].to_i32() + scaled
+        let clamped = if sum > 32767i32 { 32767i32 } else if sum < -32768i32 { -32768i32 } else { sum }
+        out[i] = clamped.to_i16()
+        i += 1u64
+        p += 1u64
+    }
+    p
+}
+
 pub fn golive_config() -> GoLiveCfg needs { std.sys.Fs } {
     let raw = try { std.sys.Fs.read_text("golive.txt")? } catch { _ => "" }
     parse_golive(raw)
@@ -943,6 +960,7 @@ pub fn run_live(
             []
         }
         let intro_stage: u64 = 0u64
+        let intro_music_pos: u64 = 0u64
         // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
         let mouth_smooth: f32 = 0.0
         while i < max_frames {
@@ -1067,7 +1085,9 @@ pub fn run_live(
                 hold_until = i + HOLD_FRAMES
             }
             // Go-live intro: 45 frames (~1.5s) after launch, ICEMAN announces the station
-            // is live; when the announcement finishes, the music clip plays once.
+            // is live; when the announcement finishes, the music starts as a 30s bed:
+            // loud at the top, slowly fading down, and it keeps playing under George
+            // and the cast instead of being cut by talk.
             if intro_stage == 0u64 && i >= 45u64 {
                 if intro_pcm.len() > 0u64 {
                     mixer.enqueue(intro_pcm.clone())
@@ -1078,26 +1098,27 @@ pub fn run_live(
                     std.sys.Stdio.write_out("[golive] ICEMAN announces we are live\n") catch { _ => () }
                     intro_stage = 1u64
                 } else if intro_music.len() > 0u64 {
-                    mixer.enqueue(intro_music.clone())
+                    intro_stage = 2u64
+                    intro_music_pos = 0u64
                     app.caption = golive.caption.clone()
                     cap_chunks = []
                     cap_total = 0u64
-                    std.sys.Stdio.write_out("[golive] music clip plays\n") catch { _ => () }
-                    intro_stage = 3u64
+                    std.sys.Stdio.write_out("[golive] music bed starts\n") catch { _ => () }
                 } else {
                     intro_stage = 3u64
                 }
             }
-            if intro_stage == 1u64 && !mixer.is_speaking() && !awaiting && !reply_playing && pending_events.len() == 0u64 {
+            if intro_stage == 1u64 && !mixer.is_speaking() {
                 if intro_music.len() > 0u64 {
-                    mixer.enqueue(intro_music.clone())
+                    intro_stage = 2u64
+                    intro_music_pos = 0u64
                     app.caption = golive.caption.clone()
                     cap_chunks = []
                     cap_total = 0u64
-                    hold_until = i + 30u64
-                    std.sys.Stdio.write_out("[golive] music clip plays\n") catch { _ => () }
+                    std.sys.Stdio.write_out("[golive] music bed starts\n") catch { _ => () }
+                } else {
+                    intro_stage = 3u64
                 }
-                intro_stage = 3u64
             }
             // 2. Pull new viewer activity from the TikTok bridge. Any interaction
             //    immediately interrupts the pitch; after it, the host pauses for
@@ -1176,7 +1197,23 @@ pub fn run_live(
                     let cmd = blood_live.admin.parse(aev.text, valid_packs)
                     let alog = "[admin @${aev.handle}] ${aev.text}\n"
                     std.sys.Stdio.write_out(alog) catch { _ => () }
-                    if cmd.kind == blood_live.admin.ACTION_PRESENT {
+                    let aev_low = std.text.lower(aev.text.trim())
+                    let intro_cmd = std.text.contains(aev_low, "play the intro") || std.text.contains(aev_low, "replay the intro") || std.text.contains(aev_low, "play intro") || std.text.contains(aev_low, "intro again")
+                    if intro_cmd {
+                        // Replay the ICEMAN go-live announcement + 30s music bed.
+                        mixer.stop()
+                        awaiting = false
+                        reply_playing = false
+                        turn_seq += 1u64
+                        active_seq = turn_seq
+                        cap_chunks = []
+                        cap_total = 0u64
+                        intro_stage = 0u64
+                        intro_music_pos = 0u64
+                        hold_until = i
+                        app.caption = "INTRO"
+                        std.sys.Stdio.write_out("[golive] replay requested\n") catch { _ => () }
+                    } else if cmd.kind == blood_live.admin.ACTION_PRESENT {
                         presenting = true
                         benji_live = false
                         present_paused = false
@@ -1811,6 +1848,17 @@ pub fn run_live(
             // 4. render one frame. Mix this frame's speech first so the mouth follows
             //    the audio being spoken right now (not the previous frame).
             mixer.render(mut pcm_out.items.slice_mut(0u64, pcm_out.len()))
+            if intro_stage == 2u64 && intro_music_pos < intro_music.len() {
+                // Music bed: loud at the top (0.94), fading linearly to 0.18 over the
+                // first 12 seconds, then holding low until the 30s clip ends.
+                let elapsed = intro_music_pos.to_f32() / 48000.0
+                let gain = if elapsed >= 12.0 { 0.18f32 } else { 0.94f32 - (0.76f32 * (elapsed / 12.0)) }
+                intro_music_pos = mix_bed(mut pcm_out.items.slice_mut(0u64, pcm_out.len()), intro_music.view_of(), intro_music_pos, gain)
+                if intro_music_pos >= intro_music.len() {
+                    intro_stage = 3u64
+                    std.sys.Stdio.write_out("[golive] music bed done\n") catch { _ => () }
+                }
+            }
             if bit_pos < bit_pcm.len() {
                 bit_pos = blood_live.bits.overlay(mut pcm_out.items.slice_mut(0u64, pcm_out.len()), bit_pcm.view_of(), bit_pos)
             }
