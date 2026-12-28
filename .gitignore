@@ -59,3 +59,7 @@ stream_url.txt
 # transient build output (only blood-live is committed)
 /blood-live.final
 /blood-live.new
+
+# python helper caches
+__pycache__/
+*.pyc

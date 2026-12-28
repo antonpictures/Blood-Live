@@ -1,0 +1,64 @@
+{
+  "name": "Blood Live",
+  "tagline": "Collaborative AI-produced live radio/TV station for creators",
+  "description": "Blood Live turns a creator's computer into a collaborative live broadcast studio with an AI showrunner and a cast of clearly labelled AI co-hosts (ICEMAN, DARIO, BENJI, SUSAN, MUSE). Read the live station status and on-air transcript, browse the show schedule and product catalog, and send a short message to the live show so the active host answers on air. It is collaboration, not battle: real people plus AI personalities put on a professional show together.",
+  "category": "Live broadcast / creator tools / entertainment",
+  "website": "https://github.com/antonpictures/Blood-Live",
+  "contact": "igeorgeanton@gmail.com",
+  "endpoint": "https://YOUR-PUBLIC-HOST/  (REST API + OpenAPI at /openapi.json, MCP JSON-RPC at /mcp)",
+  "auth": {
+    "type": "api_key",
+    "header": "Authorization: Bearer <key>",
+    "alternate_header": "X-API-Key: <key>",
+    "test_account": "A dedicated test key can be generated per review request; local key lives at ~/.config/blood-live/connector_key (chmod 600).",
+    "scopes": ["read:station", "write:onair_message"]
+  },
+  "tools": [
+    {
+      "name": "get_station_status",
+      "classification": "read",
+      "sensitive": false,
+      "description": "Whether GEORGE ANTON LIVE is on air, the active AI host and presentation, camera/mic/monitor flags, remembered people count.",
+      "endpoint": "GET /api/status"
+    },
+    {
+      "name": "get_on_air_transcript",
+      "classification": "read",
+      "sensitive": false,
+      "description": "Most recent lines spoken on air by hosts and owner (oldest first, limit 1-100).",
+      "endpoint": "GET /api/transcript?limit=20"
+    },
+    {
+      "name": "get_catalog",
+      "classification": "read",
+      "sensitive": false,
+      "description": "Station product catalog: Anton Suits, Dell Datacenter Evasion, BTC commentary, YouTube Ad Punisher.",
+      "endpoint": "GET /api/catalog"
+    },
+    {
+      "name": "get_schedule",
+      "classification": "read",
+      "sensitive": false,
+      "description": "Programmed shows and the current schedule order.",
+      "endpoint": "GET /api/schedule"
+    },
+    {
+      "name": "send_to_show",
+      "classification": "write",
+      "sensitive": true,
+      "description": "Send a short owner message/question to the live show. The active host hears it as if George spoke it and answers live on air. Broadcast live; cannot be unsaid.",
+      "endpoint": "POST /api/send",
+      "body": {"text": "string (1-280 chars)"}
+    }
+  ],
+  "not_exposed": [
+    "people_memory.txt (viewer handles/PII)",
+    "local stream keys, API keys",
+    "admin/lineup mutation commands (only owner message and admin command queue endpoints exist behind auth)"
+  ],
+  "notes": [
+    "platform.muse.ai catalog uses Meta Commerce Manager: set up George's product catalog in Commerce Manager and link it in the Muse Developer Platform Catalog page.",
+    "Meta cannot reach 127.0.0.1: run the connector on a public HTTPS host or an HTTPS tunnel (cloudflared/ngrok) before submitting.",
+    "In the Muse app, a connected Facebook Page can be managed by Muse; Blood Live connector exposes station data and the on-air message tool, not Facebook credentials."
+  ]
+}

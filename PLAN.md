@@ -30,17 +30,21 @@ Status as of 2026-12-28 12:20. "GEORGE ANTON LIVE" was relaunched at 12:18 with 
 
 ## P1 — Blood Live connector for Muse Developer Platform (`platform.muse.ai/submissions`)
 Goal: let Muse (consumer assistant) read/talk to the station; submit it as a connector.
-- [ ] Build connector server (MCP server or REST API + OpenAPI per platform docs; Blood has no server std yet, so this is an external helper process like `kokoro_server.mjs`/bridge scripts — document in README).
-- [ ] Tools (draft):
-  - Read: `get_station_status` (live/offline, active host, show, flags), `get_on_air_transcript` (last N lines from live log/transcript), `get_catalog` (`catalog.txt` — products/prices, TikTok-safe), `get_schedule` (`programming.csv` summary).
-  - Write: `send_to_show` (queue owner line → `/tmp/blood-live-events.txt` `adminvoice|igeorgeanton|<text>`), maybe `start_presentation` / `stop_presentation` (admin actions; mark as sensitive writes).
-  - Do NOT expose `people_memory.txt` viewer handles/PII through the connector.
-- [ ] Auth: API key (or OAuth) + dedicated test account; document read/write/sensitive classes, errors, rate limits.
-- [ ] Host publicly over HTTPS (Meta cannot reach `127.0.0.1`): need a server or tunnel (cloudflared/ngrok or Anton Pictures host) — **decision needed from George**.
+- [x] Build connector server: `connector/blood_live_connector.py` (REST API + OpenAPI at `/openapi.json` + MCP JSON-RPC at `/mcp` + public station page at `/`). Selftest `connector/selftest.py` → ALL PASS. Backed by `connector/connector_manifest.json` + `connector/README.md`. STATION launches/stops it on `127.0.0.1:8787` (log `/tmp/blood-live-connector.log` or CAP `connector.log`); API key `~/.config/blood-live/connector_key`.
+- [x] Tools: Read `get_station_status` (`GET /api/status`), `get_on_air_transcript` (`GET /api/transcript?limit=`), `get_catalog` (`GET /api/catalog`), `get_schedule` (`GET /api/schedule`), plus `GET /api/shows`. Write `send_to_show` (`POST /api/send` → `/tmp/blood-live-events.txt` `adminvoice|igeorgeanton|<text>`) and `POST /api/admin` (`comment|igeorgeanton|<text>`: start/stop presentations etc). `people_memory.txt` never exposed.
+- [x] Auth: Bearer / `X-API-Key`; read/write classes documented in manifest; local selftest covers 401 gate.
+- [ ] Host publicly over HTTPS (Meta cannot reach `127.0.0.1`): cloudflared/ngrok tunnel or Anton Pictures VPS — **decision needed from George**. README has exact cloudflared/ngrok commands.
 - [ ] platform.muse.ai/catalog: create/connect a **Meta Commerce Manager** catalog with the Blood Live products (Anton Suits, Dell Datacenter Evasion, YouTube Ad Punisher) — Muse uses it to match exact item/variant/price.
-- [ ] Creator/station pages: every Blood Live install gets a public page (like a Facebook Page) for the creator's show, connected to their FB Page via Muse.
+- [x] Creator/station page: every Blood Live install gets a public station page served at `/` (`/page`) with brand, LIVE badge, on-air host, AI cast, shows, schedule, catalog. Remaining: connect to their FB Page via Muse OAuth (Muse side).
 - [ ] Submission form on `platform.muse.ai/submissions`: connector overview, business verification, privacy policy + terms + support contacts, test credentials, demo. Requires work-email login.
-- [ ] Test locally with MCP client/curl before submitting.
+- [x] Test locally with curl/MCP/OpenAPI (selftest).
+- [ ] After submission: add a stable public domain + test account notes for Meta review; consider rate limiting `send_to_show`.
+
+## P1 — Vision code (next, after connector hosting)
+- [ ] Show-vs-show voting format: two shows/ideas debate, audience votes via comments + coins/gifts, on-screen tally (collaboration not creator-vs-creator battles).
+- [ ] Multi-creator matchmaking: a roster of 30+ real creators/personalities + AI hosts; AI matchmaker builds a live line-up/show from their profiles.
+- [ ] Auto-publish show summaries/highlights to connected Facebook Pages via Muse (needs Muse/Page permissions; Blood Live exposes station data via connector).
+- [ ] Creator profile / page editor (name, bio, cast, links shown on the public station page).
 
 ## P1 — Radio craft / responsiveness
 - [ ] Stale TTS after owner preemption: skip synthesis for replies dropped by `preempt_owner`/stale-seq check (check seq before TTS, or third worker, or short filler).
