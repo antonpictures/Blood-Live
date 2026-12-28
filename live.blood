@@ -358,7 +358,8 @@ fn worker(
                 } else {
                     "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}"
                 }
-                let raw = blood_live.brain.reply(sys_ctx_final2, user)
+                let show_model = blood_live.brain.model_for_show(show_name)
+                let raw = blood_live.brain.reply_model(sys_ctx_final2, user, show_model)
                 if raw.len() > 0u64 {
                     blood_live.brain.shorten_reply(raw)
                 } else {

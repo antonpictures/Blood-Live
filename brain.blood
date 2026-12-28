@@ -325,10 +325,24 @@ pub fn pick_face(text: str) -> u64 {
 /// Local reply model served by Ollama on this Mac (fast, no API credits).
 pub const LOCAL_REPLY_MODEL: str = "nemotron-3.5-bolt-16k:latest"
 
-/// Reply brain: OpenCode Iceman (the configured free model) first, local Ollama
-/// only as a fallback when the OpenCode call fails or returns nothing.
+/// Per-show model id from `shows/<show>/model.txt` (e.g. Benji -> beam-contributor).
+/// Empty when the show uses the default OPENCODE_MODEL.
+pub fn model_for_show(show_name: str) -> str needs { std.sys.Fs } {
+    if show_name.len() == 0u64 { return "" }
+    let p = "${blood_live.show.SHOWS_DIR}/${show_name}/model.txt"
+    let raw = try { std.sys.Fs.read_text(p)? } catch { _ => "" }
+    raw.trim().clone()
+}
+
+/// Reply brain: OpenCode first (default Iceman Contributor Free, or a show's own
+/// model.txt), local Ollama only as a fallback when the OpenCode call fails.
 pub fn reply(system: str, user: str) -> str needs { http.Client, std.sys.Fs } {
-    let oc = try { opencode_reply(system, user)? } catch { _ => "" }
+    reply_model(system, user, OPENCODE_MODEL)
+}
+
+pub fn reply_model(system: str, user: str, model_id: str) -> str needs { http.Client, std.sys.Fs } {
+    let use_model = if model_id.len() > 0u64 { model_id } else { OPENCODE_MODEL }
+    let oc = try { opencode_reply_model(system, user, use_model)? } catch { _ => "" }
     if oc.len() > 0u64 { return oc }
     try { ollama_reply(DEFAULT_OLLAMA, LOCAL_REPLY_MODEL, system, user)? } catch { _ => "" }
 }
@@ -336,13 +350,18 @@ pub fn reply(system: str, user: str) -> str needs { http.Client, std.sys.Fs } {
 /// One-shot OpenCode Go (Iceman Contributor Free) chat call.
 /// Returns "" on any transport/parse failure so the caller can fall back gracefully.
 pub fn opencode_reply(system: str, user: str) -> str needs { http.Client, std.sys.Fs } fails { http.ClientError } {
+    opencode_reply_model(system, user, OPENCODE_MODEL)?
+}
+
+pub fn opencode_reply_model(system: str, user: str, model_id: str) -> str needs { http.Client, std.sys.Fs } fails { http.ClientError } {
     let token = read_trim(OPENCODE_TOKEN_PATH)
     if token.len() == 0u64 { return "" }
+    let use_model = if model_id.len() > 0u64 { model_id.clone() } else { OPENCODE_MODEL.clone() }
     let session = read_trim(OPENCODE_SESSION_PATH)
     let messages: Vec<OaMessage> = []
     messages.push(OaMessage { role: "system", content: system.clone() })
     messages.push(OaMessage { role: "user", content: user.clone() })
-    let body = OaRequest { model: OPENCODE_MODEL, messages, max_tokens: 1800u64, reasoning_effort: "low" }
+    let body = OaRequest { model: use_model, messages, max_tokens: 1800u64, reasoning_effort: "low" }
     let base = http.ClientRequest.post(OPENCODE_URL).with_json(body)
     let req = try {
         let r1 = base.with_bearer(token)?
