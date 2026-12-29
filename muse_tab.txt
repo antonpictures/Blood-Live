@@ -1,9 +1,9 @@
 # Muse tab bridge config: reads the latest reply from the Muse web app (muse.ai) in
 # Chrome and transfers it into Blood Live automatically (no clicks).
-# mode: both = every new Muse web-app reply is dropped into muse_drop.txt AND spoken on air as MUSE SPARK automatically (no key needed)
+# mode: drop = every new Muse web-app reply is dropped into muse_drop.txt (every host can read it; say "Muse, speak the transfer" to speak it verbatim)
 #       drop = only put the text into Muse's context; say "Muse, speak the transfer" on air to read it
 #       say  = only speak the transferred text on air immediately
-mode=both
+mode=drop
 match=muse.ai
 poll=2
 max_chars=400

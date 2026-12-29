@@ -349,13 +349,14 @@ To bring text from a conversation with Muse in the browser (muse.ai in Chrome) i
 Muse tab through Chrome's AppleScript `execute javascript` (Chrome: View > Developer > Allow
 JavaScript from Apple Events) and posts it through the connector:
 
-- `mode=both` (current, in `muse_tab.txt`): every new Muse web-app reply is written to
-  `~/.config/blood-live/muse_drop.txt` AND spoken on air automatically as MUSE SPARK
-  (`POST /api/admin {"text": ..., "host": "MUSE"}` → `musesay` → `EV_MUSE`). No Meta API
-  key and no OpenCode Go credits needed.
-- `mode=drop`: only save to `muse_drop.txt` (included in the live Muse bridge's system
-  prompt as "TEXT TRANSFERRED FROM THE ARCHITECT"). Say **"Muse, speak the transfer"** on air
-  to have MUSE speak it verbatim.
+- `mode=drop` (current, in `muse_tab.txt`): every new Muse web-app reply is saved to
+  `~/.config/blood-live/muse_drop.txt`; Blood Live injects it into every host's prompt
+  (including SUSAN) as "TEXT TRANSFERRED FROM MUSE (the other side) — EXACT WORDS" with the
+  rule to answer it verbatim when George asks "did Muse tell you the secret?". Say
+  **"Muse, speak the transfer"** on air to have MUSE SPARK speak it verbatim too. No Meta API
+  key and no OpenCode Go credits needed, and no auto-speak collisions with the show.
+- `mode=both`: also speak every new Muse web-app reply automatically as MUSE SPARK
+  (`POST /api/admin {"text": ..., "host": "MUSE"}` → `musesay` → `EV_MUSE`).
 - `mode=say`: only speak the transferred text on air immediately (cleaned, max 400 chars).
 - Only **new** assistant replies after the bridge starts are transferred (the current reply is
   baselined and never replayed); replies wait until the text stops changing (not streaming).
