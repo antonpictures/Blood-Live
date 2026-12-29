@@ -94,7 +94,7 @@ def main():
         FAIL_NEXT['drop'] = False
         assert b.poll_once()[0] == 'sent'
         assert len(REQS) == 3
-        assert b.last_sig == MTB.signature('second reply with https://example.com link')
+        assert b.last_sig == MTB.signature('second reply with https://example.com link\n')
 
         # 7. say mode: MUSE speaks the cleaned, truncated text
         REQS.clear()
@@ -137,6 +137,27 @@ def main():
         # 10. clean_text sanity
         assert MTB.clean_text('  **bold** `code`\nnew line  ', 400) == 'bold code new line'
         assert MTB.clean_text('word ' * 40, 30).endswith('…')
+
+        # 10b. secret phrase extraction joins drop (secret first, latest second)
+        d = MTB.build_drop('latest reply', 'The secret phrase.')
+        assert d.startswith('SECRET PHRASE (exact words from Muse):\nThe secret phrase.')
+        assert 'LATEST MUSE MESSAGE:\nlatest reply' in d
+        assert MTB.build_drop('reply includes The secret phrase.', 'The secret phrase.') == 'reply includes The secret phrase.'
+        assert MTB.build_drop('latest only', '') == 'latest only'
+
+        # 10c. reader secret flows into the drop POST (baseline + new reply)
+        REQS.clear()
+        rd = {'data': {'found': True, 'text': 'old text', 'secret': 'secret X', 'streaming': False}}
+        b6 = MTB.MuseTabBridge({
+            'mode': 'drop', 'api': base, 'key_file': str(keyf), 'state': str(tmp / 'state6.json'), 'log': str(log),
+        }, reader=lambda: dict(rd['data']))
+        assert b6.poll_once()[0] == 'baseline'
+        assert 'SECRET PHRASE (exact words from Muse):\nsecret X' in REQS[-1]['body']['text']
+        rd['data'] = {'found': True, 'text': 'new text', 'secret': 'secret X', 'streaming': False}
+        assert b6.poll_once()[0] == 'waiting'
+        assert b6.poll_once()[0] == 'sent'
+        assert 'SECRET PHRASE (exact words from Muse):\nsecret X' in REQS[-1]['body']['text']
+        assert 'new text' in REQS[-1]['body']['text']
 
         # 11. config file loader
         cfg = MTB.load_config(tmp / 'no_such_file.txt')

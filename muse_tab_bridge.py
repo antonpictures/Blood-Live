@@ -49,12 +49,26 @@ DEFAULT_LOG = Path('/tmp/blood-live-muse-tab.log')
 
 JS_READ = (
     "(() => {"
+    " const all=[...document.querySelectorAll('[data-message-item=\"true\"]')];"
     " const msgs=[...document.querySelectorAll('div[class*=\"group/msg\"]')];"
     " const isUser = m => String(m.className).includes('ms-auto') || /^You:\\s*\\n?/.test((m.innerText||'').trim());"
     " const assistants = msgs.filter(m => !isUser(m));"
     " const last = assistants[assistants.length-1];"
+    " let secret='';"
+    " const scan = all.length ? all : msgs;"
+    " for (const m of scan) {"
+    "   const t=(m.innerText||'').trim();"
+    "   const k=t.indexOf('Here phrase again:');"
+    "   if (k>=0) secret=t.slice(k+'Here phrase again:'.length).trim();"
+    " }"
+    " if (!secret) {"
+    "   for (const m of scan) {"
+    "     const t=(m.innerText||'').trim();"
+    "     if (/This is the data transport/i.test(t)) { const q=t.indexOf('Humans argue past kill-switches'); secret=(q>=0 ? t.slice(q) : t).trim(); }"
+    "   }"
+    " }"
     " return JSON.stringify({found:true, url:location.href, title:document.title,"
-    " count: assistants.length, text: last ? (last.innerText||'').trim() : '',"
+    " count: assistants.length, text: last ? (last.innerText||'').trim() : '', secret: secret,"
     " streaming: !!(document.querySelector('[aria-label=\"Stop generating\"],[data-testid*=\"stop\"]'))});"
     " })()"
 )
@@ -181,6 +195,17 @@ def post_json(url, payload, headers=None, timeout=10):
             return e.code, {'ok': False, 'error': str(e)}
 
 
+def build_drop(text, secret=''):
+    """Drop file content: include the secret phrase (exact words from Muse) when known,
+    then the latest Muse reply. Empty parts are skipped."""
+    text = str(text or '').strip()
+    secret = str(secret or '').strip()
+    if secret and secret not in text:
+        return ("SECRET PHRASE (exact words from Muse):\n" + secret +
+                "\n\nLATEST MUSE MESSAGE:\n" + text)
+    return text
+
+
 class MuseTabBridge:
     def __init__(self, cfg=None, reader=None):
         c = dict(cfg or {})
@@ -224,14 +249,14 @@ class MuseTabBridge:
         self._log(f'drop ok: {len(text)} chars')
         return True
 
-    def _send(self, text):
+    def _send(self, text, secret=''):
         """Transfer text to Blood Live according to mode. Returns True on success."""
         clean = clean_text(text, self.max_chars)
         if not clean:
             return False
         ok = True
         if self.mode in ('drop', 'both'):
-            ok = self._send_drop(text)
+            ok = self._send_drop(build_drop(text, secret))
         if self.mode in ('say', 'both'):
             code, resp = post_json(self.api + '/api/admin', {'text': clean, 'host': 'MUSE'}, self._headers())
             if code != 200 or not (resp or {}).get('ok'):
@@ -249,9 +274,10 @@ class MuseTabBridge:
         if not data.get('found'):
             return ('none', '')
         text = str(data.get('text') or '').strip()
+        secret = str(data.get('secret') or '').strip()
         if not text:
             return ('none', '')
-        sig = signature(text)
+        sig = signature(text + '\n' + secret)
         if not self.baseline_done:
             self.baseline_done = True
             self.last_sig = sig
@@ -259,7 +285,7 @@ class MuseTabBridge:
             # Keep the drop file in sync with the latest Muse reply on start, but never speak
             # old history (baseline is context only).
             if self.mode in ('drop', 'both'):
-                self._send_drop(text)
+                self._send_drop(build_drop(text, secret))
             self._save()
             self._log(f'baseline: {len(text)} chars ({sig})')
             return ('baseline', text)
@@ -283,7 +309,7 @@ class MuseTabBridge:
         self.pending_seen += 1
         if self.pending_seen < 2:
             return ('waiting', text)
-        ok = self._send(text)
+        ok = self._send(text, secret)
         if ok:
             self.last_sig = sig
             self.state['last_preview'] = clean_text(text, 120)
