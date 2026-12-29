@@ -71,7 +71,7 @@ pub fn parse(raw: str) -> GameState {
 pub fn status_line(g: GameState) -> str {
     if g.patching && g.patch_pct > 0u64 && g.patch_pct < 100u64 {
         let rate = if g.patch_mbps > 0u64 { " · ${g.patch_mbps} MB/s" } else { "" }
-        return "PoE2 PATCH ${g.patch_pct}%${rate}"
+        return "PoE2 PATCH ~${g.patch_pct}%${rate}"
     }
     if g.area.len() == 0u64 { return "" }
     let a = if g.area.len() > 30u64 {
@@ -90,7 +90,7 @@ pub fn context_block(g: GameState) -> str {
     if g.patching && g.patch_pct > 0u64 && g.patch_pct < 100u64 {
         let eta = if g.patch_eta_min > 0u64 { ", roughly ${g.patch_eta_min} min left" } else { "" }
         let size = if g.patch_total_gb > 0u64 { " of ${g.patch_total_gb} GB" } else { "" }
-        return "\n\nLIVE GAME (Path of Exile 2 — read from the game's own client log): the install is patching, ${g.patch_pct}%${size} at ${g.patch_mbps} MB/s${eta}. Say it plainly if it comes up; do not invent gameplay that is not happening yet."
+        return "\n\nLIVE GAME (Path of Exile 2 — read from the game's own client log): the install is patching, roughly ${g.patch_pct}%${size} at ${g.patch_mbps} MB/s${eta}. Say it plainly if it comes up; do not invent gameplay that is not happening yet."
     }
     if g.area.len() == 0u64 { return "" }
     let who = if g.character.len() > 0u64 { "${g.character} is" } else { "George is" }

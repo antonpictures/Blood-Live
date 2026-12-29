@@ -800,9 +800,9 @@ test "poe snapshot drives the stage pill and the host context" {
     let p = blood_live.poe.parse(patchraw.clone())
     assert p.present
     assert p.patching
-    assert blood_live.poe.status_line(blood_live.poe.parse(patchraw.clone())) == "PoE2 PATCH 12% · 70 MB/s"
+    assert blood_live.poe.status_line(blood_live.poe.parse(patchraw.clone())) == "PoE2 PATCH ~12% · 70 MB/s"
     let pctx = blood_live.poe.context_block(blood_live.poe.parse(patchraw.clone()))
-    assert pctx.contains("patching, 12%")
+    assert pctx.contains("patching, roughly 12%")
     assert pctx.contains("146 GB")
     assert pctx.contains("30 min left")
 
