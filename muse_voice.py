@@ -34,7 +34,7 @@ FFMPEG = '/opt/homebrew/bin/ffmpeg'
 SIZE = 3200
 MAX_STREAM = 16 * 1024 * 1024
 
-PREFER = ('iPhone', 'BlackHole 2ch', 'External Microphone', 'MacBook Pro Microphone')
+PREFER = ('BlackHole 2ch', 'External Microphone')
 
 
 def log(msg):
@@ -67,37 +67,43 @@ def audio_devices():
     return names
 
 
-def candidate_devices():
-    """Devices to try in order: configured one first, then the auto preference."""
-    configured = ''
+def configured_device():
     try:
         for line in open(CONFIG):
             line = line.strip()
             if line.startswith('device='):
-                configured = line.split('=', 1)[1].strip()
+                return line.split('=', 1)[1].strip()
     except FileNotFoundError:
         pass
-    devs = audio_devices()
+    return 'off'
+
+
+def candidate_devices(configured):
+    """Devices to try in order: configured one first, then the auto preference.
+    Never the iPhone microphones — Ioan does not want his phone mic captured."""
+    devs = [d for d in audio_devices() if 'iphone' not in d.lower()]
     out = []
     if configured and configured != 'auto':
         for d in devs:
             if configured.lower() == d.lower() or configured.lower() in d.lower():
                 out.append(d)
         if not out:
-            log(f'configured device {configured!r} not found — falling back to auto')
-    for want in PREFER:
-        for d in devs:
-            if want.lower() in d.lower() and d not in out:
-                out.append(d)
-    for d in devs:
-        if d not in out:
-            out.append(d)
+            log(f'configured device {configured!r} not found — nothing captured')
+    if configured == 'auto':
+        for want in PREFER:
+            for d in devs:
+                if want.lower() in d.lower() and d not in out:
+                    out.append(d)
     return out
 
 
 def main():
     import threading
-    cands = candidate_devices()
+    configured = configured_device()
+    if configured == 'off':
+        log('device=off — muse voice capture disabled')
+        return 0
+    cands = candidate_devices(configured)
     log(f'audio devices: {audio_devices()}')
     if not cands:
         log('no audio input device found')

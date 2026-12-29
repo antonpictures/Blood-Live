@@ -1,1 +1,1 @@
-device=auto
+device=off
