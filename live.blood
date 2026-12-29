@@ -3847,6 +3847,32 @@ pub fn run_live(
                     }
                 }
             }
+            // Game audio (Path of Exile 2) tapped from the app itself by bin/gametap:
+            // it goes to the stream, never to the local monitor (George hears the game
+            // directly), so no echo and no second copy with delay.
+            let gaudio_on = try { std.sys.Fs.read_text("/tmp/blood-live-game-audio.on")? } catch { _ => "" }
+            if gaudio_on.len() > 0u64 {
+                let g_opt: Option<Vec<u8>> = try {
+                    let gb = std.sys.Fs.read("/tmp/blood-live-game-chunk.pcm")?
+                    if gb.len() >= 3200u64 { Option.Some { value: move gb } } else { Option.None }
+                } catch { _ => Option.None }
+                if g_opt is .Some(gb) {
+                    let gi: u64 = 0u64
+                    while gi < 1600u64 {
+                        let lo = gb[gi * 2u64].to_u32()
+                        let hi = gb[gi * 2u64 + 1u64].to_u32()
+                        let raw = lo | (hi << 8u32)
+                        let gs = if raw >= 32768u32 { raw.to_i32() - 65536i32 } else { raw.to_i32() }
+                        // 0.9 so host voices still sit on top of the game
+                        let scaled = (gs * 9i32) / 10i32
+                        let cur = pcm_out[gi].to_i32()
+                        let sum = cur + scaled
+                        let clamped = if sum > 32767i32 { 32767i32 } else if sum < -32768i32 { -32768i32 } else { sum }
+                        pcm_out[gi] = clamped.to_i16()
+                        gi += 1u64
+                    }
+                }
+            }
             let bytes = blood_live.audio.pcm16_to_le(pcm_out.view_of())
             std.sync.Shared.with_mutex<AudioQ, ()>(audio_q, |mut a: AudioQ| {
                 a.bytes.push_bytes(bytes.view_of())
