@@ -374,3 +374,17 @@ ffmpeg duplicates the single H.264/AAC encode to both RTMP outputs (`-f flv <tik
 <youtube>` or the `tee` muxer); a secondary target failure must not stall the main stream.
 `GET /api/status` / the station page will report the active targets. See `PLAN.md` for the
 checklist and YouTube setup notes.
+
+## Receipts — which model powers which host (as of 2026-12-28)
+
+| Host / path | Model | Endpoint / config | Receipt |
+|---|---|---|---|
+| **MUSE (live, `muse_bridge.py`) — direct Meta** | `muse-spark-1.3` (`DEFAULT_MODEL`), or `MUSE_MODEL` / `~/.config/blood-live/muse_model` | `https://api.meta.ai/v1/chat/completions` + key at `~/.config/blood-live/meta_api_key` | `muse_bridge.py:39`, `:51` |
+| **MUSE (live, fallback in use tonight)** | `muse-ember-1.1` (`FALLBACK_MODEL`) | `https://opencode.ai/inference/go/openai/v1/chat/completions` + `~/.config/blood-live/opencode_token` | `muse_bridge.py:40`, `:43`; `/tmp/blood-live-muse-bridge.jsonl` rows show `"via": "opencode-go", "model": "muse-ember-1.1"` |
+| **MUSE (local cast brain, if the bridge is paused/off)** | `muse-ember-1.1` | `shows/muse/model.txt` → OpenCode Go `OPENCODE_URL`; last-resort Ollama `nemotron-3.5-bolt-16k:latest` | `brain.blood:273–275`, `brain.blood:531`, `shows/muse/model.txt` |
+| **ICEMAN** | `iceman-contributor-free` (`OPENCODE_MODEL`) | OpenCode Go `OPENCODE_URL`; last-resort Ollama | `brain.blood:273–274` |
+| **BENJI** | `beam-contributor` | `shows/dell-datacenter-evasion/model.txt` → OpenCode Go | `shows/dell-datacenter-evasion/model.txt` |
+| **DARIO / SUSAN** | `iceman-contributor-free` (no model.txt) | OpenCode Go | `brain.blood:274` |
+| **Muse web app (muse.ai, Chrome)** | Meta's own Muse app model (not ours; screenshot says "Glimmer is model, not second Muse") | `https://muse.ai/` | `muse_tab_bridge.py` reads the latest assistant reply into `~/.config/blood-live/muse_drop.txt` |
+
+Key point: there is no TikTok-owned Muse. TikTok is the broadcast platform; the show's MUSE is Meta's Muse model (currently Muse Ember 1.1 through OpenCode Go because no Meta Model API key is installed at `~/.config/blood-live/meta_api_key`). Adding the key switches `muse_bridge.py` to Meta Model API direct (`muse-spark-1.3`).
