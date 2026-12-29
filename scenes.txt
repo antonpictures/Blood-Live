@@ -1,6 +1,6 @@
 # SCENES — programmed speaking permutations for GEORGE ANTON LIVE.
 # Format: name|SPEAKER:count[:mood],SPEAKER:count[:mood],...|mood|scene cue
-# SPEAKER = ICEMAN | BENJI | SUSAN | DARIO | MUSE | BISHOP
+# SPEAKER = ICEMAN | BENJI | SUSAN | DARIO | MUSE SPARK (MUSE) | BISHOP | MUSE GLIMMER (GLIMMER)
 # count   = consecutive quick lines for that speaker (1 or 2 only, max 2 in a row).
 # mood    = optional scene mood (default warm) used for faces in photos + prompt color:
 #           neutral, warm, love, happy, funny, curious, excited, serious, thinking,
@@ -8,7 +8,7 @@
 # Standard scenes are CAST ONLY (no caller). Caller scenes are special and added later.
 #
 # Say on air / admin:
-#   "scene 1" ... "scene 32"        exact scene by number
+#   "scene 1" ... "scene 34"        exact scene by number
 #   "scene <name>"                  exact scene by name (e.g. "scene love_moment")
 #   "opening scene" / "roll call"   opening roll call
 #   "auto scene"                    pick the scene that fits the conversation right now
@@ -52,3 +52,5 @@ spotlight_dario|DARIO:2,MUSE:1,DARIO:1,SUSAN:1,ICEMAN:1,BENJI:2|playful|Spotligh
 spotlight_muse|MUSE:2,ICEMAN:1,MUSE:1,SUSAN:1,DARIO:1,BISHOP:2|curious|Spotlight on Muse — Meta's guest asks the big question and reacts to each answer.
 spotlight_bishop|BISHOP:2:science,MUSE:1,BISHOP:1,ICEMAN:1,SUSAN:1,BENJI:1|science|Spotlight on Bishop — explain one idea plainly, label what is observed vs hypothesis, then let the room react.
 finale_wrap|ICEMAN:2,SUSAN:2,BENJI:1,MUSE:2,DARIO:1,BISHOP:1,ICEMAN:1|happy|Soft wrap-up — each host gives one closing thought, ICEMAN thanks the chat and says we stay on.
+spotlight_glimmer|GLIMMER:2,SUSAN:1,ICEMAN:1,BISHOP:2:science,DARIO:1,BENJI:2|curious|Spotlight on Muse Glimmer — the luminous Meta guest asks a bright question, then the cast answers in turn.
+muse_spark_glimmer|MUSE:2,GLIMMER:1,SUSAN:1,BENJI:2,BISHOP:1,DARIO:1|playful|Muse Spark and Muse Glimmer tag-team — two Meta guests banter with the station, then the cast joins in.

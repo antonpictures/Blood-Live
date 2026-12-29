@@ -144,7 +144,7 @@ def main():
         assert req['model'] == 'muse-spark-1.3'
         sysmsg = req['messages'][0]['content']
         usermsg = req['messages'][1]['content']
-        assert "You are Muse, Ioan's agent, live guest, short spoken lines, no shouting match." in sysmsg
+        assert "You are Muse Spark, Ioan's agent, live guest, short spoken lines, no shouting match." in sysmsg
         assert 'SIFTA_MARKER' in sysmsg and 'Anton Pictures' in sysmsg and 'Collaboration not battle' in sysmsg
         assert 'TEXT TRANSFERRED FROM THE ARCHITECT' in sysmsg and 'MEMORY_TRANSPORT_CODE_42' in sysmsg, 'drop text missing from system prompt'
         assert 'GEORGE (owner)|Hey Muse, what do you think about our show?|' in usermsg, usermsg
@@ -225,6 +225,22 @@ def main():
         ask.write_text('Now answer me please')
         b.poll_once(now=1602.0)
         assert len(STATE['meta_requests']) == 5, 'ask after resume failed'
+
+        # 8) owner rule: no OpenCode Go fallback for Muse when Meta key is missing
+        REQS_BEFORE = len(STATE['meta_requests'])
+        b5 = MB.MuseBridge(
+            connector_url=conn_url, connector_key=CONN_KEY, meta_key='',
+            opencode_token='should-not-be-used',
+            opencode_url=meta_url + '/should-never-be-called',
+            meta_url=meta_url + '/v1/chat/completions', model='muse-spark-1.3',
+            memory_path=mem, state_path=tmp / 'state5.json', log_path=tmp / 'bridge5.jsonl',
+            cooldown_s=20.0, max_words=40, drop_path=drop, ask_path=tmp / 'ask5.txt',
+        )
+        r = b5.reply_to('hey_muse', 'Hello Muse', now=2000.0)
+        assert r is None, 'missing Meta key must not fall back to OpenCode Go'
+        assert len(STATE['meta_requests']) == REQS_BEFORE
+        log5 = (tmp / 'bridge5.jsonl').read_text()
+        assert 'missing_meta_api_key' in log5 and 'should-not-be-used' not in log5
 
         # clean up stop flag so a real run is not stuck paused
         try:

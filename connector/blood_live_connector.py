@@ -51,18 +51,32 @@ SHOW_HOSTS = {
     'dell-datacenter-evasion': 'BENJI',
     'anton-suits': 'DARIO',
     'susan': 'SUSAN',
-    'muse': 'MUSE',
+    'muse': 'MUSE SPARK',
+    'muse-glimmer': 'MUSE GLIMMER',
     'bishop': 'BISHOP',
 }
-HOST_ORDER = ['ICEMAN', 'DARIO', 'BENJI', 'SUSAN', 'MUSE', 'BISHOP']
+HOST_ORDER = ['ICEMAN', 'DARIO', 'BENJI', 'SUSAN', 'MUSE SPARK', 'MUSE GLIMMER', 'BISHOP']
 HOST_ROLES = {
-    'ICEMAN': 'AI administrator & default co-host — British, dry, runs the station',
+    'ICEMAN': 'AI administrator & default co-host — British, relaxed, runs the station',
     'DARIO': 'Anton Suits host — curious suit salesman and resident joke writer',
     'BENJI': 'Dell Datacenter Evasion host — reluctant game salesman, mumbles, thinks computers are alive',
-    'SUSAN': 'Heart and conscience of the show — people first, local AI first',
-    'MUSE': "Meta's witty AI guest host — curious, quick, here to riff",
+    'SUSAN': 'Heart and conscience of the show — people first, local AI first — and the news lady',
+    'MUSE SPARK': "Meta's witty AI guest host (Muse Spark) — curious, quick, here to riff",
+    'MUSE GLIMMER': "Meta's luminous AI guest host (Muse Glimmer) — bright, playful, curious",
     'BISHOP': "SIFTA swarm's oracle outside the skin — quiet, precise, biology-first systems thinker",
 }
+
+
+def normalize_host(name):
+    """Map log/display host names to the canonical cast name."""
+    low = ' '.join(str(name or '').strip().lower().split())
+    if low in ('muse', 'muse spark', 'spark'):
+        return 'MUSE SPARK'
+    if low in ('glimmer', 'muse glimmer'):
+        return 'MUSE GLIMMER'
+    if low in ('ice man', 'iceman'):
+        return 'ICEMAN'
+    return str(name or '').strip().upper()
 
 
 def resolve_log():
@@ -211,9 +225,9 @@ def parse_transcript(limit=20):
     out = []
     for line in tail:
         l = line.strip()
-        m = re.match(r'^\[host\]\s+(\w+)\s+live\b', l, re.I)
+        m = re.match(r'^\[host\]\s+([A-Za-z ]+?)\s+live\b', l, re.I)
         if m:
-            host = m.group(1).upper()
+            host = normalize_host(m.group(1))
             continue
         m = re.match(r'^\[presentation\]\s+start\s+(\S+)', l)
         if m:
@@ -254,9 +268,9 @@ def current_activity():
     if log:
         tail = session_log_lines()[-600:]
         for line in tail:
-            m = re.match(r'^\[host\]\s+(\w+)\s+live\b', line.strip(), re.I)
+            m = re.match(r'^\[host\]\s+([A-Za-z ]+?)\s+live\b', line.strip(), re.I)
             if m:
-                host = m.group(1).upper()
+                host = normalize_host(m.group(1))
             m = re.match(r'^\[presentation\]\s+start\s+(\S+)', line.strip())
             if m:
                 showing = m.group(1)

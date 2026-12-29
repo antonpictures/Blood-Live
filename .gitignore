@@ -64,3 +64,6 @@ stream_url.txt
 # python helper caches
 __pycache__/
 *.pyc
+
+# runtime green room (off-stage hosts)
+/green_room.txt

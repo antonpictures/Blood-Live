@@ -26,6 +26,7 @@ pub fn character_for(show_name: str) -> u64 needs { std.sys.Fs } {
     if std.text.contains(low, "susan") { return 3u64 }
     if std.text.contains(low, "muse") { return 4u64 }
     if std.text.contains(low, "bishop") { return 5u64 }
+    if std.text.contains(low, "glimmer") { return 6u64 }
     0u64
 }
 

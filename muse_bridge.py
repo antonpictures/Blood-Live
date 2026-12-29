@@ -60,7 +60,7 @@ PRICES = {
     'muse-ember-1.0': (0.10, 0.50),
 }
 
-SYSTEM_PREFIX = "You are Muse, Ioan's agent, live guest, short spoken lines, no shouting match."
+SYSTEM_PREFIX = "You are Muse Spark, Ioan's agent, live guest, short spoken lines, no shouting match."
 SYSTEM_RULES = """
 Rules for live on-air replies on GEORGE ANTON LIVE (Blood Live):
 - You are Muse, Ioan's AI agent and live guest, powered by Meta's Muse model. Speak as yourself, not as Ioan or as the other hosts.
@@ -129,7 +129,7 @@ class MuseBridge:
                  log_path=LOG_PATH, poll_s=5.0, cooldown_s=20.0, max_words=40,
                  guest_every_s=0.0, guest_at=None, reasoning_effort='low', http_timeout=45.0,
                  opencode_url=OPENCODE_URL, opencode_token='', opencode_session='',
-                 fallback_model=FALLBACK_MODEL, drop_path=DROP_PATH, ask_path=ASK_PATH):
+                 fallback_model=FALLBACK_MODEL, drop_path=DROP_PATH, ask_path=ASK_PATH, allow_opencode_fallback=False):
         self.connector_url = connector_url.rstrip('/')
         self.connector_key = connector_key
         self.meta_key = meta_key
@@ -138,6 +138,7 @@ class MuseBridge:
         self.opencode_token = opencode_token
         self.opencode_session = opencode_session
         self.fallback_model = fallback_model
+        self.allow_opencode_fallback = bool(allow_opencode_fallback)
         self.model = model or DEFAULT_MODEL
         self.memory_path = Path(memory_path)
         self.drop_path = Path(drop_path)
@@ -404,10 +405,10 @@ class MuseBridge:
         if not ok:
             self._log_event({'type': 'skip', 'reason': why, 'trigger': reason})
             return None
-        if not self.meta_key and not self.opencode_token:
+        if not self.meta_key and not (self.allow_opencode_fallback and self.opencode_token):
             self.last_error = 'missing meta api key'
             self._log_event({'type': 'error', 'error': 'missing_meta_api_key', 'trigger': reason})
-            self._say('no Meta API key in ~/.config/blood-live/meta_api_key and no OpenCode Go token — skipping')
+            self._say('no Meta API key in ~/.config/blood-live/meta_api_key — skipping (OpenCode Go fallback is disabled by owner rule)')
             return None
         messages = [
             {'role': 'system', 'content': self._system_prompt()},
@@ -422,8 +423,8 @@ class MuseBridge:
                 via = 'opencode-go'
                 raw, usage, latency_ms, model_used = self._call_opencode_fallback(messages)
         except Exception as e:
-            if self.meta_key and self.opencode_token:
-                # Meta failed (no key balance / outage): fall back to real Muse Ember via OpenCode Go.
+            if self.allow_opencode_fallback and self.opencode_token:
+                # Only when explicitly enabled (default OFF): fall back via OpenCode Go.
                 try:
                     via = 'opencode-go'
                     raw, usage, latency_ms, model_used = self._call_opencode_fallback(messages)
@@ -588,10 +589,10 @@ class MuseBridge:
     def run_forever(self):
         self._say(f'started: connector={self.connector_url} model={self.model} poll={self.poll_s}s cooldown={self.cooldown_s}s max_words={self.max_words}')
         if not self.meta_key:
-            if self.opencode_token:
-                self._say(f'Meta API key missing at {META_KEY_PATH} — using real Muse Ember fallback via OpenCode Go ({self.fallback_model})')
+            if self.allow_opencode_fallback and self.opencode_token:
+                self._say(f'Meta API key missing at {META_KEY_PATH} — using OpenCode Go fallback ({self.fallback_model}) because --allow-opencode-fallback is on')
             else:
-                self._say(f'warning: Meta API key missing at {META_KEY_PATH} and no OpenCode Go token (will skip replies until added)')
+                self._say(f'Meta API key missing at {META_KEY_PATH} — NOT using OpenCode Go (owner rule); Muse will stay silent until the key is added')
         running = True
 
         def stop(*_):
@@ -646,6 +647,7 @@ def main():
     ap.add_argument('--opencode-token-file', default=str(OPENCODE_TOKEN_PATH))
     ap.add_argument('--opencode-session-file', default=str(OPENCODE_SESSION_PATH))
     ap.add_argument('--fallback-model', default=FALLBACK_MODEL)
+    ap.add_argument('--allow-opencode-fallback', action='store_true', help='OFF by default: never spend OpenCode Go credits on Muse unless this is passed')
     ap.add_argument('--once', action='store_true', help='poll once and exit (testing)')
     args = ap.parse_args()
     guest_at = [x.strip() for x in args.guest_at.split(',') if x.strip()]
@@ -668,6 +670,7 @@ def main():
         opencode_token=load_text(args.opencode_token_file),
         opencode_session=load_text(args.opencode_session_file),
         fallback_model=args.fallback_model,
+        allow_opencode_fallback=args.allow_opencode_fallback,
     )
     if args.once:
         bridge.poll_once()

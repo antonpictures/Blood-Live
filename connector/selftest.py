@@ -47,7 +47,7 @@ def main():
         assert code == 200 and spec['openapi'] == '3.0.3' and '/api/send' in spec['paths']
         code, body = call(base + '/api/public/station')
         pub = json.loads(body)
-        assert code == 200 and any(c['name'] == 'MUSE' for c in pub['cast'])
+        assert code == 200 and any(c['name'] == 'MUSE SPARK' for c in pub['cast']) and any(c['name'] == 'MUSE GLIMMER' for c in pub['cast'])
         assert any(s['name'] == 'muse' for s in pub['shows'])
         # auth gate
         code, _ = call(base + '/api/status')
@@ -68,7 +68,7 @@ def main():
         shows = json.loads(body)['shows']
         hosts = {s['name']: s['host'] for s in shows}
         assert hosts.get('anton-suits') == 'DARIO' and hosts.get('dell-datacenter-evasion') == 'BENJI'
-        assert hosts.get('susan') == 'SUSAN' and hosts.get('muse') == 'MUSE'
+        assert hosts.get('susan') == 'SUSAN' and hosts.get('muse') == 'MUSE SPARK' and hosts.get('muse-glimmer') == 'MUSE GLIMMER'
         # X-API-Key header accepted
         code, _ = call(base + '/api/status', headers={'X-API-Key': key})
         assert code == 200

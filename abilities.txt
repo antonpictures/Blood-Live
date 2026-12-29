@@ -16,7 +16,7 @@ Pause or resume promotions for a set time or until you say start
 List the programmed shows and the station products
 Add, remove or reorder presentations in the programme
 Switch the host character and voice for each presentation
-Bring out Dario the suit host, Benji the reluctant game host, Susan the heart of the show, Muse the Meta AI guest or Bishop the swarm's oracle, and switch between ICEMAN, Dario, Benji, Susan, Muse and Bishop by name
+Bring out Dario the suit host, Benji the reluctant game host, Susan the heart of the show / news lady, Muse Spark or Muse Glimmer the Meta AI guests, or Bishop the swarm's oracle, and switch between ICEMAN, Dario, Benji, Susan, Muse Spark, Muse Glimmer and Bishop by name; send a host to the green room and bring them back without deleting them
 Show photo cards: Susan Dell, Bitcoin, Sam Bankman-Fried
 Show big pop-up subtitles synced to the voice
 Move the host's mouth in sync with the speech
@@ -25,3 +25,4 @@ Keep admin control strict to accounts in admins.txt
 Explain TikTok LIVE tools, League and LIVE Fest
 What I cannot do: send chat as you, invite guests to Multi-guest or Co-host, join other LIVEs, browse websites, play music, take payments
 Read the latest news headlines from the live news wire (Susan is the station's news lady and anchor)
+Run a programmed scene with the cast (32+ speaking permutations), invent or reshape scene DNA, and play your music
