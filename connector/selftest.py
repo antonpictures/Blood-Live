@@ -48,6 +48,16 @@ def main():
         assert code == 200 and json.loads(body)['ok'] is True, (code, body)
         code, body = call(base + '/page')
         assert code == 200 and 'GEORGE ANTON LIVE' in body and 'MUSE' in body and 'SUSAN' in body
+        # Security headers + no Python runtime version leak + no wildcard CORS
+        with urllib.request.urlopen(base + '/page', timeout=5) as r:
+            hdr = {k.lower(): v for k, v in r.headers.items()}
+        assert hdr.get('x-content-type-options') == 'nosniff', hdr
+        assert hdr.get('x-frame-options') == 'DENY', hdr
+        assert "default-src 'none'" in hdr.get('content-security-policy', ''), hdr
+        assert hdr.get('referrer-policy') == 'no-referrer', hdr
+        assert hdr.get('cache-control') == 'no-store', hdr
+        assert 'python' not in hdr.get('server', '').lower(), hdr.get('server')
+        assert 'access-control-allow-origin' not in hdr, hdr
         code, body = call(base + '/openapi.json')
         spec = json.loads(body)
         assert code == 200 and spec['openapi'] == '3.0.3' and '/api/send' in spec['paths']
@@ -58,6 +68,11 @@ def main():
         # auth gate
         code, _ = call(base + '/api/status')
         assert code == 401, code
+        # non-object JSON body is rejected cleanly (not a server crash)
+        code, body = call(base + '/api/admin', 'POST', [1, 2, 3], {'Authorization': f'Bearer {key}'})
+        assert code == 400 and json.loads(body)['ok'] is False, (code, body)
+        code, body = call(base + '/api/admin', 'POST', 'hello', {'Authorization': f'Bearer {key}'})
+        assert code == 400, (code, body)
         auth = {'Authorization': f'Bearer {key}'}
         code, body = call(base + '/api/status', headers=auth)
         st = json.loads(body)
@@ -152,6 +167,21 @@ def main():
         code, body = call(base + '/mcp', 'POST', {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'nope'}}, auth)
         assert json.loads(body)['error']['code'] == -32602
         print('connector selftest: ALL PASS')
+        # A connector started without a key fails closed on every authenticated route.
+        srv_nokey = C.make_server('127.0.0.1', 0, '')
+        port_nk = srv_nokey.server_address[1]
+        threading.Thread(target=srv_nokey.serve_forever, daemon=True).start()
+        try:
+            code, _ = call(f'http://127.0.0.1:{port_nk}/health')
+            assert code == 200, code
+            for pth in ('/api/status', '/api/transcript', '/api/thoughts', '/api/catalog'):
+                code, _ = call(f'http://127.0.0.1:{port_nk}{pth}')
+                assert code == 401, (pth, code)
+            code, _ = call(f'http://127.0.0.1:{port_nk}/api/send', 'POST', {'text': 'x'})
+            assert code == 401, code
+        finally:
+            srv_nokey.shutdown()
+            srv_nokey.server_close()
     finally:
         srv.shutdown()
         srv.server_close()

@@ -1,13 +1,187 @@
 # Blood Live
 
-An AI-hosted live stream on TikTok: a cast of clearly labelled AI characters — **ICEMAN**
-(the administrator and idle co-host), **DARIO**, and **BENJI** (the curious suit salesman
-and joke writer of Anton Suits) — auto-answering viewer comments, playing Fred-style sound
-drops, and running scripted product/radio bits. Video is rendered and audio mixed in
-**100% Blood** and pushed to TikTok's RTMP ingest.
+**GEORGE ANTON LIVE** — a live TV/radio station run by a cast of clearly labelled AI hosts, with the human on camera at the centre. Built and rendered in **100% Blood**.
 
-Separate codebase from Imperial Daily; the optional clone-voice feature calls Imperial
-Daily's local voice API, and falls back to macOS `say` when it is not running.
+The cast today: **ICEMAN** (station administrator and idle co-host), **DARIO** (Anton Suits), **BENJI** (Dell Datacenter Evasion), **SUSAN** (heart, conscience and news lady), **MUSE SPARK** and **MUSE GLIMMER** (guest hosts), and **BISHOP** (the SIFTA oracle). They answer comments and greetings, run scripted-but-live scenes with a private 5-step inner thought before every spoken line, read the news wire, play their own Suno music, remember people, and stream to TikTok and YouTube from one encode. A local connector exposes the station over REST and MCP so other agents and tools can read it and call the show.
+
+Separate codebase from Imperial Daily; the optional clone-voice feature calls Imperial Daily's local voice API, and falls back to macOS `say` when it is not running.
+
+**First visit:** [How to call it](#how-to-call-it--operator--integrator-manual) (every way to start, talk to and integrate the station) → [Whitepaper: the future](#whitepaper--agents-that-know-us-so-we-can-know-each-other) → the rest of this file is the operator's reference.
+
+## How to call it — operator & integrator manual
+
+Four doors into the station: the desktop launcher, your voice and admin chat on air, the local HTTP/MCP connector, and the files the station reads.
+
+### 1. Start / stop the station (human only)
+
+```sh
+~/Desktop/STATION.command        # press once to start everything; press again to stop
+```
+
+There is no auto-go-live: the station starts only when a human launches it. `STATION.command` brings up `blood-live live`, TikTok LIVE Studio, the Kokoro TTS server, the connector (`127.0.0.1:8787`) and the helper bridges (`muse_tab_bridge.py`, `news_bridge.py`, chat bridges). Stream targets live in `stream_url.txt` (TikTok) and `stream_url_youtube.txt` (YouTube; omit it for TikTok-only). Keys are never committed: `stream_url_youtube.txt` and `MUSIC/` are gitignored, local secrets live under `~/.config/blood-live/`.
+
+Runtime knobs worth knowing:
+
+| File | What it controls |
+|---|---|
+| `golive.txt` | go-live announcement, intro music (`music=` empty to disable), caption |
+| `music.txt` | playlist of prepared 30 s clips (`music_prep.py`) |
+| `scenes.txt` | 34 cast speaking permutations + cue/mood |
+| `green_room.txt` | hosts resting off-stage (never deleted) |
+| `admins.txt` | TikTok handles allowed to give admin chat commands |
+| `shows/<show>/` | per-show packs: `pitch.txt`, `job.txt`, `voice.txt`, `model.txt`, scene cues |
+| `people_memory.txt` | remembered viewers/people — local, gitignored, never exposed through the connector |
+
+### 2. Talk to the station on air (voice + admin chat)
+
+**Speak as George (owner voice).** The active host hears you live, answers, and cancels any running scene. Owner speech wins over the show.
+
+**Call a host by name.** "ICEMAN", "Dario", "Benji", "Susan", "Muse Spark", "Muse Glimmer", "Bishop" — switches the active host (and brings them back from the green room if they were resting).
+
+**Green room** (off-stage rest, memory kept): "put Muse Spark in the green room", "bring Glimmer back", "who is in the green room".
+
+**Scenes** (scripted-but-live; each host gets 1–2 lines, max 2 in a row, no caller in standard scenes):
+`scene 12` · `scene love_moment` · `opening scene` / `roll call` · `auto scene` · `next scene` / `random scene` · `auto scenes on` / `auto scenes off` · `list scenes` · `stop scene` / `free talk` · `scene dna iceman two benji susan` · `stitch scene 1 and scene 12` · `reshape scene` · `tower of babel`.
+
+**Music:** `play music` · `play the intro` · `play <song>` · `song N` · `next song` · `stop music` · `list music`.
+
+**Muse transfer:** `Muse, read this: <text>` / `transfer to Muse: <text>` writes the drop for Muse; `Muse, speak the transfer` / `Muse, read the drop` speaks Muse's transferred text verbatim. Asking for "the phrase" / "the identification text" / "did Muse tell you the secret?" makes the addressed host speak the exact transferred text verbatim (deterministic, no paraphrase, no truncation).
+
+**Admin chat commands** (only as chat text from an account in `admins.txt`; the microphone is never an admin command channel): start/stop a presentation, pause/resume promotions, reorder shows, `list shows`, `list products`, and `director help` for the full director's quick guide (`director_guide.txt`). See "Admin control from TikTok chat" below.
+
+### 3. Call it over HTTP or MCP (the connector)
+
+```sh
+cd "/Users/ioanganton/Music/blood live"
+/usr/local/bin/python3 -u connector/blood_live_connector.py --host 127.0.0.1 --port 8787
+KEY=$(cat ~/.config/blood-live/connector_key)
+
+curl -s http://127.0.0.1:8787/api/public/station          # public page data
+curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:8787/api/status
+curl -s -H "Authorization: Bearer $KEY" "http://127.0.0.1:8787/api/thoughts?limit=10"
+curl -s -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+     -d '{"text":"Hey ICEMAN, welcome the chat"}' http://127.0.0.1:8787/api/send
+```
+
+| Endpoint | Auth | What it does |
+|---|---|---|
+| `GET /` or `/page` | none | station page (brand, live badge, cast, shows, schedule, catalog, latest 8 inner thoughts) |
+| `GET /openapi.json` | none | OpenAPI 3.0 description |
+| `GET /api/public/station` | none | public page data as JSON |
+| `GET /health` | none | `{"ok": true, "station_live": …}` |
+| `GET /api/status` | yes | on air?, current host/presentation, cam/mic/monitor flags, people count |
+| `GET /api/transcript?limit=20` | yes | recent spoken lines (oldest first) |
+| `GET /api/thoughts?limit=20` | yes | private 5-step inner thoughts from scene beats (`trigger`, `reflection`, `decision`, `recommitment`, `conclusion`); never spoken on air |
+| `GET /api/catalog` · `/api/schedule` · `/api/shows` | yes | products, schedule, show packs/cast |
+| `GET/POST /api/muse/drop` | yes | read / write the text transferred to Muse |
+| `POST /api/send` | yes | **live write:** an owner message to the show — the active host answers on air |
+| `POST /api/admin` | yes | **live write:** admin command; `{"text":"…","host":"MUSE"}` speaks a verbatim Muse guest line |
+| `POST /mcp` | yes | MCP JSON-RPC (`initialize`, `tools/list`, `tools/call`) |
+
+**MCP tools:** `get_station_status`, `get_on_air_transcript`, `get_inner_thoughts`, `get_catalog`, `get_schedule`, `send_to_muse` (write), `send_to_show` (write, broadcast live).
+
+Point any MCP client at `http://127.0.0.1:8787/mcp` with `Authorization: Bearer <key>`:
+
+```json
+{ "mcpServers": { "blood-live": { "type": "http", "url": "http://127.0.0.1:8787/mcp",
+  "headers": { "Authorization": "Bearer <connector_key>" } } } }
+```
+
+**Connector hardening (on by default):** every `/api/*` route requires the key and fails closed if the server was started without one; no wildcard CORS (set `BLOOD_LIVE_CORS_ORIGIN` only if a browser UI needs it); `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Frame-Options: DENY` and a strict CSP on the page; the Python runtime version is not advertised; request bodies are capped at 64 KB and must be JSON objects; Muse drop text is capped at 20,000 chars; `people_memory.txt` is never exposed. Self-test: `/usr/local/bin/python3 connector/selftest.py` → `ALL PASS`.
+
+**Reach Meta/Muse from outside:** Meta cannot call `127.0.0.1`. Put the connector behind HTTPS (`cloudflared tunnel --url http://127.0.0.1:8787` or your own host), then submit on `platform.muse.ai` with the tool list in `connector/connector_manifest.json`.
+
+### 4. Call it from scripts (event queue + runtime files)
+
+Local helpers integrate by writing the same files the station reads:
+
+| Seam | Format |
+|---|---|
+| `/tmp/blood-live-events.txt` | `<epoch_ms>\|comment\|<handle>\|<text>` · `join` · `like` · `follow` · `share` · `gift` · `adminvoice\|igeorgeanton\|<text>` (owner speech) · `musesay\|muse\|<text>` (spoken verbatim as Muse) |
+| `green_room.txt` | one host name per line (off-stage) |
+| `~/.config/blood-live/muse_drop.txt` | text transferred from Muse (read by every host prompt) |
+| `/tmp/blood-live-news.txt` | latest headlines written by `news_bridge.py` every 5 min |
+| `/tmp/blood-live-thoughts.log` | last ~60 scene thoughts, read by the connector |
+
+Write the event file only from local trusted scripts; use the connector for anything remote.
+
+### 5. Build, test, selftest
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood check && blood test && blood build blood_live.main -o blood-live
+/usr/local/bin/python3 connector/selftest.py
+/usr/local/bin/python3 muse_bridge_selftest.py
+/usr/local/bin/python3 muse_tab_bridge_selftest.py
+```
+
+Current: `blood check` ok · `blood test` **97/97** · connector selftest `ALL PASS`.
+
+## Whitepaper — agents that know us, so we can know each other
+
+### The thesis
+
+Software has spent thirty years being something we *use*. The next shift is software that *knows us* — not to replace us, but to connect us. Blood Live is a working prototype of what that looks like on live video: the person is on camera, and a cast of clearly labelled AI hosts runs the room around them. The video of us, the person, is the point. The agents are not the show; **us, together** is the show.
+
+Most "AI media" removes the human and generates everything. We think that is backwards. A person with a room of agents that remember their people, know their stories, handle the noise and make the conversation better is more human, not less. The best moment on a live stream is not a generated clip — it is a host remembering a viewer's name and asking the right question. The agents exist to make that happen more often.
+
+### What already works (the prototype, December 2026)
+
+- **Seven AI hosts**, each a separate model call with its own voice, face expressions, persona and memory file — and each clearly labelled as an AI host on screen.
+- **Scenes that feel alive:** 34 speaking permutations (`scenes.txt`), each beat generated live. Before every line the host privately completes a 5-step thought — **Trigger → Reflection → Decision → Re-commitment → Conclusion** — and only the `SAY:` line is spoken. The next host's Trigger is the previous *spoken* line (never the previous host's private thought).
+- **People first:** returning viewers are remembered (`people_memory.txt`), hosts greet by name, news comes from a live RSS wire (Susan is the news lady), music is the creator's own Suno catalogue.
+- **One encode, two platforms:** ffmpeg `tee` fans the same H.264/AAC stream to TikTok and YouTube; a failing secondary target never kills the main stream.
+- **The connector:** an authenticated local REST + MCP server with a public station page, a live transcript, and read-only access to the hosts' private inner thoughts — the station's mind, inspectable by the operator.
+- **Built in Blood:** typed effects (`needs`/`provide`) bounds on every external touch (files, network, clock, processes); in-memory filesystem tests (`std.sys.MemFs`); property tests (`std.Tape`); `blood check` / `blood test` / `blood build` in seconds, with `blood test` currently at 97/97.
+
+### Principles we will not compromise
+
+1. **The human is the star.** Camera first. "Just us" idle mode keeps the creator on screen and the AI co-host small. Products come second; the relationship comes first.
+2. **Honesty is architecture.** Each host is its own model call and its own awareness. Bridges transfer *text*, never shared consciousness; a host never claims to be another agent. The AI label stays on screen.
+3. **People first, products second.** Memory exists for relationships, not targeting. No URL or payment instructions on the TikTok stream.
+4. **Memory stays home.** `people_memory.txt` never leaves the machine and is never exposed through the connector or handed to an external Muse. The operator decides what leaves.
+5. **The human is in command.** No auto-go-live. Owner voice cancels scenes and overrides the room. The green room rests a host without deleting them. Stop means stop.
+6. **Structure frees improvisation.** Scenes constrain who speaks so the room feels intentional; the private thought gives every line a want; only `SAY` crosses between minds.
+7. **Prove it before it touches live.** A change is finished when `blood check`, `blood test` and the connector selftest pass. Fast checks make it cheap to be careful.
+
+### Why the language is called Blood
+
+The station is written in a language called **Blood**. It is also the right metaphor. Blood does not think for the body; it carries what every part needs so the whole stays alive. In this station the human is the blood — the reason, the camera, the relationships — and the agents are the pulse that moves it further: remembering names, carrying a story from TikTok chat to YouTube chat, keeping the room warm at 2 a.m. *Collaboration, not battle* is the station's motto for a reason. Humans and agents do not have to be rivals in the same room. They can be circulation.
+
+### The roadmap
+
+**Now — shipped (December 2026)**
+- Single-encode multistream to TikTok + YouTube; go-live announcement; own music bed.
+- Seven hosts, 34 scenes, private 5-step thought, deterministic Muse transfer, per-host moods and faces, green room, daily news wire.
+- Connector: station page, REST, MCP, inner-thoughts panel, fail-closed auth and security headers.
+- 97 Blood tests, connector and bridge selftests green.
+
+**Next — 0 to 3 months**
+- Validate scene thoughts live and watch them appear on the station page during the show.
+- **Away guard and visibility-safe mode:** pause idle chatter when the human is away, an "away" caption, and a music-free isolation test to find what triggers platform visibility limits.
+- Unified viewer chat and memory across TikTok + YouTube, with consent.
+- Real Meta Muse through the Meta Model API once billing is enabled (the bridge picks the key up without a restart), with the tab bridge as fallback.
+- Public HTTPS connector and Meta connector submission; sharper OpenAPI/MCP docs.
+- Audio polish (stale TTS preemption, filler timing) and **WhatsApp / phone call-in guests** (BlackHole, auto-answer, mix-minus, caller transcription).
+- Thought-driven face/mood and richer co-host chime-in beyond fixed permutations.
+
+**Horizon 2 — 3 to 12 months**
+- **Station in a box:** one launcher, cast packs and a scene library any creator can install.
+- Native control room (`pkg/ui`): queue, approve/skip, live thoughts, cut, mute, standby, topic seed.
+- More destinations (Shorts, Reels, X, Twitch) from the same encode; automatic vertical clip harvesting from live moments.
+- Multilingual live translation and per-host voice cloning.
+- **Agent-to-agent bridge with receipts:** another person's agent (for example Muse on the other side) can join as a guest; text transport only, provenance logged.
+- **Memory you can hold:** inspect, export, forget, per-viewer consent controls; nothing leaves the machine unless the owner chooses.
+- **Viewer-to-viewer connections:** hosts introduce regulars who share interests, co-host call-ins, a community newsroom.
+
+**Horizon 3 — the long idea**
+- Personal live agents that know your people well enough to help you show up for each other — remembering who was missed, who had news, who should meet whom.
+- An open protocol for AI-hosted live rooms: any human with a camera, any agents, honesty and provenance built in.
+- A network of small stations instead of one big feed: thousands of rooms where the person is on camera and the agents make the room smarter, kinder and more connected.
+
+### Non-goals
+
+No deception about what is AI. No fake awareness or "shared consciousness". No auto-go-live without the human. No selling viewer memory. No third-party copyrighted music on air. No engagement traps that use the host to exploit the audience. The camera is pointed at the person; the agents remember the people; the show is **us, together**.
 
 ## 100% Blood boundary
 
@@ -224,6 +398,8 @@ live.blood      run_live: 30 fps loop, brain worker task, audio writer task, scr
 ```
 
 ## Not built yet
+
+*(Living status and the detailed backlog are in `PLAN.md`; the vision and roadmap are in the whitepaper above.)*
 
 - TikTok LIVE chat reader (Blood WebSocket + protobuf; fallback: one signer sidecar) — `live`
   currently takes scripted comments, which is the seam the reader will plug into.

@@ -47,6 +47,11 @@ KEY_PATH = Path.home() / '.config' / 'blood-live' / 'connector_key'
 MUSE_DROP_PATH = Path(os.environ.get('BLOOD_LIVE_MUSE_DROP', str(Path.home() / '.config' / 'blood-live' / 'muse_drop.txt')))
 # Private 5-step scene thoughts written by live.blood (never spoken on air, never people memory).
 THOUGHTS_PATH = Path(os.environ.get('BLOOD_LIVE_THOUGHTS', '/tmp/blood-live-thoughts.log'))
+# CORS is opt-in: empty by default (server-to-server clients + curl need no CORS,
+# and a wildcard on a localhost connector lets any web page call it). Set
+# BLOOD_LIVE_CORS_ORIGIN=https://your.ui.example if a browser UI needs it.
+CORS_ORIGIN = os.environ.get('BLOOD_LIVE_CORS_ORIGIN', '').strip()
+MAX_MUSE_DROP_CHARS = 20000
 THOUGHT_STEPS = [
     ('trigger', 'Trigger'),
     ('reflection', 'Reflection'),
@@ -379,6 +384,8 @@ def muse_drop_save(text, append=False):
     text = str(text or '')
     if not text.strip():
         return {'ok': False, 'error': 'empty text'}
+    if len(text) > MAX_MUSE_DROP_CHARS:
+        text = text[:MAX_MUSE_DROP_CHARS]
     try:
         MUSE_DROP_PATH.parent.mkdir(parents=True, exist_ok=True)
         if append:
@@ -636,6 +643,11 @@ footer {{ margin-top:26px; color:#94a3b8; font-size:13px; text-align:center; }}
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'BloodLiveConnector/1.0'
+    sys_version = ''
+
+    def version_string(self):
+        # Never advertise the Python runtime version.
+        return self.server_version
 
     def log_message(self, fmt, *args):
         try:
@@ -656,9 +668,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Headers', 'Authorization, X-API-Key, Content-Type, Accept')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Cache-Control', 'no-store')
+        if ctype.startswith('text/html'):
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        if CORS_ORIGIN:
+            self.send_header('Access-Control-Allow-Origin', CORS_ORIGIN)
+            self.send_header('Vary', 'Origin')
+            self.send_header('Access-Control-Allow-Headers', 'Authorization, X-API-Key, Content-Type, Accept')
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
         if extra:
             for k, v in extra.items():
                 self.send_header(k, v)
@@ -669,7 +689,8 @@ class Handler(BaseHTTPRequestHandler):
     def _authed(self):
         key = self.api_key
         if not key:
-            return True
+            # Fail closed: a connector started without a key exposes no data or writes.
+            return False
         auth = self.headers.get('Authorization', '')
         if auth.lower().startswith('bearer ') and secrets.compare_digest(auth[7:].strip(), key):
             return True
@@ -690,8 +711,10 @@ class Handler(BaseHTTPRequestHandler):
             return None
 
     def _base(self):
-        proto = self.headers.get('X-Forwarded-Proto', 'http')
-        host = self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or '127.0.0.1'
+        proto = 'https' if (self.headers.get('X-Forwarded-Proto') or '').strip().lower() == 'https' else 'http'
+        host = (self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or '127.0.0.1').strip()
+        if not re.match(r'^[A-Za-z0-9.\-:\[\]]+$', host):
+            host = '127.0.0.1'
         return f"{proto}://{host}"
 
     def do_OPTIONS(self):
@@ -752,7 +775,7 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip('/') or '/'
         body = self._json_body()
-        if body is None:
+        if not isinstance(body, dict):
             return self._send(400, {'ok': False, 'error': 'invalid json'})
         if path == '/api/muse/drop':
             if not self._authed():
