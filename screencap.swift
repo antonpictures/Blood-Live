@@ -44,6 +44,7 @@ var appName = ""
 var titleMatch = ""
 var fps = 30
 var listOnly = false
+var mode = "auto"
 var i = 1
 var argv = CommandLine.arguments
 while i < argv.count {
@@ -52,6 +53,7 @@ while i < argv.count {
     case "--title": i += 1; if i < argv.count { titleMatch = argv[i] }
     case "--fps": i += 1; if i < argv.count { fps = Int(argv[i]) ?? 30 }
     case "--list": listOnly = true
+    case "--mode": i += 1; if i < argv.count { mode = argv[i] }
     default: break
     }
     i += 1
@@ -156,9 +158,13 @@ Task {
 
     var chosen: SCWindow? = nil
     if !appName.isEmpty {
-        chosen = content.windows.first {
+        // Games open several helper windows; take the biggest real one.
+        let mine = content.windows.filter {
             ($0.owningApplication?.applicationName ?? "").caseInsensitiveCompare(appName) == .orderedSame
-                && $0.frame.width > 100
+                && $0.frame.width > 200 && $0.frame.height > 120
+        }
+        chosen = mine.max { a, b in
+            (a.frame.width * a.frame.height) < (b.frame.width * b.frame.height)
         }
     }
     if chosen == nil && !titleMatch.isEmpty {
@@ -171,8 +177,30 @@ Task {
     }
     note("capturing \"\(win.title ?? "")\" (\(win.owningApplication?.applicationName ?? "?"))")
 
-    let filter = SCContentFilter(desktopIndependentWindow: win)
+    // A fullscreen game window cannot be streamed as a window ("application
+    // connection interrupted"), so capture the display and crop to the window
+    // rect instead — same picture, and it keeps working in exclusive fullscreen.
+    let display = content.displays.first { $0.frame.intersects(win.frame) } ?? content.displays.first
+    var useDisplay = (mode == "display")
+    if mode == "auto", let d = display {
+        let winArea = win.frame.width * win.frame.height
+        let dispArea = d.frame.width * d.frame.height
+        if dispArea > 0 && winArea / dispArea >= 0.8 { useDisplay = true }
+    }
+
+    let filter: SCContentFilter
     let conf = SCStreamConfiguration()
+    if useDisplay, let d = display {
+        note("mode: display crop \(Int(win.frame.width))x\(Int(win.frame.height)) inside \(d.width)x\(d.height)")
+        filter = SCContentFilter(display: d, excludingWindows: [])
+        conf.sourceRect = CGRect(x: win.frame.minX - d.frame.minX,
+                                 y: win.frame.minY - d.frame.minY,
+                                 width: win.frame.width,
+                                 height: win.frame.height)
+    } else {
+        note("mode: window")
+        filter = SCContentFilter(desktopIndependentWindow: win)
+    }
     conf.width = OUT_W
     conf.height = OUT_H
     conf.scalesToFit = true

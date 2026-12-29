@@ -121,9 +121,6 @@ def main():
         engine = 'sck' if (SCK.exists() and os.access(SCK, os.X_OK)) else 'shot'
     tmpdir = Path(args.tmpdir or tempfile.mkdtemp(prefix='windowcap.'))
     shot = tmpdir / 'shot.bmp'
-    enc = subprocess.Popen(ffmpeg_cmd(args.fps), stdin=subprocess.PIPE,
-                           stdout=sink, stderr=subprocess.PIPE)
-    log(f'encoder pid {enc.pid} -> {out} at {args.fps} fps')
 
     stop = {'v': False}
 
@@ -177,6 +174,10 @@ def main():
                     time.sleep(1)
                     continue
         return 0
+
+    enc = subprocess.Popen(ffmpeg_cmd(args.fps), stdin=subprocess.PIPE,
+                           stdout=sink, stderr=subprocess.PIPE)
+    log(f'encoder pid {enc.pid} -> {out} at {args.fps} fps')
 
     fixed = None
     if args.region:
