@@ -56,6 +56,8 @@ STOP = {
     'welcome', 'thanks', 'congratulations', 'scene', 'scenes', 'intro', 'again', 'next',
     'random', 'auto', 'list', 'restart', 'happened', 'happening', 'things', 'thing',
     'play', 'replay', 'start', 'stop', 'muse', 'musesay', 'say', 'something', 'else', 'anything',
+    'need', 'needs', 'connect', 'help', "doesn't", 'dont', "don't", 'quote', 'remember',
+    'read', 'transfer', 'drop', 'speak', 'version', 'talk', 'give', 'gimme', 'come', 'ready',
 }
 
 
@@ -218,6 +220,11 @@ def refresh_topic(text):
 
 def query_for_ask(text):
     """Raw text may be a full sentence; returns the cleaned query."""
+    low = str(text or '').lower()
+    if 'facebook' in low or re.search(r'\bmeta\b', low):
+        return 'Meta Facebook'
+    if 'tiktok' in low:
+        return 'TikTok'
     q = topic_query(text)
     if not q:
         return ''
