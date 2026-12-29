@@ -364,3 +364,13 @@ JavaScript from Apple Events) and posts it through the connector:
 - `STATION.command` starts/stops it with the other bridges.
 - From another chat: put text in `~/.config/blood-live/muse_drop.txt`, or say
   "Muse, read this: <text>" on air, or `POST /api/muse/drop` (MCP `send_to_muse`).
+
+## Multistreaming — TikTok + YouTube at the same time (planned)
+
+Not built yet (on the plan): Blood Live will push the same encoded show to TikTok and YouTube
+Live simultaneously. Planned shape: optional `stream_url_youtube.txt` (YouTube Studio stream key,
+gitignored) next to `stream_url.txt`; `stream.blood` `encoder_cmd` takes a list of targets and
+ffmpeg duplicates the single H.264/AAC encode to both RTMP outputs (`-f flv <tiktok> -f flv
+<youtube>` or the `tee` muxer); a secondary target failure must not stall the main stream.
+`GET /api/status` / the station page will report the active targets. See `PLAN.md` for the
+checklist and YouTube setup notes.

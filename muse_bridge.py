@@ -44,6 +44,7 @@ FALLBACK_MODEL = os.environ.get('MUSE_FALLBACK_MODEL', 'muse-ember-1.1')
 MEMORY_PATH = ROOT / 'muse_memory.md'
 STATE_PATH = Path('/tmp/blood-live-muse-bridge-state.json')
 DROP_PATH = Path(os.environ.get('BLOOD_LIVE_MUSE_DROP', str(Path.home() / '.config' / 'blood-live' / 'muse_drop.txt')))
+ASK_PATH = Path('/tmp/blood-live-muse-ask.txt')
 DROP_MAX_CHARS = 12000
 LOG_PATH = Path('/tmp/blood-live-muse-bridge.jsonl')
 STOP_FLAG = Path('/tmp/blood-live-muse-stopped')
@@ -128,7 +129,7 @@ class MuseBridge:
                  log_path=LOG_PATH, poll_s=5.0, cooldown_s=20.0, max_words=40,
                  guest_every_s=0.0, guest_at=None, reasoning_effort='low', http_timeout=45.0,
                  opencode_url=OPENCODE_URL, opencode_token='', opencode_session='',
-                 fallback_model=FALLBACK_MODEL, drop_path=DROP_PATH):
+                 fallback_model=FALLBACK_MODEL, drop_path=DROP_PATH, ask_path=ASK_PATH):
         self.connector_url = connector_url.rstrip('/')
         self.connector_key = connector_key
         self.meta_key = meta_key
@@ -140,6 +141,7 @@ class MuseBridge:
         self.model = model or DEFAULT_MODEL
         self.memory_path = Path(memory_path)
         self.drop_path = Path(drop_path)
+        self.ask_path = Path(ask_path)
         self.state_path = Path(state_path)
         self.log_path = Path(log_path)
         self.poll_s = float(poll_s)
@@ -156,6 +158,7 @@ class MuseBridge:
         self.guest_fired = []
         self.prev_raw = []     # last fetched transcript signatures (speaker, kind, text)
         self.lines = []        # last 50 lines with observed time: {speaker, kind, text, time}
+        self.last_ask = ''      # last owner-to-Muse ask already handled
         self.last_error = ''
         self._load_state()
 
@@ -163,6 +166,7 @@ class MuseBridge:
     def _load_state(self):
         try:
             st = json.loads(self.state_path.read_text())
+            self.last_ask = str(st.get('last_ask', '') or '')
             self.paused = bool(st.get('paused', False))
             self.last_reply_at = float(st.get('last_reply_at', 0.0) or 0.0)
             self.last_guest_at = float(st.get('last_guest_at', 0.0) or 0.0)
@@ -172,6 +176,9 @@ class MuseBridge:
             pass
         if STOP_FLAG.exists():
             self.paused = True
+        if not self.last_ask:
+            # first run / no state: baseline whatever is in the ask file so old text is not replayed
+            self.last_ask = load_text(self.ask_path)
 
     def _save_state(self):
         data = {
@@ -180,6 +187,7 @@ class MuseBridge:
             'last_guest_at': self.last_guest_at,
             'guest_fired': self.guest_fired[-20:],
             'prev_raw': self.prev_raw[-50:],
+            'last_ask': self.last_ask,
             'updated_at': time.time(),
         }
         try:
@@ -532,6 +540,30 @@ class MuseBridge:
                 continue
             if HEY_RE.search(text):
                 self.reply_to('hey_muse', text, now=now)
+
+        # Direct owner-to-Muse ask file written by Blood Live whenever Muse is being
+        # addressed or is the active host (so George does not need to say "Hey Muse"
+        # every time). Latest message wins; retried after cooldown until answered.
+        ask = load_text(self.ask_path)
+        if ask and ask != self.last_ask:
+            if STOP_RE.search(ask):
+                self.set_paused(True, f'owner: {clean_speech(ask)[:80]}')
+                self.last_ask = ask
+                self._save_state()
+            elif RESUME_RE.search(ask):
+                self.set_paused(False, f'owner: {clean_speech(ask)[:80]}')
+                self.last_ask = ask
+                self._save_state()
+            elif self.paused:
+                self.last_ask = ask
+                self._save_state()
+            else:
+                ok, _why = self.can_reply(now)
+                if ok:
+                    entry = self.reply_to('hey_muse', ask, now=now)
+                    if entry is not None:
+                        self.last_ask = ask
+                        self._save_state()
 
         # Scheduled guest bit.
         if not self.paused:

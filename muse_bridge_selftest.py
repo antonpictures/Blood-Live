@@ -117,6 +117,8 @@ def main():
     state = tmp / 'state.json'
     log = tmp / 'bridge.jsonl'
     drop = tmp / 'muse_drop.txt'
+    ask = tmp / 'muse_ask.txt'
+    ask.write_text('')
     drop.write_text('MEMORY_TRANSPORT_CODE_42')
     person_handle = 'vicky_live_handle'
     try:
@@ -125,7 +127,7 @@ def main():
             connector_url=conn_url, connector_key=CONN_KEY, meta_key=META_KEY,
             meta_url=meta_url + '/v1/chat/completions', model='muse-spark-1.3',
             memory_path=mem, state_path=state, log_path=log,
-            cooldown_s=20.0, max_words=40, drop_path=drop,
+            cooldown_s=20.0, max_words=40, drop_path=drop, ask_path=ask,
         )
         # baseline poll: old transcript must NOT trigger
         b.poll_once(now=1000.0)
@@ -197,6 +199,32 @@ def main():
         assert len(STATE['meta_requests']) == 3, 'scheduled guest bit failed'
         logs = [json.loads(x) for x in log.read_text().strip().splitlines()]
         assert any(x.get('type') == 'reply' and x.get('trigger') == 'scheduled' for x in logs)
+
+        # 6) direct ask file: owner line without "Hey Muse" while Muse is the active host
+        b.guest_every_s = 0.0
+        ask.write_text('We need to be one')
+        b.poll_once(now=1300.0)
+        assert len(STATE['meta_requests']) == 4, 'ask file trigger failed'
+        assert STATE['sent'][-1].get('host') == 'MUSE'
+        assert 'We need to be one' in STATE['meta_requests'][-1]['messages'][1]['content']
+        assert b.last_ask == 'We need to be one'
+        # same ask is not repeated
+        b.poll_once(now=1400.0)
+        assert len(STATE['meta_requests']) == 4, 'ask file re-triggered'
+
+        # 7) ask file kill switch "Muse stop" and resume "Muse start"
+        ask.write_text('Muse stop')
+        b.poll_once(now=1500.0)
+        assert b.paused is True
+        ask.write_text('Hey Muse, are you there?')
+        b.poll_once(now=1600.0)
+        assert len(STATE['meta_requests']) == 4, 'paused ask must not call Meta'
+        ask.write_text('Muse start')
+        b.poll_once(now=1601.0)
+        assert b.paused is False
+        ask.write_text('Now answer me please')
+        b.poll_once(now=1602.0)
+        assert len(STATE['meta_requests']) == 5, 'ask after resume failed'
 
         # clean up stop flag so a real run is not stuck paused
         try:

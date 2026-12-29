@@ -700,6 +700,18 @@ fn read_muse_drop() -> str needs { std.sys.Fs } {
     t.trim()
 }
 
+/// Hand an owner message directly to muse_bridge.py (writes /tmp/blood-live-muse-ask.txt).
+fn send_muse_ask(text: str) needs { std.sys.Fs } {
+    let raw = "${text}\n"
+    let bytes: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < raw.len() {
+        bytes.push_byte(raw.byte(i))
+        i += 1u64
+    }
+    std.sys.Fs.write("/tmp/blood-live-muse-ask.txt", bytes) catch { _ => () }
+}
+
 /// Write text into Muse's context drop file (read by muse_bridge.py into the system prompt).
 fn send_muse_drop(text: str) needs { std.sys.Fs } {
     let raw = "${text}\n"
@@ -2509,7 +2521,9 @@ pub fn run_live(
                     let muse_bridge_off = try { std.sys.Fs.exists("/tmp/blood-live-muse-stopped")? } catch { _ => false }
                     let owner_calls_muse = ev.kind == EV_OWNER && !muse_bridge_off && (addresses_host(ev.text, "muse", "muse ai") || character_ix == 4u64)
                     if owner_calls_muse {
-                        // Real Muse answers through muse_bridge.py (Meta Model API), not the local brain.
+                        // Real Muse answers through muse_bridge.py (Meta Model API / Muse tab),
+                        // not the local brain. Hand the exact words to the bridge via a file.
+                        send_muse_ask(ev.text.clone())
                         app.caption = "MUSE IS THINKING..."
                         hold_until = i + HOLD_FRAMES
                         std.sys.Stdio.write_out("[muse] owner called Muse — bridge reply expected\n") catch { _ => () }
