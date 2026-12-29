@@ -864,7 +864,7 @@ pub fn wants_host(text: str, name: str, alias: str) -> bool {
         let pos = try { std.text.find(low, nm)? } catch { _ => u64.MAX }
         if pos == u64.MAX { continue }
         if low.split(" ").len() <= 3u64 { return true }
-        for v in ["bring", "come", "wake", "where is", "where's", "get ", "let ", "switch", "talk to", "give me", "i want", "i need ", "over to"] {
+        for v in ["bring", "come", "wake", "where is", "where's", "get ", "let ", "switch", "talk to", "give me", "i want", "i need ", "over to", "called ", "call ", "speak to", "hear from", "what's ", "what is ", "how are", "how's ", "tell us"] {
             if std.text.contains(low, v) { return true }
         }
     }
@@ -999,6 +999,24 @@ pub fn extract_muse_drop(text: str) -> str {
     let start = pos + skip
     if start >= text.len() { return "" }
     text[start..text.len()].trim().clone()
+}
+
+/// Owner asks the paused presentation to continue: "finish your presentation",
+/// "continue your presentation", "carry on with the show", "finish it".
+pub fn is_finish_presentation_cmd(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    if low.len() == 0u64 { return false }
+    let phrases = [
+        "finish your presentation", "finish the presentation", "finish your show",
+        "finish the show", "continue your presentation", "continue the presentation",
+        "carry on with your presentation", "carry on with the show", "resume presentation",
+        "resume your presentation", "keep going with your presentation", "finish it",
+        "continue your show", "carry on with your show", "back to your presentation",
+    ]
+    for p in phrases {
+        if std.text.contains(low, p) { return true }
+    }
+    false
 }
 
 pub fn is_speak_drop_command(low: str) -> bool {
@@ -2910,13 +2928,13 @@ pub fn run_live(
                         if benji_live { next_chatter = i + CAST_CHATTER_FRAMES }
                         // Radio-show directing: George addresses who should speak. "Hey Benji..."
                         // brings Benji out / lets him answer; "Hey ICEMAN..." brings ICEMAN back.
-                        let addr_benji = addresses_host(ev.text, "benji", "benji brox") || wants_host(ev.text, "benji", "benji brox")
+                        let addr_benji = addresses_host(ev.text, "benji", "benji brox") || wants_host(ev.text, "benji", "benji brox") || wants_host(ev.text, "beni", "benny")
                         let addr_iceman = addresses_host(ev.text, "iceman", "ice man") || wants_host(ev.text, "iceman", "ice man")
-                        let addr_dario = addresses_host(ev.text, "dario", "amodei") || wants_host(ev.text, "dario", "amodei")
-                        let addr_susan = addresses_host(ev.text, "susan", "susan dell") || wants_host(ev.text, "susan", "susan dell")
+                        let addr_dario = addresses_host(ev.text, "dario", "amodei") || wants_host(ev.text, "dario", "amodei") || wants_host(ev.text, "dari", "dary")
+                        let addr_susan = addresses_host(ev.text, "susan", "susan dell") || wants_host(ev.text, "susan", "susan dell") || wants_host(ev.text, "suzan", "susanne")
                         let addr_muse = addresses_host(ev.text, "muse", "muse ai") || wants_host(ev.text, "muse", "muse ai")
-                        let addr_bishop = addresses_host(ev.text, "bishop", "bishop oracle") || wants_host(ev.text, "bishop", "bishop oracle")
-                        let addr_glimmer = addresses_host(ev.text, "glimmer", "muse glimmer") || wants_host(ev.text, "glimmer", "muse glimmer")
+                        let addr_bishop = addresses_host(ev.text, "bishop", "bishop oracle") || wants_host(ev.text, "bishop", "bishop oracle") || wants_host(ev.text, "bish", "")
+                        let addr_glimmer = addresses_host(ev.text, "glimmer", "muse glimmer") || wants_host(ev.text, "glimmer", "muse glimmer") || wants_host(ev.text, "glim", "")
                         let want_benji = addr_benji && !addr_iceman && !addr_dario && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
                         let want_iceman = addr_iceman && !addr_benji && !addr_dario && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
                         let want_dario = addr_dario && !addr_benji && !addr_iceman && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
@@ -2933,7 +2951,22 @@ pub fn run_live(
                         if want_glimmer { green_room = remove_from_list(green_room.clone(), "MUSE GLIMMER".clone()) }
                         if want_iceman { green_room = remove_from_list(green_room.clone(), "ICEMAN".clone()) }
                         if want_benji || want_dario || want_susan || want_muse || want_bishop || want_glimmer || want_iceman { save_green_room(green_room.clone()) }
-                        if presenting {
+                        if present_paused && is_finish_presentation_cmd(ev.text.clone()) {
+                            // Resume the paused presentation from the exact pitch line.
+                            present_paused = false
+                            presenting = true
+                            benji_live = false
+                            app.cohost = false
+                            character_ix = valid_packs[present_ix].character
+                            set_character(session, character_ix)
+                            set_show(session, valid_packs[present_ix].name.clone())
+                            set_voice(session, valid_packs[present_ix].voice.clone())
+                            app.brand = valid_packs[present_ix].brand.clone()
+                            app.link = valid_packs[present_ix].link.clone()
+                            panel_on = valid_packs[present_ix].panel_on
+                            app.caption = "BACK TO ${valid_packs[present_ix].title}"
+                            std.sys.Stdio.write_out("[presentation] resume (owner asked)\n") catch { _ => () }
+                        } else if presenting {
                             if want_benji && present_ix == benji_ix {
                                 // Benji's own show: pause so Benji answers, then resume the pitch.
                                 presenting = false
@@ -3019,10 +3052,9 @@ pub fn run_live(
                             } else if want_benji {
                                 // Another show is on: cut to Benji live instead of ICEMAN.
                                 presenting = false
-                                present_paused = false
+                                present_paused = true
                                 panel_on = false
                                 photo_kind = 0u64
-                                pitch_ix = 0u64
                                 benji_live = true
                                 app.cohost = true
                                 app.link = valid_packs[benji_ix].link.clone()
@@ -3036,10 +3068,9 @@ pub fn run_live(
                             } else if want_dario {
                                 // Cut to Dario live (reluctant game salesman).
                                 presenting = false
-                                present_paused = false
+                                present_paused = true
                                 panel_on = false
                                 photo_kind = 0u64
-                                pitch_ix = 0u64
                                 benji_live = true
                                 app.cohost = true
                                 app.link = valid_packs[dario_ix].link.clone()
@@ -3053,10 +3084,9 @@ pub fn run_live(
                             } else if want_susan {
                                 // Cut to Susan live (warm female co-host).
                                 presenting = false
-                                present_paused = false
+                                present_paused = true
                                 panel_on = false
                                 photo_kind = 0u64
-                                pitch_ix = 0u64
                                 benji_live = true
                                 app.cohost = true
                                 app.link = valid_packs[susan_ix].link.clone()
@@ -3070,10 +3100,9 @@ pub fn run_live(
                             } else if want_muse {
                                 // Cut to Muse live (guest host from Meta).
                                 presenting = false
-                                present_paused = false
+                                present_paused = true
                                 panel_on = false
                                 photo_kind = 0u64
-                                pitch_ix = 0u64
                                 benji_live = true
                                 app.cohost = true
                                 app.link = valid_packs[muse_ix].link.clone()
@@ -3087,10 +3116,9 @@ pub fn run_live(
                             } else if want_bishop {
                                 // Cut to Bishop live (the swarm's oracle outside the skin).
                                 presenting = false
-                                present_paused = false
+                                present_paused = true
                                 panel_on = false
                                 photo_kind = 0u64
-                                pitch_ix = 0u64
                                 benji_live = true
                                 app.cohost = true
                                 app.link = valid_packs[bishop_ix].link.clone()
@@ -3103,10 +3131,9 @@ pub fn run_live(
                                 std.sys.Stdio.write_out("[host] Bishop live (addressed by owner)\n") catch { _ => () }
                             } else if want_glimmer {
                                 presenting = false
-                                present_paused = false
+                                present_paused = true
                                 panel_on = false
                                 photo_kind = 0u64
-                                pitch_ix = 0u64
                                 benji_live = true
                                 app.cohost = true
                                 app.link = valid_packs[glimmer_ix].link.clone()
@@ -3124,12 +3151,14 @@ pub fn run_live(
                                 photo_kind = 0u64
                                 app.cohost = true
                                 app.link = ""
-                                character_ix = valid_packs[idle_ix].character
+                                // Keep the presentation's own host on stage while paused, so
+                                // Dario answers George rather than ICEMAN taking the room.
+                                character_ix = valid_packs[present_ix].character
                                 set_character(session, character_ix)
-                                set_show(session, valid_packs[idle_ix].name.clone())
-                                set_voice(session, valid_packs[idle_ix].voice.clone())
-                                app.brand = valid_packs[idle_ix].brand.clone()
-                                std.sys.Stdio.write_out("[presentation] paused for owner\n") catch { _ => () }
+                                set_show(session, valid_packs[present_ix].name.clone())
+                                set_voice(session, valid_packs[present_ix].voice.clone())
+                                app.brand = valid_packs[present_ix].brand.clone()
+                                std.sys.Stdio.write_out("[presentation] paused for owner (host answers)\n") catch { _ => () }
                             }
                         } else if want_benji && character_ix != 1u64 {
                             benji_live = true

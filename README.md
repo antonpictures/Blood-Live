@@ -659,6 +659,15 @@ Join handling also settles down: joins are coalesced over a **6-second** burst w
 
 Current tests: **112/112**.
 
+## Presentations pause, answer, and resume where they stopped
+
+When George speaks during a presentation, the show **pauses instead of dying**:
+
+- The presentation's **own host stays on stage and answers George** (Dario answers during Dario's show; ICEMAN no longer takes the room mid-pitch).
+- Calling **another host** (Benji, Susan, Dario, Muse, Bishop, Glimmer) mid-presentation switches to them, but the presentation stays paused with its `pitch_ix` intact.
+- When the conversation goes quiet, the presentation **resumes from the exact next pitch line** (`[presentation] resume`), or immediately when George says **"finish your presentation" / "continue your show" / "finish it"**.
+- Noisy speech-to-text names still work: **Beni/Benny**, **Dari/Dary**, **Suzan/Susanne**, "I just called ice man", and the earlier short-name/switch-verb rules.
+
 ## Pacing and rate limits — ICEMAN thinks before he talks
 
 OpenCode Go returns `429 Rate limited` when the station fires model calls too fast. The room now has a shared throttle:

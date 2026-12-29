@@ -729,3 +729,20 @@ test "dedupe_name keeps the first mention of a joiner's name" {
     assert blood_live.brain.dedupe_name("Welcome to the show", "Connor") == "Welcome to the show"
     assert blood_live.brain.dedupe_name("Alexandru Fratila655, Alexandru Fratila655, hi", "Alexandru Fratila655") == "Alexandru Fratila655 hi"
 }
+
+test "is_finish_presentation_cmd recognises resume requests" {
+    assert blood_live.live.is_finish_presentation_cmd("Dario, finish your presentation")
+    assert blood_live.live.is_finish_presentation_cmd("continue the presentation please")
+    assert blood_live.live.is_finish_presentation_cmd("carry on with your show")
+    assert blood_live.live.is_finish_presentation_cmd("finish it")
+    assert !blood_live.live.is_finish_presentation_cmd("what is the price of the suit")
+    assert !blood_live.live.is_finish_presentation_cmd("play the intro")
+}
+
+test "wants_host understands noisy host names" {
+    assert blood_live.live.wants_host("Beni, say hi", "beni", "benny")
+    assert blood_live.live.wants_host("Dari, finish up", "dari", "dary")
+    assert blood_live.live.wants_host("Suzan, what's the news", "suzan", "susanne")
+    assert blood_live.live.wants_host("I just called ice man", "iceman", "ice man")
+    assert !blood_live.live.wants_host("I have been busy", "beni", "benny")
+}
