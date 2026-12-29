@@ -828,3 +828,12 @@ test "camera framing parse, clamp and defaults" {
     assert z2 == 3.0
     assert x2 == 0.0 && y2 == 0.0
 }
+
+test "muse ducking keeps her channel on top of a ducked show" {
+    assert blood_live.live.muse_mix_sample(10000i16, 0i16) == 1200i16
+    assert blood_live.live.muse_mix_sample(0i16, 5000i16) == 5000i16
+    assert blood_live.live.muse_mix_sample(10000i16, 30000i16) == 31200i16
+    assert blood_live.live.muse_mix_sample(-10000i16, -30000i16) == -31200i16
+    assert blood_live.live.muse_mix_sample(-10000i16, 10000i16) == 8800i16
+    assert blood_live.live.MUSE_DUCK_PCT == 12i32
+}

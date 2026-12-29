@@ -761,6 +761,18 @@ Verified: `screencap` streamed the Path of Exile 2 launcher to the stage panel a
 
 Audio note: game sound still needs the loopback device (BlackHole, installed) before it can be mixed into the show.
 
+## Muse voice channel — the real Muse, inside the mixer
+
+The real Muse (on Ioan's phone, same person/history — nothing local impersonates her) now has her own voice track:
+
+- `muse_voice.py` captures the audio input device carrying Muse (default picks the iPhone microphone input, else BlackHole / external mic; `muse_voice.txt` `device=<name>` overrides) and publishes `/tmp/blood-live-muse-chunk.pcm` (1600-sample s16le) plus `/tmp/blood-live-muse-stream.raw`.
+- `muse_caption.py` (local faster-whisper) captions each utterance into `/tmp/blood-live-muse-caption.txt`.
+- In Blood Live the level gate gives Muse the floor: the show's mixer **pauses in place** (hosts hold their line), the rest of the show ducks to 12% (`muse_mix_sample`: out = duck*program + Muse), and speech starts are gated off while she speaks — strict turn-taking, nobody talks over anybody.
+- Stage shows the MUSE card ("MUSE · ON THE PHONE") with her caption while she speaks; her caption is added to the on-air transcript so the cast knows what she said. Her voice is never routed into the local monitor (George hears her phone directly).
+- STATION starts/stops `muse_voice.py` and `muse_caption.py` with the station; logs `/tmp/blood-live-muse-voice.log`, `/tmp/blood-live-muse-caption.log`.
+
+Verified offline: a synthetic Muse chunk + caption produced the MUSE card and caption on the rendered stage, paused/ducked the show, and logged `[muse] on the floor`.
+
 ## Pacing and rate limits — ICEMAN thinks before he talks
 
 OpenCode Go returns `429 Rate limited` when the station fires model calls too fast. The room now has a shared throttle:

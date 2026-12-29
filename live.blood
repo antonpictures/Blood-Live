@@ -353,6 +353,15 @@ pub fn save_cam_frame(z: f32, ox: f32, oy: f32) needs { std.sys.Fs } {
     std.sys.Fs.write("cam_frame.txt", bytes) catch { _ => () }
 }
 
+/// While Muse has the floor the rest of the show sits at 12% and her channel is added on top.
+pub const MUSE_DUCK_PCT: i32 = 12
+
+pub fn muse_mix_sample(program: i16, muse: i16) -> i16 {
+    let d = (program.to_i32() * MUSE_DUCK_PCT) / 100i32
+    let sum = d + muse.to_i32()
+    if sum > 32767i32 { 32767i16 } else if sum < -32768i32 { -32768i16 } else { sum.to_i16() }
+}
+
 /// Twitch target from stream_url_twitch.txt: a full RTMP/RTMPS URL is used as-is;
 /// a bare stream key (what Twitch's Copy button gives) is wrapped in Twitch's
 /// canonical RTMPS ingest URL so the file can contain either.
@@ -2059,6 +2068,12 @@ pub fn run_live(
         let cam_press_y: f32 = 0.0
         let cam_last_x: f32 = 0.0
         let cam_last_y: f32 = 0.0
+        // Muse (the real Muse on Ioan's phone) — her own channel in the mixer.
+        // muse_voice.py publishes her audio; a level gate gives her the floor.
+        let muse_speaking = false
+        let muse_hold: u64 = 0u64
+        let muse_caption: str = ""
+        let muse_caption_until: u64 = 0u64
         let mic_flag: Vec<u8> = []
         mic_flag.push_byte(49u8)
         std.sys.Fs.write("/tmp/iceman-mic-on", mic_flag) catch { _ => () }
@@ -2197,9 +2212,46 @@ pub fn run_live(
                     }
                 }
             }
+            // ----- Muse channel: the real Muse's phone voice as her own track -----
+            // muse_voice.py publishes 1600-sample s16le chunks at
+            // /tmp/blood-live-muse-chunk.pcm. A short level gate gives her the floor:
+            // the hosts hold, the rest of the show ducks, the MUSE card comes up.
+            let muse_raw: Vec<u8> = try { std.sys.Fs.read("/tmp/blood-live-muse-chunk.pcm")? } catch { _ => Vec.new<u8>() }
+            let muse_ok = muse_raw.len() >= 3200u64
+            let muse_pcm: Vec<i16> = Vec.with_capacity<i16>(1600u64)
+            if muse_ok {
+                let mi2: u64 = 0u64
+                while mi2 < 1600u64 {
+                    let lo = muse_raw[mi2 * 2u64].to_u32()
+                    let hi = muse_raw[mi2 * 2u64 + 1u64].to_u32()
+                    let rawv = lo | (hi << 8u32)
+                    let sv = if rawv >= 32768u32 { rawv.to_i32() - 65536i32 } else { rawv.to_i32() }
+                    muse_pcm.push(sv.to_i16())
+                    mi2 += 1u64
+                }
+            }
+            let muse_lvl = if muse_pcm.len() >= 1600u64 { blood_live.audio.rms_level(muse_pcm.view_of()) } else { 0.0f32 }
+            if muse_lvl > 0.009f32 { muse_hold = 14u64 } else if muse_hold > 0u64 { muse_hold -= 1u64 }
+            let muse_now = muse_hold > 0u64
+            if muse_now != muse_speaking {
+                let ml = if muse_now { "[muse] on the floor\n" } else { "[muse] floor released\n" }
+                std.sys.Stdio.write_out(ml) catch { _ => () }
+            }
+            muse_speaking = muse_now
+            // Captions written per utterance by muse_caption.py (local whisper).
+            let mcap_raw = try { std.sys.Fs.read_text("/tmp/blood-live-muse-caption.txt")? } catch { _ => "" }
+            let mcap_t = mcap_raw.trim()
+            if mcap_t.len() > 0u64 && mcap_t != muse_caption {
+                muse_caption = mcap_t.clone()
+                muse_caption_until = i + 480u64
+                add_transcript(session, "MUSE", mcap_t.clone())
+                let mcl = "[muse] caption: ${mcap_t}\n"
+                std.sys.Stdio.write_out(mcl) catch { _ => () }
+            }
             // 1. take any finished replies from the brain worker. A reply cuts the pitch
             //    immediately (interrupt replaces the queued pitch audio with the reply).
             let reply_first = true
+            if !muse_speaking {
             for r in drain_outbox(session) {
                 if r.seq < active_seq {
                     std.sys.Stdio.write_out("[director] dropped stale reply\n") catch { _ => () }
@@ -2283,6 +2335,7 @@ pub fn run_live(
                 let line = "[${tag} @${r.handle}] ${r.text}\n"
                 std.sys.Stdio.write_out(line) catch { _ => () }
             }
+            }
             if reply_playing && !mixer.is_speaking() {
                 reply_playing = false
                 hold_until = i + HOLD_FRAMES
@@ -2294,7 +2347,7 @@ pub fn run_live(
             // is live; when the announcement finishes, the music starts as a 30s bed:
             // loud at the top, slowly fading down, and it keeps playing under George
             // and the cast instead of being cut by talk.
-            if intro_stage == 0u64 && i >= 45u64 {
+            if intro_stage == 0u64 && i >= 45u64 && !muse_speaking {
                 if intro_pcm.len() > 0u64 {
                     mixer.enqueue(intro_pcm.clone())
                     app.caption = golive.announce.clone()
@@ -3657,7 +3710,7 @@ pub fn run_live(
                     std.sys.Stdio.write_out("[presentation] finished -> idle\n") catch { _ => () }
                 }
             }
-            if presenting && !brb_mode && !mixer.is_speaking() && !awaiting && i >= hold_until {
+            if presenting && !brb_mode && !mixer.is_speaking() && !awaiting && i >= hold_until && !muse_speaking {
                 let ci = pitch_ix
                 let pc = clips_list[present_ix][ci].pcm.clone()
                 let pt = clips_list[present_ix][ci].text.clone()
@@ -3679,7 +3732,17 @@ pub fn run_live(
             }
             // 4. render one frame. Mix this frame's speech first so the mouth follows
             //    the audio being spoken right now (not the previous frame).
-            mixer.render(mut pcm_out.items.slice_mut(0u64, pcm_out.len()))
+            //    Strict turn-taking: while Muse has the floor the hosts' queue holds
+            //    its position (no samples consumed, no new line starts).
+            if muse_speaking {
+                let zp: u64 = 0u64
+                while zp < pcm_out.len() {
+                    pcm_out[zp] = 0i16
+                    zp += 1u64
+                }
+            } else {
+                mixer.render(mut pcm_out.items.slice_mut(0u64, pcm_out.len()))
+            }
             if intro_stage == 2u64 && intro_music_pos < intro_music.len() {
                 // Music bed: loud at the top (0.94), fading linearly to 0.18 over the
                 // first 12 seconds, then holding low until the 30s clip ends.
@@ -3741,6 +3804,8 @@ pub fn run_live(
             app.cam_zoom = cam_zoom
             app.cam_ox = cam_ox
             app.cam_oy = cam_oy
+            app.muse_speaking = muse_speaking
+            app.muse_caption = if i < muse_caption_until { muse_caption.clone() } else { "" }
             app.cam = sh_cam
             app.game = sh_game
             app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting)
@@ -3782,6 +3847,8 @@ pub fn run_live(
                 app.cam_zoom = cam_zoom
                 app.cam_ox = cam_ox
                 app.cam_oy = cam_oy
+                app.muse_speaking = muse_speaking
+                app.muse_caption = if i < muse_caption_until { muse_caption.clone() } else { "" }
                 app.cam = pv_cam
                 app.game = pv_game
                 app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting)
@@ -3986,6 +4053,15 @@ pub fn run_live(
                         pcm_out[gi] = clamped.to_i16()
                         gi += 1u64
                     }
+                }
+            }
+            if muse_speaking {
+                // Duck the rest of the show to 12% and give Muse the channel at full level.
+                let di: u64 = 0u64
+                while di < 1600u64 {
+                    let ms: i16 = if muse_pcm.len() > di { muse_pcm[di] } else { 0i16 }
+                    pcm_out[di] = muse_mix_sample(pcm_out[di], ms)
+                    di += 1u64
                 }
             }
             let bytes = blood_live.audio.pcm16_to_le(pcm_out.view_of())

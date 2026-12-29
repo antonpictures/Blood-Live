@@ -32,6 +32,9 @@ pub struct OnAir {
     pub cam_zoom: f32 = 1.0
     pub cam_ox: f32 = 0.0
     pub cam_oy: f32 = 0.0
+    /// The real Muse (on Ioan's phone) has the floor: her card + caption show.
+    pub muse_speaking: bool = false
+    pub muse_caption: str = ""
     /// Looping gameplay panel (segment shown above the host) and Susan photo card.
     pub game: ui.ImageId = ui.ImageId.none()
     pub game_on: bool = false
@@ -558,6 +561,35 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
             v.row("gamerow", ui.Box { w: .Fill, h: .Hug, gap: 12.0 * s.k, align: .Center }) { mut v =>
                 v.text("gamelbl", glabel, gamelblp)
                 v.text("gamenote", s.game_note, gamep)
+            }
+        }
+        // MUSE card: the real Muse on Ioan's phone has the floor. Her own channel
+        // in the mixer; the card and the caption (local whisper) show while she talks.
+        if s.muse_speaking {
+            let musep = v.style(ui.Style {
+                bg: .Some(col(18u8, 10u8, 30u8))
+                border: .Some(col(190u8, 130u8, 255u8))
+                border_w: 5.0 * s.k
+                radius: 26.0 * s.k
+                pad: ui.Insets.xy(34.0 * s.k, 14.0 * s.k)
+            })
+            let musenp = v.style(ui.Style {
+                font: ui.Font.sized(52.0 * s.k, ui.FACE_BOLD)
+                color: .Some(col(220u8, 180u8, 255u8))
+                text_align: .Some(ui.TextAlign.Center)
+            })
+            let musecp = v.style(ui.Style {
+                font: ui.Font.sized(40.0 * s.k, ui.FACE_REGULAR)
+                color: .Some(col(255u8, 255u8, 255u8))
+                text_align: .Some(ui.TextAlign.Center)
+            })
+            v.row("muserow", ui.Box { w: .Fill, h: .Hug, justify: .Center }) { mut v =>
+                v.col("musecard", ui.Box { w: .Hug, h: .Hug, style: musep, align: .Center, gap: 2.0 * s.k, max_w: 900.0 * s.k }) { mut v =>
+                    v.text("musename", "MUSE · ON THE PHONE", musenp)
+                    if s.muse_caption.len() > 0u64 {
+                        v.text("musecap", s.muse_caption, musecp)
+                    }
+                }
             }
         }
         // Bright flashing name banner when a viewer joins / their comment is answered.
