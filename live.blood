@@ -2130,8 +2130,9 @@ pub fn run_live(
                                 let dtext = read_muse_drop()
                                 if dtext.len() > 0u64 {
                                     let dcut = if dtext.len() > 420u64 { dtext[0..dtext.floor_char_boundary(420u64)].trim().clone() } else { dtext.clone() }
-                                    pending_events.push(ViewerEvent { kind: EV_MUSE, handle: "muse".clone(), display: "Muse".clone(), text: dcut.clone(), label: "muse drop", count: 0u64, ts_ms: aev.ts_ms })
-                                    std.sys.Stdio.write_out("[muse] speaking transferred text (${dcut.len()} chars)\n") catch { _ => () }
+                                    let drop_lbl = if std.text.contains(aev_low.clone(), "glimmer") { "glimmer drop".clone() } else { "muse drop".clone() }
+                                    pending_events.push(ViewerEvent { kind: EV_MUSE, handle: "muse".clone(), display: "Muse".clone(), text: dcut.clone(), label: drop_lbl.clone(), count: 0u64, ts_ms: aev.ts_ms })
+                                    std.sys.Stdio.write_out("[muse] speaking transferred text as ${drop_lbl} (${dcut.len()} chars)\n") catch { _ => () }
                                 } else {
                                     let evline = "[event 8 @George] \n"
                                     let _ = evline
@@ -2668,7 +2669,7 @@ pub fn run_live(
                         }
                     }
                     if ev.kind == EV_MUSE {
-                        // Real Muse reply from muse_bridge.py (Meta Model API): cut to Muse live
+                        // Real Muse reply (Meta Model API / Muse tab drop): cut to Muse live
                         // and speak the pre-written line verbatim (TTS, caption, Muse card).
                         presenting = false
                         present_paused = false
@@ -2677,16 +2678,17 @@ pub fn run_live(
                         photo_kind = 0u64
                         benji_live = true
                         app.cohost = true
-                        app.link = valid_packs[muse_ix].link.clone()
-                        character_ix = valid_packs[muse_ix].character
+                        let ev_muse_ix = if ev.label == "glimmer drop" { glimmer_ix } else { muse_ix }
+                        app.link = valid_packs[ev_muse_ix].link.clone()
+                        character_ix = valid_packs[ev_muse_ix].character
                         set_character(session, character_ix)
-                        set_show(session, valid_packs[muse_ix].name.clone())
-                        set_voice(session, valid_packs[muse_ix].voice.clone())
-                        app.brand = valid_packs[muse_ix].brand.clone()
-                        app.caption = "MUSE SPARK IS LIVE"
+                        set_show(session, valid_packs[ev_muse_ix].name.clone())
+                        set_voice(session, valid_packs[ev_muse_ix].voice.clone())
+                        app.brand = valid_packs[ev_muse_ix].brand.clone()
+                        app.caption = "${speaker_name(character_ix)} IS LIVE"
                         current_face = 0u64
                         mixer.stop()
-                        std.sys.Stdio.write_out("[host] Muse live (muse bridge reply)\n") catch { _ => () }
+                        std.sys.Stdio.write_out("[host] ${speaker_name(character_ix)} live (muse bridge reply)\n") catch { _ => () }
                     }
                     if ev.kind == EV_OWNER {
                         add_transcript(session, "GEORGE (owner)", ev.text.clone())

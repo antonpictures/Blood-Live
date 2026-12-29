@@ -553,13 +553,17 @@ pub fn reply_model(system: str, user: str, model_id: str) -> str needs { http.Cl
     let use_model = if model_id.len() > 0u64 { model_id } else { OPENCODE_MODEL }
     if std.text.contains(std.text.lower(use_model), "muse-") {
         // Muse models NEVER go through OpenCode Go (owner rule: no Meta Muse on the
-        // OpenCode Go subscription). Use Meta Model API with the owner's key; if the
-        // key is missing or the call fails, fall back to the local Ollama model only.
+        // OpenCode Go subscription). Use Meta Model API with the owner's key. If the
+        // key is missing or the call fails, let the character be played by the
+        // station's default brain (OpenCode Go iceman-contributor-free — not a Muse
+        // model), and only as a last resort the local Ollama model.
         let key = meta_key()
         if key.len() > 0u64 {
             let m = meta_reply_model(system, user, use_model, key)
             if m.len() > 0u64 { return m }
         }
+        let oc_fallback = try { opencode_reply_model(system, user, OPENCODE_MODEL)? } catch { _ => "" }
+        if oc_fallback.len() > 0u64 { return oc_fallback }
         return try { ollama_reply(DEFAULT_OLLAMA, LOCAL_REPLY_MODEL, system, user)? } catch { _ => "" }
     }
     let oc = try { opencode_reply_model(system, user, use_model)? } catch { _ => "" }
