@@ -1,0 +1,10 @@
+# MUSIC PLAYLIST for GEORGE ANTON LIVE (Blood Live).
+# Format: name|source file|clip seconds|start seconds (0 = auto pick the loudest section)
+#
+# These are George's own songs made with his Suno account — he owns them, so no
+# copyright problem. Source files live in MUSIC/ (local only, never committed).
+# music_prep.py converts each entry into a 48 kHz mono WAV in music_clips/ and
+# writes music_clips/playlist.txt; Blood Live plays them as the go-live theme and
+# on demand: "play music", "play one last scroll", "next song", "stop music".
+listening to you|MUSIC/I'm Listening to You.mp3|30|0
+one last scroll|MUSIC/One Last Scroll.mp3|30|0

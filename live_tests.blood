@@ -110,7 +110,7 @@ test "parse_golive reads announce, music and caption lines" {
     assert c.music == "bits/theme.wav"
     assert c.caption == "LIVE NOW"
     let d = blood_live.live.parse_golive("")
-    assert d.music == "bits/golive_theme.wav"
+    assert d.music == "music_clips/listening_to_you.wav"
     assert d.caption == "WE ARE LIVE"
 }
 
@@ -212,6 +212,34 @@ test "news_block includes topic, headlines and source rules" {
     let t = blood_live.brain.news_block("", "query=Suits\n- AP: Suit story\n")
     assert std.text.contains(t, "ON-TOPIC HEADLINES")
     assert !std.text.contains(t, "LATEST TOP HEADLINES")
+}
+
+test "scene DNA: parse, encode, stitch, reshape and mention numbers" {
+    let dna = blood_live.live.parse_scene_dna("scene dna iceman two benji susan two")
+    assert dna.len() == 5u64
+    assert dna[0] == 2u64 && dna[1] == 2u64 && dna[2] == 1u64 && dna[3] == 3u64 && dna[4] == 3u64
+    assert blood_live.live.beats_to_dna(dna.clone()) == "ICEMAN:2,BENJI:1,SUSAN:2"
+    let st = blood_live.live.stitch_beats([2u64, 2u64, 1u64], [1u64, 1u64, 3u64])
+    assert st.len() == 7u64
+    assert st[0] == 2u64 && st[3] == 1u64 && st[4] == 2u64 && st[5] == 1u64 && st[6] == 3u64
+    let rs = blood_live.live.reshape_beats([2u64, 2u64, 1u64, 1u64, 3u64, 3u64])
+    assert rs.len() == 6u64
+    assert rs[0] != rs[1] || rs[1] != rs[2]
+    let nums = blood_live.live.scene_numbers_from_text("stitch scene 1 and scene 12 please")
+    assert nums.len() == 2u64 && nums[0] == 1u64 && nums[1] == 12u64
+    let dna2 = blood_live.live.parse_scene_dna("dna: ICEMAN:2, Benji, Susan two")
+    assert dna2.len() == 5u64 && dna2[0] == 2u64 && dna2[2] == 1u64 && dna2[4] == 3u64
+}
+
+test "music playlist parse and track matching" {
+    let tracks = blood_live.live.parse_music_playlist("# c\nlistening to you|music_clips/listening_to_you.wav\none last scroll|music_clips/one_last_scroll.wav\n")
+    assert tracks.len() == 2u64
+    assert tracks[0].name == "listening to you"
+    assert tracks[1].path == "music_clips/one_last_scroll.wav"
+    assert blood_live.live.find_music_track(tracks.clone(), "please play one last scroll") == 1u64
+    assert blood_live.live.find_music_track(tracks.clone(), "play music") == u64.MAX
+    assert blood_live.live.number_after_word("play song 2", "song") == 2u64
+    assert blood_live.live.number_after_word("play the intro", "song") == u64.MAX
 }
 
 test "parse_event_line reads musesay as EV_MUSE" {

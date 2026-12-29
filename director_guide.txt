@@ -1,0 +1,31 @@
+GEORGE ANTON LIVE — DIRECTOR'S QUICK GUIDE
+(Owner/admin only: say these out loud or type them in admin chat / the connector.)
+WHO COMES OUT (character switch):
+- "Hey ICEMAN..." / "Hey Benji..." / "Hey Dario..." / "Hey Susan..." / "Hey Muse..." / "Hey Bishop..."
+- "Hey Muse, what do you think?" -> real Meta Muse bridge answers (Meta Model API key at ~/.config/blood-live/meta_api_key; otherwise real Muse Ember fallback)
+- "Muse stop" / "Muse resume" -> mute or unmute the Muse bridge
+SCENES (programmed speaking permutations):
+- "scene 1" ... "scene 32" — exact scene by number
+- "scene love_moment" — scene by name
+- "auto scene" — picks the scene that fits the conversation
+- "auto scenes on" / "auto scenes off" — let the station start matching scenes when quiet
+- "next scene" / "random scene" / "stop scene" / "free talk"
+- "scene dna iceman two benji susan" — invent a new scene on the spot
+- "stitch scene 1 and scene 2" — merge two scenes
+- "reshape scene" — same cast, new order
+- "tower of babel" — stack every scene into one
+- "list scenes" — print all scenes
+MUSIC (George's own Suno songs, see music.txt):
+- "play the intro" — ICEMAN announces we are live + go-live music bed
+- "play music" / "play listening to you" / "play one last scroll" / "song 2" / "next song"
+- "stop music" / "list music"
+PRESENTATIONS / PRODUCTS:
+- "start the game" / "start selling suits" / "start the presentation with the bitcoin" / "start the youtube punisher"
+- "stop the presentation"
+- "stop the promotion" / "stop the promotion for 5 minutes" / "start"
+VIEWERS:
+- "say hi to <username>" / "wave to <username>" — clicks Studio's Say hi button
+- "list shows" / "list products"
+HOW TO RESTART:
+- Click ~/Desktop/STATION.command once to go live, click again to stop.
+- Live log: tiktok_capture/bloodlive_live.log

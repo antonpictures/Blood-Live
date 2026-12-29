@@ -192,7 +192,7 @@ pub struct GoLiveCfg {
 /// Empty input keeps the built-in defaults.
 pub fn parse_golive(raw: str) -> GoLiveCfg {
     let announce = "We are live! This is ICEMAN — GEORGE ANTON LIVE is officially on the air. Welcome, everybody!"
-    let music = "bits/golive_theme.wav"
+    let music = "music_clips/listening_to_you.wav"
     let caption = "WE ARE LIVE"
     if raw.len() == 0u64 {
         return GoLiveCfg { announce: announce.clone(), music: music.clone(), caption: caption.clone() }
@@ -296,10 +296,12 @@ pub fn parse_scenes(raw: str) -> Vec<SceneDef> {
 
 /// Pull a scene number out of text like "scene 12" / "start scene #12".
 /// Returns u64.MAX when there is no number. Exact digits, so "scene 12" != "scene 1".
-pub fn scene_number_from_text(text: str) -> u64 {
+/// Pull the first integer that follows `word` in text ("scene 12", "song 2").
+/// Returns u64.MAX when the word or number is missing. Exact digits, so "12" != "1".
+pub fn number_after_word(text: str, word: str) -> u64 {
     let low = std.text.lower(text)
-    let pos = try { std.text.find(low, "scene")? } catch { _ => return u64.MAX }
-    let i = pos + 5u64
+    let pos = try { std.text.find(low, word)? } catch { _ => return u64.MAX }
+    let i = pos + word.len()
     while i < low.len() {
         let b = low.byte(i)
         if b >= 48u8 && b <= 57u8 { break }
@@ -313,6 +315,34 @@ pub fn scene_number_from_text(text: str) -> u64 {
         i += 1u64
     }
     std.num.parse_u64(low[start..i].clone()) ?? u64.MAX
+}
+
+/// Exact scene number from "scene 12" / "start scene #12" (u64.MAX when none).
+pub fn scene_number_from_text(text: str) -> u64 {
+    number_after_word(text, "scene")
+}
+
+/// One track in the show music playlist (`music_clips/playlist.txt`: `name|wav path`).
+pub struct MusicTrack {
+    pub name: str
+    pub path: str
+}
+
+/// Parse the prepared music playlist written by music_prep.py.
+pub fn parse_music_playlist(raw: str) -> Vec<MusicTrack> {
+    let out: Vec<MusicTrack> = []
+    for line in raw.split("\n") {
+        let l = line.trim()
+        if l.len() == 0u64 || l.byte(0u64) == 35u8 { continue }
+        let parts = l.split("|")
+        if parts.len() < 2u64 { continue }
+        let name = parts[0].trim().clone()
+        let path = parts[1].trim().clone()
+        if name.len() > 0u64 && path.len() > 0u64 {
+            out.push(MusicTrack { name: name.clone(), path: path.clone() })
+        }
+    }
+    out
 }
 
 /// Find the scene that fits `context` (recent transcript / owner words) by topic.
@@ -373,6 +403,173 @@ pub fn pick_unseen_scene(defs: Vec<SceneDef>, cur: u64, history: Vec<str>) -> u6
         k += 1u64
     }
     (cur + 1u64) % n
+}
+
+/// Find a playlist track by name inside a spoken line ("play one last scroll").
+/// Returns the track index or u64.MAX.
+pub fn find_music_track(tracks: Vec<MusicTrack>, text_low: str) -> u64 {
+    let i: u64 = 0u64
+    while i < tracks.len() {
+        let nm = std.text.lower(tracks[i].name.clone())
+        if nm.len() > 0u64 && std.text.contains(text_low, nm) { return i }
+        i += 1u64
+    }
+    u64.MAX
+}
+
+/// Short display code for a host (used in scene DNA strings and logs).
+pub fn host_code(ch: u64) -> str {
+    if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "BENJI" } else if ch == 0u64 { "DARIO" } else if ch == 3u64 { "SUSAN" } else if ch == 4u64 { "MUSE" } else { "BISHOP" }
+}
+
+/// Encode beats as DNA: `ICEMAN:2,BENJI:1,SUSAN:2`.
+pub fn beats_to_dna(beats: Vec<u64>) -> str {
+    let parts: Vec<str> = []
+    let i: u64 = 0u64
+    while i < beats.len() {
+        let ch = beats[i]
+        let c = 1u64
+        while i + c < beats.len() && beats[i + c] == ch && c < 2u64 {
+            c += 1u64
+        }
+        parts.push("${host_code(ch)}:${c}")
+        i += c
+    }
+    std.text.join(parts, ",")
+}
+
+/// Build a scene from raw DNA text: "scene dna iceman two benji susan one two muse".
+/// Understands host names, optional counts (one/1, two/2, or name:2), max 2 in a row,
+/// and caps at 12 beats. Empty when no host name is found.
+pub fn parse_scene_dna(text: str) -> Vec<u64> {
+    let low = std.text.lower(text)
+    let start = try { std.text.find(low, "dna")? } catch { _ => return [] }
+    let rest = low[start + 3u64..low.len()].clone()
+    let words = rest.split(" ")
+    let out: Vec<u64> = []
+    let pending_ch: u64 = u64.MAX
+    let wi: u64 = 0u64
+    while wi < words.len() {
+        let tok_raw = words[wi].trim()
+        if tok_raw.len() == 0u64 { wi += 1u64; continue }
+        let tok = tok_raw.replace(",", "").replace(".", "").replace("!", "")
+        let sub = tok.split(":")
+        let ht = std.text.lower(sub[0].clone())
+        let ch = if ht == "iceman" || ht == "ice" { 2u64 } else if ht == "benji" { 1u64 } else if ht == "susan" || ht == "sue" { 3u64 } else if ht == "dario" { 0u64 } else if ht == "muse" { 4u64 } else if ht == "bishop" { 5u64 } else { u64.MAX }
+        if ch != u64.MAX {
+            let count = if sub.len() >= 2u64 { std.num.parse_u64(sub[1].trim()) ?? 1u64 } else { 1u64 }
+            let c = if count >= 2u64 { 2u64 } else { 1u64 }
+            let run_ok = !(out.len() >= 2u64 && out[out.len() - 1u64] == ch && out[out.len() - 2u64] == ch)
+            if run_ok && out.len() < 12u64 { out.push(ch) }
+            let run_ok2 = !(out.len() >= 2u64 && out[out.len() - 1u64] == ch && out[out.len() - 2u64] == ch)
+            if c == 2u64 && run_ok2 && out.len() < 12u64 { out.push(ch) }
+            pending_ch = if c == 1u64 { ch } else { u64.MAX }
+            wi += 1u64
+            continue
+        }
+        if pending_ch != u64.MAX {
+            let add = if tok == "two" || tok == "to" || tok == "too" || tok == "2" { 2u64 } else if tok == "one" || tok == "1" { 1u64 } else { 0u64 }
+            if add == 2u64 && out.len() < 12u64 {
+                out.push(pending_ch)
+            }
+            pending_ch = u64.MAX
+            wi += 1u64
+            continue
+        }
+        wi += 1u64
+    }
+    out
+}
+
+/// Collect every scene number mentioned in text ("stitch scene 1 and 12" -> [1, 12]).
+pub fn scene_numbers_from_text(text: str) -> Vec<u64> {
+    let low = std.text.lower(text)
+    let out: Vec<u64> = []
+    let scan = 0u64
+    while scan < low.len() {
+        let pos = try { std.text.find(low[scan..low.len()].clone(), "scene")? } catch { _ => break }
+        let abs = scan + pos
+        let after = low[abs..low.len()].clone()
+        let n = number_after_word(after, "scene")
+        if n != u64.MAX { out.push(n) }
+        scan = abs + 5u64
+    }
+    out
+}
+
+/// Stitch two beat sequences into one scene (max 12 beats, never 3 in a row).
+pub fn stitch_beats(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for ch in a {
+        if out.len() < 12u64 { out.push(ch) }
+    }
+    for ch in b {
+        if out.len() >= 12u64 { break }
+        if out.len() >= 2u64 && out[out.len() - 1u64] == ch && out[out.len() - 2u64] == ch {
+            let bridge = if ch == 2u64 { 1u64 } else { 2u64 }
+            if out.len() < 12u64 { out.push(bridge) }
+        }
+        if out.len() < 12u64 { out.push(ch) }
+    }
+    out
+}
+
+/// Reshape a scene: shuffle the speaker blocks so the same structure returns in a new
+/// order (max 12 beats, never 3 in a row, speaker counts mostly preserved).
+pub fn reshape_beats(beats: Vec<u64>) -> Vec<u64> {
+    if beats.len() <= 3u64 { return beats.clone() }
+    let blocks: Vec<Vec<u64>> = []
+    let i: u64 = 0u64
+    while i < beats.len() {
+        let ch = beats[i]
+        let blk: Vec<u64> = []
+        blk.push(ch)
+        if i + 1u64 < beats.len() && beats[i + 1u64] == ch {
+            blk.push(ch)
+        }
+        blocks.push(blk.clone())
+        i += blk.len()
+    }
+    let n = blocks.len()
+    if n == 0u64 { return beats.clone() }
+    // Deterministic permutation: reverse blocks then rotate left by one.
+    let out: Vec<u64> = []
+    let k: u64 = 0u64
+    while k < n {
+        let src = n - 1u64 - k
+        let idx = (src + n - 1u64) % n
+        for ch in blocks[idx] {
+            if out.len() >= 12u64 { break }
+            if out.len() >= 2u64 && out[out.len() - 1u64] == ch && out[out.len() - 2u64] == ch {
+                let bridge = if ch == 2u64 { 1u64 } else { 2u64 }
+                if out.len() < 12u64 { out.push(bridge) }
+            }
+            if out.len() < 12u64 { out.push(ch) }
+        }
+        k += 1u64
+    }
+    out
+}
+
+/// Make a runtime SceneDef from a beat list (all beats get the same mood).
+/// Insert or replace a runtime scene by name; returns its index in `defs`.
+pub fn upsert_scene(mut defs: Vec<SceneDef>, def: SceneDef) -> u64 {
+    let i: u64 = 0u64
+    while i < defs.len() {
+        if defs[i].name == def.name {
+            defs[i] = def.clone()
+            return i
+        }
+        i += 1u64
+    }
+    defs.push(def.clone())
+    defs.len() - 1u64
+}
+
+pub fn make_custom_scene(name: str, beats: Vec<u64>, mood: str, cue: str) -> SceneDef {
+    let bm: Vec<str> = []
+    for _b in beats { bm.push(mood.clone()) }
+    SceneDef { name: name.clone(), beats: beats.clone(), beat_moods: bm.clone(), mood: mood.clone(), cue: cue.clone() }
 }
 
 fn speaker_name(ch: u64) -> str {
@@ -1149,6 +1346,12 @@ pub fn run_live(
         }
         let intro_stage: u64 = 0u64
         let intro_music_pos: u64 = 0u64
+        // Show music playlist (music_prep.py -> music_clips/playlist.txt): George's own
+        // Suno songs and any future songs, played as the go-live bed or on demand.
+        let music_raw = try { std.sys.Fs.read_text("music_clips/playlist.txt")? } catch { _ => "" }
+        let music_tracks = parse_music_playlist(music_raw)
+        let intro_theme = intro_music.clone()
+        let music_ix: u64 = 0u64
         // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
         let mouth_smooth: f32 = 0.0
         while i < max_frames {
@@ -1394,16 +1597,37 @@ pub fn run_live(
                     let alog = "[admin @${aev.handle}] ${aev.text}\n"
                     std.sys.Stdio.write_out(alog) catch { _ => () }
                     let aev_low = std.text.lower(aev.text.trim())
+                    let guide_cmd = std.text.contains(aev_low, "director help") || std.text.contains(aev_low, "director guide") || std.text.contains(aev_low, "how do i direct") || std.text.contains(aev_low, "how to direct") || std.text.contains(aev_low, "help director") || aev_low == "help"
                     let intro_cmd = std.text.contains(aev_low, "play the intro") || std.text.contains(aev_low, "replay the intro") || std.text.contains(aev_low, "play intro") || std.text.contains(aev_low, "intro again")
+                    let music_stop = std.text.contains(aev_low, "stop music") || std.text.contains(aev_low, "music off") || std.text.contains(aev_low, "stop the music") || std.text.contains(aev_low, "stop the song") || std.text.contains(aev_low, "stop song")
+                    let music_list_cmd = std.text.contains(aev_low, "list music") || std.text.contains(aev_low, "what music") || std.text.contains(aev_low, "what songs") || std.text.contains(aev_low, "list songs")
+                    let music_next = std.text.contains(aev_low, "next song") || std.text.contains(aev_low, "next music") || std.text.contains(aev_low, "another song") || std.text.contains(aev_low, "change the song") || std.text.contains(aev_low, "change song")
+                    let music_play_cmd = std.text.contains(aev_low, "play music") || std.text.contains(aev_low, "play a song") || std.text.contains(aev_low, "play some music") || std.text.contains(aev_low, "music on") || std.text.contains(aev_low, "play the song") || std.text.contains(aev_low, "play your music") || std.text.contains(aev_low, "start music") || aev_low == "music"
+                    let music_song_num = number_after_word(aev.text, "song")
+                    let music_name_ix = find_music_track(music_tracks.clone(), aev_low)
+                    let music_cmd = music_stop || music_list_cmd || music_next || music_play_cmd || (music_name_ix != u64.MAX)
                     let scene_list_cmd = std.text.contains(aev_low, "list scenes") || std.text.contains(aev_low, "scenes list") || std.text.contains(aev_low, "what scenes")
                     let auto_toggle_on = std.text.contains(aev_low, "auto scenes on") || std.text.contains(aev_low, "auto scene on") || std.text.contains(aev_low, "turn on auto scenes")
                     let auto_toggle_off = std.text.contains(aev_low, "auto scenes off") || std.text.contains(aev_low, "auto scene off") || std.text.contains(aev_low, "turn off auto scenes")
                     let scene_auto_cmd = (std.text.contains(aev_low, "auto scene") || std.text.contains(aev_low, "scene auto")) && !auto_toggle_on && !auto_toggle_off
                     let scene_stop = std.text.contains(aev_low, "stop scene") || std.text.contains(aev_low, "end scene") || std.text.contains(aev_low, "stop the scene") || std.text.contains(aev_low, "free talk")
-                    let scene_start = scene_list_cmd || auto_toggle_on || auto_toggle_off || scene_auto_cmd || std.text.contains(aev_low, "start scene") || std.text.contains(aev_low, "next scene") || std.text.contains(aev_low, "random scene") || std.text.contains(aev_low, "another scene") || std.text.contains(aev_low, "new scene") || std.text.contains(aev_low, "do a scene") || std.text.contains(aev_low, "roll call") || std.text.contains(aev_low, "opening scene") || std.text.contains(aev_low, "scene ")
+                    let scene_dna_cmd = std.text.contains(aev_low, "scene dna") || std.text.contains(aev_low, "dna scene") || std.text.contains(aev_low, "dna:")
+                    let scene_babel_cmd = std.text.contains(aev_low, "tower of babel") || std.text.contains(aev_low, "babel")
+                    let scene_stitch_cmd = std.text.contains(aev_low, "stitch") || std.text.contains(aev_low, "splice") || std.text.contains(aev_low, "combine scene") || std.text.contains(aev_low, "merge scene") || std.text.contains(aev_low, "connect scene") || std.text.contains(aev_low, "connect the scene") || std.text.contains(aev_low, "join scene")
+                    let scene_reshape_cmd = std.text.contains(aev_low, "reshape") || std.text.contains(aev_low, "remix scene") || std.text.contains(aev_low, "shuffle scene") || std.text.contains(aev_low, "reorder scene")
+                    let scene_start = scene_dna_cmd || scene_babel_cmd || scene_stitch_cmd || scene_reshape_cmd || scene_list_cmd || auto_toggle_on || auto_toggle_off || scene_auto_cmd || std.text.contains(aev_low, "start scene") || std.text.contains(aev_low, "next scene") || std.text.contains(aev_low, "random scene") || std.text.contains(aev_low, "another scene") || std.text.contains(aev_low, "new scene") || std.text.contains(aev_low, "do a scene") || std.text.contains(aev_low, "roll call") || std.text.contains(aev_low, "opening scene") || std.text.contains(aev_low, "scene ")
                     let scene_cmd = scene_stop || scene_start
-                    if intro_cmd {
-                        // Replay the ICEMAN go-live announcement + 30s music bed.
+                    if guide_cmd {
+                        let guide = try { std.sys.Fs.read_text("director_guide.txt")? } catch { _ => "" }
+                        for gl in guide.split("\n") {
+                            let glt = gl.trim()
+                            if glt.len() > 0u64 {
+                                std.sys.Stdio.write_out("[guide] ${glt}\n") catch { _ => () }
+                            }
+                        }
+                        app.caption = "DIRECTOR GUIDE (printed in the operator log)"
+                    } else if intro_cmd {
+                        // Replay the ICEMAN go-live announcement + the go-live music bed.
                         mixer.stop()
                         awaiting = false
                         reply_playing = false
@@ -1411,11 +1635,58 @@ pub fn run_live(
                         active_seq = turn_seq
                         cap_chunks = []
                         cap_total = 0u64
+                        intro_music = intro_theme.clone()
                         intro_stage = 0u64
                         intro_music_pos = 0u64
                         hold_until = i
                         app.caption = "INTRO"
                         std.sys.Stdio.write_out("[golive] replay requested\n") catch { _ => () }
+                    } else if music_cmd {
+                        if music_list_cmd {
+                            let mi: u64 = 0u64
+                            while mi < music_tracks.len() {
+                                let mline = "[music] ${mi + 1u64}. ${music_tracks[mi].name} -> ${music_tracks[mi].path}\n"
+                                std.sys.Stdio.write_out(mline) catch { _ => () }
+                                mi += 1u64
+                            }
+                            app.caption = "MUSIC PLAYLIST: ${music_tracks.len()} song(s)"
+                        } else if music_stop {
+                            intro_stage = 3u64
+                            intro_music_pos = 0u64
+                            cap_chunks = []
+                            cap_total = 0u64
+                            app.caption = "MUSIC STOPPED"
+                            std.sys.Stdio.write_out("[music] stopped\n") catch { _ => () }
+                        } else if music_tracks.len() > 0u64 {
+                            let pick_ix = if music_name_ix != u64.MAX {
+                                music_name_ix
+                            } else if music_song_num != u64.MAX && music_song_num >= 1u64 && music_song_num <= music_tracks.len() {
+                                music_song_num - 1u64
+                            } else if music_next {
+                                (music_ix + 1u64) % music_tracks.len()
+                            } else {
+                                music_ix
+                            }
+                            let mpcm = blood_live.bits.load_pcm(music_tracks[pick_ix].path.clone())
+                            if mpcm.len() > 0u64 {
+                                music_ix = pick_ix
+                                intro_music = mpcm
+                                intro_music_pos = 0u64
+                                intro_stage = 2u64
+                                mixer.stop()
+                                awaiting = false
+                                reply_playing = false
+                                cap_chunks = []
+                                cap_total = 0u64
+                                hold_until = i
+                                app.caption = "MUSIC: ${music_tracks[pick_ix].name}"
+                                std.sys.Stdio.write_out("[music] playing ${music_tracks[pick_ix].name} (${music_tracks[pick_ix].path})\n") catch { _ => () }
+                            } else {
+                                std.sys.Stdio.write_out("[music] failed to load ${music_tracks[pick_ix].path}\n") catch { _ => () }
+                            }
+                        } else {
+                            std.sys.Stdio.write_out("[music] no playlist available\n") catch { _ => () }
+                        }
                     } else if scene_cmd {
                         if scene_list_cmd {
                             let li: u64 = 0u64
@@ -1441,10 +1712,48 @@ pub fn run_live(
                             std.sys.Stdio.write_out("[scene] stopped\n") catch { _ => () }
                         } else if scene_defs.len() > 0u64 {
                             let pick = u64.MAX
+                            if scene_dna_cmd {
+                                let dna = parse_scene_dna(aev.text)
+                                if dna.len() >= 2u64 {
+                                    let def = make_custom_scene("custom_dna", dna.clone(), "warm", "Owner-shaped scene DNA — follow the beat order and riff naturally.")
+                                    let cix = upsert_scene(mut scene_defs, def)
+                                    if cix < scene_defs.len() { pick = cix }
+                                }
+                            } else if scene_babel_cmd {
+                                let all: Vec<u64> = []
+                                for sd in scene_defs {
+                                    for b in sd.beats {
+                                        if all.len() < 14u64 { all.push(b) }
+                                    }
+                                }
+                                if all.len() >= 2u64 {
+                                    let def = make_custom_scene("tower_of_babel", all.clone(), "warm", "Tower of Babel — every host stacked into one wild scene; keep lines short and hand off.")
+                                    let cix = upsert_scene(mut scene_defs, def)
+                                    if cix < scene_defs.len() { pick = cix }
+                                }
+                            } else if scene_stitch_cmd {
+                                let nums = scene_numbers_from_text(aev.text)
+                                let a_ix = if nums.len() >= 1u64 && nums[0] >= 1u64 && nums[0] <= scene_defs.len() { nums[0] - 1u64 } else if scene_active && scene_cur < scene_defs.len() { scene_cur } else { 0u64 }
+                                let b_ix = if nums.len() >= 2u64 && nums[1] >= 1u64 && nums[1] <= scene_defs.len() { nums[1] - 1u64 } else { (a_ix + 1u64) % scene_defs.len() }
+                                let stitched = stitch_beats(scene_defs[a_ix].beats.clone(), scene_defs[b_ix].beats.clone())
+                                if stitched.len() >= 2u64 {
+                                    let def = make_custom_scene("stitched", stitched.clone(), "warm", "Stitched scene from ${scene_defs[a_ix].name} + ${scene_defs[b_ix].name} — blend both ideas naturally.")
+                                    let cix = upsert_scene(mut scene_defs, def)
+                                    if cix < scene_defs.len() { pick = cix }
+                                }
+                            } else if scene_reshape_cmd {
+                                let base_ix = if scene_cur < scene_defs.len() { scene_cur } else { 0u64 }
+                                let reshaped = reshape_beats(scene_defs[base_ix].beats.clone())
+                                if reshaped.len() >= 2u64 {
+                                    let def = make_custom_scene("reshaped", reshaped.clone(), scene_defs[base_ix].mood.clone(), "Reshaped scene from ${scene_defs[base_ix].name} — same cast, new order.")
+                                    let cix = upsert_scene(mut scene_defs, def)
+                                    if cix < scene_defs.len() { pick = cix }
+                                }
+                            }
                             let si: u64 = 0u64
-                            while si < scene_defs.len() {
+                            while si < scene_defs.len() && pick == u64.MAX {
                                 let nm = std.text.lower(scene_defs[si].name.clone())
-                                if std.text.contains(aev_low, nm) { pick = si }
+                                if nm != "custom_dna" && nm != "stitched" && nm != "reshaped" && nm != "tower_of_babel" && std.text.contains(aev_low, nm) { pick = si }
                                 si += 1u64
                             }
                             if pick == u64.MAX {
@@ -1495,7 +1804,7 @@ pub fn run_live(
                                 cap_total = 0u64
                                 hold_until = i
                                 app.caption = "SCENE: ${scene_defs[scene_cur].name}"
-                                std.sys.Stdio.write_out("[scene] start ${scene_defs[scene_cur].name} (${scene_defs[scene_cur].beats.len()} beats, mood=${scene_defs[scene_cur].mood})\n") catch { _ => () }
+                                std.sys.Stdio.write_out("[scene] start ${scene_defs[scene_cur].name} (${scene_defs[scene_cur].beats.len()} beats, mood=${scene_defs[scene_cur].mood}) dna=${beats_to_dna(scene_defs[scene_cur].beats.clone())}\n") catch { _ => () }
                             }
                         }
                     } else if cmd.kind == blood_live.admin.ACTION_PRESENT {
@@ -1614,7 +1923,7 @@ pub fn run_live(
                         let _ = blood_live.admin.save_schedule(catalogue, valid_packs)
                         app.caption = "PROGRAMMING: ${blood_live.admin.lineup_text(catalogue, valid_packs)}"
                     }
-                    if !intro_cmd && !scene_cmd && cmd.kind == blood_live.admin.ACTION_NONE {
+                    if !guide_cmd && !intro_cmd && !music_cmd && !scene_cmd && cmd.kind == blood_live.admin.ACTION_NONE {
                         // Not a station command: abilities list (5 at a time) or normal chat.
                         if blood_live.abilities.is_list_request(aev.text) {
                             let total = blood_live.abilities.read_all().len()
