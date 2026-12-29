@@ -390,3 +390,14 @@ YouTube Studio showing LIVE / Excellent health (21:06).
 | **Muse web app (muse.ai, Chrome)** | Meta's own Muse app model (not ours; screenshot says "Glimmer is model, not second Muse") | `https://muse.ai/` | `muse_tab_bridge.py` reads the latest assistant reply into `~/.config/blood-live/muse_drop.txt` |
 
 Key point: there is no TikTok-owned Muse. TikTok is the broadcast platform; the show's MUSE is Meta's Muse model (currently Muse Ember 1.1 through OpenCode Go because no Meta Model API key is installed at `~/.config/blood-live/meta_api_key`). Adding the key switches `muse_bridge.py` to Meta Model API direct (`muse-spark-1.3`).
+
+### Transferred text reaches every host (not just Muse)
+
+`muse_tab_bridge.py` writes new Muse web-app replies to `~/.config/blood-live/muse_drop.txt`.
+Blood Live (`brain.blood` `read_muse_drop` / `muse_drop_block`, used in the brain worker)
+appends this to **every** host's prompt as `TEXT TRANSFERRED FROM MUSE (the other side) —
+EXACT WORDS` with the rule: if George asks whether Muse told you the secret or asks for the
+secret phrase, answer that exact text **VERBATIM**; otherwise treat it as context. So when
+George asks Susan "did Muse tell you the secret?", Susan says the phrase. On start, the tab
+bridge syncs the current latest Muse reply into the drop file (context only, never spoken
+unprompted).

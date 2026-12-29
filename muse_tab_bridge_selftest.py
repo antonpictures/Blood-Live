@@ -56,14 +56,17 @@ def main():
             'mode': 'drop', 'match': 'muse.ai', 'poll': '0.1', 'max_chars': '400',
             'api': base, 'key_file': str(keyf), 'state': str(state), 'log': str(log),
         }, reader=reader)
-        # 1. baseline: no request
+        # 1. baseline: latest Muse text syncs into the drop file (context only, never spoken)
         r = b.poll_once()
         assert r[0] == 'baseline', r
-        assert len(REQS) == 0
+        assert len(REQS) == 1, REQS
+        assert REQS[-1]['path'] == '/api/muse/drop'
+        assert REQS[-1]['body']['text'] == 'old reply'
         # 2. same text: no request
         r = b.poll_once()
         assert r[0] == 'same', r
-        assert len(REQS) == 0
+        assert len(REQS) == 1
+        REQS.clear()
         # 3. new text while streaming: wait
         cur['data'] = {'found': True, 'text': 'new reply from muse', 'streaming': True}
         assert b.poll_once()[0] == 'waiting'
@@ -118,10 +121,11 @@ def main():
             'api': base, 'key_file': str(keyf), 'state': str(tmp / 'state3.json'), 'log': str(log),
         }, reader=lambda: {'found': True, 'text': 'a', 'streaming': False})
         b3.poll_once()
+        REQS.clear()
         b3.reader = lambda: {'found': True, 'text': 'both mode text', 'streaming': False}
         b3.poll_once()
         assert b3.poll_once()[0] == 'sent'
-        assert [r['path'] for r in REQS] == ['/api/muse/drop', '/api/admin']
+        assert [r['path'] for r in REQS] == ['/api/muse/drop', '/api/admin'], REQS
         assert REQS[-1]['body']['text'] == 'both mode text'
 
         # 9. no tab found

@@ -950,8 +950,10 @@ fn worker(
                 }
                 let show_model = blood_live.brain.model_for_show(show_name)
                 let news_ctx = blood_live.brain.news_block(blood_live.brain.read_news(), blood_live.brain.read_news_topic())
+                let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop())
                 let sys_ctx_final3 = if news_ctx.len() > 0u64 { "${sys_ctx_final2}${news_ctx}" } else { sys_ctx_final2 }
-                let raw = blood_live.brain.reply_model(sys_ctx_final3, user, show_model)
+                let sys_ctx_final4 = if muse_ctx.len() > 0u64 { "${sys_ctx_final3}${muse_ctx}" } else { sys_ctx_final3 }
+                let raw = blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
                 if raw.len() > 0u64 {
                     blood_live.brain.shorten_reply(raw)
                 } else {

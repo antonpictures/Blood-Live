@@ -216,6 +216,14 @@ class MuseTabBridge:
     def _headers(self):
         return {'Authorization': f'Bearer {self.key}'} if self.key else {}
 
+    def _send_drop(self, text):
+        code, resp = post_json(self.api + '/api/muse/drop', {'text': text, 'append': self.append}, self._headers())
+        if code != 200 or not (resp or {}).get('ok'):
+            self._log(f'drop failed ({code}): {str(resp)[:140]}')
+            return False
+        self._log(f'drop ok: {len(text)} chars')
+        return True
+
     def _send(self, text):
         """Transfer text to Blood Live according to mode. Returns True on success."""
         clean = clean_text(text, self.max_chars)
@@ -223,12 +231,7 @@ class MuseTabBridge:
             return False
         ok = True
         if self.mode in ('drop', 'both'):
-            code, resp = post_json(self.api + '/api/muse/drop', {'text': text, 'append': self.append}, self._headers())
-            if code != 200 or not (resp or {}).get('ok'):
-                self._log(f'drop failed ({code}): {str(resp)[:140]}')
-                ok = False
-            else:
-                self._log(f'drop ok: {len(text)} chars')
+            ok = self._send_drop(text)
         if self.mode in ('say', 'both'):
             code, resp = post_json(self.api + '/api/admin', {'text': clean, 'host': 'MUSE'}, self._headers())
             if code != 200 or not (resp or {}).get('ok'):
@@ -253,6 +256,10 @@ class MuseTabBridge:
             self.baseline_done = True
             self.last_sig = sig
             self.state['last_preview'] = clean_text(text, 120)
+            # Keep the drop file in sync with the latest Muse reply on start, but never speak
+            # old history (baseline is context only).
+            if self.mode in ('drop', 'both'):
+                self._send_drop(text)
             self._save()
             self._log(f'baseline: {len(text)} chars ({sig})')
             return ('baseline', text)

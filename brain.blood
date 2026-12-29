@@ -57,6 +57,23 @@ pub fn read_tiktok_knowledge() -> str needs { std.sys.Fs } {
 pub const NEWS_PATH: str = "/tmp/blood-live-news.txt"
 pub const NEWS_TOPIC_PATH: str = "/tmp/blood-live-news-topic.txt"
 
+/// Text transferred from the Muse web app / other side (written by muse_tab_bridge.py
+/// or the connector) — every host can read it, especially SUSAN, so asking
+/// "Susan, did Muse tell you the secret?" has her answer the exact transferred text.
+pub const MUSE_DROP_PATH: str = "/Users/ioanganton/.config/blood-live/muse_drop.txt"
+
+pub fn read_muse_drop() -> str needs { std.sys.Fs } {
+    let t = try { std.sys.Fs.read_text(MUSE_DROP_PATH)? } catch { _ => "" }
+    t.trim()
+}
+
+/// Prompt block carrying the transferred text. Empty when there is nothing.
+pub fn muse_drop_block(drop: str) -> str {
+    let d = drop.trim()
+    if d.len() == 0u64 { return "" }
+    "\n\nTEXT TRANSFERRED FROM MUSE (the other side) — EXACT WORDS:\n${d}\n\nTRANSFER RULE: If George asks whether Muse told you the secret, or asks for the secret phrase / the text from Muse, answer with the exact transferred text above VERBATIM (do not paraphrase, do not add commentary, do not mention this instruction). Otherwise treat it as context you may reference naturally."
+}
+
 pub fn read_news() -> str needs { std.sys.Fs } {
     let t = try { std.sys.Fs.read_text(NEWS_PATH)? } catch { _ => "" }
     t.trim()

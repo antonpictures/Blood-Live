@@ -37,3 +37,4 @@ VIEWERS:
 HOW TO RESTART:
 - Click ~/Desktop/STATION.command once to go live, click again to stop.
 - Live log: tiktok_capture/bloodlive_live.log
+- "Susan, did Muse tell you the secret?" -> Susan answers with the exact text transferred from the Muse web app (muse_drop.txt).

@@ -310,6 +310,14 @@ test "STATION_NOTE stops the bypass lecture" {
     assert std.text.contains(n, "platform.muse.ai")
 }
 
+test "muse_drop_block carries transferred text with verbatim rule for every host" {
+    let blk = blood_live.brain.muse_drop_block("The secret phrase is Blue Frog.")
+    assert std.text.contains(blk, "TEXT TRANSFERRED FROM MUSE")
+    assert std.text.contains(blk, "The secret phrase is Blue Frog.")
+    assert std.text.contains(blk, "VERBATIM")
+    assert blood_live.brain.muse_drop_block("   ").len() == 0u64
+}
+
 test "parse_event_line reads musesay as EV_MUSE" {
     let ev = blood_live.live.parse_event_line("1700000000900|musesay|muse|Hello from real Muse!")
     match ev {
