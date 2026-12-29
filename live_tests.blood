@@ -721,3 +721,11 @@ test "extract_wave_target handles tap/press say hi and filler words" {
     assert blood_live.live.extract_wave_target("say hi to the user Taz") == "Taz"
     assert blood_live.live.extract_wave_target("what is the price of the suit") == ""
 }
+
+test "dedupe_name keeps the first mention of a joiner's name" {
+    assert blood_live.brain.dedupe_name("Connor, Connor! welcome to the show", "Connor") == "Connor welcome to the show"
+    assert blood_live.brain.dedupe_name("Hey Connor, Connor, good to see you", "Connor") == "Hey Connor good to see you"
+    assert blood_live.brain.dedupe_name("Connor, welcome", "Connor") == "Connor, welcome"
+    assert blood_live.brain.dedupe_name("Welcome to the show", "Connor") == "Welcome to the show"
+    assert blood_live.brain.dedupe_name("Alexandru Fratila655, Alexandru Fratila655, hi", "Alexandru Fratila655") == "Alexandru Fratila655 hi"
+}

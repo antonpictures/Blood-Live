@@ -1262,7 +1262,12 @@ fn worker(
                     append_thought_log(tline)
                     set_last_thought(session, ch, thought_now.clone())
                 }
-                let raw = spoken_raw
+                let raw = if c.kind == EV_JOIN && c.count == 1u64 {
+                    // Safety net: a joiner's name is said once, even if the model repeats it.
+                    blood_live.brain.dedupe_name(spoken_raw.clone(), c.display.clone())
+                } else {
+                    spoken_raw.clone()
+                }
                 if raw.len() > 0u64 {
                     let drop_now = blood_live.brain.read_muse_drop()
                     if blood_live.brain.is_secret_reply(raw, drop_now) {

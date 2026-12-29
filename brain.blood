@@ -960,3 +960,56 @@ pub fn extract_whisper(text: str) -> str {
     }
     ""
 }
+
+/// Trim leading separator punctuation/spaces left after removing a repeated name.
+fn trim_sep_prefix(s: str) -> str {
+    let t = s.trim()
+    let i: u64 = 0u64
+    while i < t.len() {
+        let c = t.byte(i)
+        if c == 44u8 || c == 46u8 || c == 33u8 || c == 63u8 || c == 58u8 || c == 59u8 || c == 45u8 || c == 32u8 { i += 1u64 } else { break }
+    }
+    t[i..t.len()].trim()
+}
+
+/// Trim trailing separator punctuation/spaces before a repeated name.
+fn trim_sep_suffix(s: str) -> str {
+    let t = s.trim()
+    let i = t.len()
+    while i > 0u64 {
+        let c = t.byte(i - 1u64)
+        if c == 44u8 || c == 46u8 || c == 33u8 || c == 63u8 || c == 58u8 || c == 59u8 || c == 45u8 || c == 32u8 { i -= 1u64 } else { break }
+    }
+    t[0..i].trim()
+}
+
+/// Keep only the FIRST mention of a viewer's name in a join greeting.
+/// "Connor, Connor! welcome" -> "Connor welcome". No-op when absent or once.
+pub fn dedupe_name(text: str, name: str) -> str {
+    let nm = name.trim()
+    if nm.len() < 2u64 { return text.trim().clone() }
+    let low = std.text.lower(text)
+    let nl = std.text.lower(nm)
+    let first = try { std.text.find(low, nl)? } catch { _ => u64.MAX }
+    if first == u64.MAX { return text.trim().clone() }
+    let out = std.text.Builder.new()
+    out.push_str(text[0..first + nl.len()].trim().clone())
+    let rest = text[first + nl.len()..text.len()].clone()
+    let cur = rest.clone()
+    loop {
+        let cl = std.text.lower(cur)
+        let p = try { std.text.find(cl, nl)? } catch { _ => u64.MAX }
+        if p == u64.MAX {
+            out.push_str(cur.clone())
+            break
+        }
+        let before = trim_sep_suffix(cur[0..p].clone())
+        out.push_str(before.clone())
+        let after = trim_sep_prefix(cur[p + nl.len()..cur.len()].clone())
+        if after.len() > 0u64 && out.len() > 0u64 && out.byte(out.len() - 1u64) != 32u8 {
+            out.push_byte(32u8)
+        }
+        cur = after
+    }
+    out.to_str().trim().clone()
+}
