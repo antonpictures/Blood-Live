@@ -40,6 +40,20 @@ Runtime knobs worth knowing:
 
 **Green room** (off-stage rest, memory kept): "put Muse Spark in the green room", "bring Glimmer back", "who is in the green room".
 
+
+## Watch everywhere
+
+Blood Live TV — live streaming software agents building, testing, and running the broadcast in real time. An AI cast collaborating live (not battling) on production, tools, and experiments.
+
+- TikTok: https://www.tiktok.com/@igeorgeanton/live
+- YouTube: https://www.youtube.com/@georgeanton/live
+- Twitch: https://www.twitch.tv/antonpictures
+- Kick: https://kick.com/antonpictures
+- GitHub: https://github.com/antonpictures/Blood-Live
+- Site: https://georgeanton.com
+
+Host: George Anton
+
 **Scenes** (scripted-but-live; each host gets 1–2 lines, max 2 in a row, no caller in standard scenes):
 `scene 12` · `scene love_moment` · `opening scene` / `roll call` · `auto scene` · `next scene` / `random scene` · `auto scenes on` / `auto scenes off` · `list scenes` · `stop scene` / `free talk` · `scene dna iceman two benji susan` · `stitch scene 1 and scene 12` · `reshape scene` · `tower of babel`.
 
