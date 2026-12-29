@@ -20,36 +20,32 @@
 # Permutations: runs of 1-2 lines, max 2 consecutive, 3+ speakers before a double-tap
 # returns; many different orders so it feels random while always looking intentional.
 
-opening_roll_call|ICEMAN:2,BENJI:1,SUSAN:2,DARIO:1,MUSE:2,BISHOP:1|happy|Welcome everyone to GEORGE ANTON LIVE — relaxed opening roll call. Each host greets the room and hands off naturally to the next.
-chime_chain|SUSAN:1,ICEMAN:2,MUSE:1,BENJI:2,BISHOP:1,DARIO:2|warm|A relaxed chain of reactions — riff on the last thing said and pass the thought along.
-double_tap_debate|ICEMAN:2,BENJI:2,SUSAN:1,DARIO:2,MUSE:1,BISHOP:2|debate|Gentle show-vs-show debate — take a side, give one clear reason, stay friendly.
-three_before_switch|ICEMAN:1,BENJI:1,SUSAN:1,ICEMAN:2,MUSE:1,DARIO:1,BISHOP:1,BENJI:2|curious|Three voices set the table, then one host returns with a two-line follow-up.
-viewer_cascade|ICEMAN:1,SUSAN:2,ICEMAN:1,MUSE:2,BENJI:1|happy|A viewer comment just came in — react like a lightning panel and leave room for the chat.
-love_moment|ICEMAN:2,SUSAN:1,BENJI:2,MUSE:1|love|Warm moment — someone said "I love you ICEMAN". ICEMAN takes it easy, the cast adds one kind line each.
-bishop_oracle|ICEMAN:1,BISHOP:2:science,SUSAN:1,MUSE:2,DARIO:1,BENJI:2|science|Bishop the oracle holds court — precise biology-first answers, then the cast reacts.
-dario_suits|DARIO:2,SUSAN:1,ICEMAN:1,MUSE:2,BENJI:2|playful|Dario's suit corner — playful style talk, one odd joke, then the cast bounces it around.
-benji_rant|BENJI:2,SUSAN:1,ICEMAN:1,MUSE:1,BISHOP:2:science,DARIO:1|debate|Benji gets going on computers being alive and giant data centers; Susan pushes back gently, Bishop logs the receipts.
-cast_roundtable|SUSAN:1,DARIO:2,MUSE:1,BENJI:1,BISHOP:2:science,ICEMAN:1|curious|Roundtable — each host shares a short thought on today's topic and hands off.
-muse_questions|MUSE:2,ICEMAN:1,SUSAN:1,BENJI:2,ICEMAN:1|curious|Muse asks the room something curious; hosts answer one by one, relaxed and fun.
-bish_science|BISHOP:2:science,ICEMAN:1,MUSE:2,SUSAN:1,BENJI:1|science|Science minute — Bishop says what the paper actually says, the room makes it human.
-quick_riff|ICEMAN:1,DARIO:1,MUSE:1,BENJI:2,SUSAN:2,BISHOP:1|funny|Fast-feeling riff — short punchy lines, two double-taps, natural handoffs.
-late_night|ICEMAN:2,DARIO:2,SUSAN:1,BENJI:1,MUSE:2|warm|Late-night chill — slower, warmer, easy laughs.
-all_in|BENJI:1,SUSAN:1,DARIO:1,MUSE:1,BISHOP:1,ICEMAN:2,BENJI:1|happy|Everyone gets one line around the table, then ICEMAN sums it up in two easy lines.
-random_bag|MUSE:2,ICEMAN:1,DARIO:2,SUSAN:1,BENJI:1,BISHOP:2|playful|Wildcard scene — let the conversation surprise everyone; find the funny angle.
-monday_morning|ICEMAN:2,SUSAN:1,BENJI:2,MUSE:1,DARIO:1|happy|Fresh start energy — coffee, weekend stories, small wins, and what's coming today.
-weekend_vibes|DARIO:1,SUSAN:2,MUSE:1,BENJI:1,ICEMAN:2,BISHOP:1|happy|Easy weekend mood — favorite little pleasures, food, movies and no-stress talk.
-love_letter|SUSAN:2,ICEMAN:1,DARIO:2,MUSE:1,BENJI:2|love|The audience loves this station — thank them, share something heartfelt, keep it sweet.
-suit_confessional|DARIO:2,BENJI:1,SUSAN:2,ICEMAN:1,MUSE:2|funny|Silly suit confessions and style disasters — Dario judges gently, everyone laughs.
-tiktokers_welcome|ICEMAN:1,SUSAN:1,MUSE:2,BENJI:1,DARIO:1,BISHOP:2|happy|Welcome new viewers — what the station is, who is here, invite them to comment and follow.
-question_of_day|MUSE:1,ICEMAN:1,SUSAN:2,BISHOP:1,DARIO:1,BENJI:2|curious|Question of the day — ask the chat, then each host answers with a quick opinion.
-hot_take|BENJI:2,SUSAN:1:serious,ICEMAN:1,DARIO:1,BISHOP:2:debate,MUSE:1|debate|One spicy but friendly hot take — each host agrees or disagrees in one line, no fighting.
-laugh_track|DARIO:2,MUSE:1,BENJI:2,SUSAN:1,ICEMAN:1,BISHOP:1|funny|Joke minute — a quick joke or absurd observation, then reactions and a light tease.
-calm_talk|SUSAN:1,ICEMAN:2,DARIO:1,MUSE:2,BISHOP:1,BENJI:1|warm|Calm, friendly conversation — slower lines, real curiosity, no rush.
-spotlight_benji|BENJI:2,SUSAN:1,BENJI:1,ICEMAN:1,BISHOP:2:science,MUSE:1|playful|Spotlight on Benji — give him the floor, let Susan poke fun, let Bishop add a receipt.
-spotlight_susan|SUSAN:2,BENJI:1,SUSAN:1,ICEMAN:1,DARIO:1,MUSE:2|empathetic|Spotlight on Susan — heart first, people first, local AI first; the cast listens and responds.
-spotlight_dario|DARIO:2,MUSE:1,DARIO:1,SUSAN:1,ICEMAN:1,BENJI:2|playful|Spotlight on Dario — suits, style, a weird joke, and one sincere thought.
-spotlight_muse|MUSE:2,ICEMAN:1,MUSE:1,SUSAN:1,DARIO:1,BISHOP:2|curious|Spotlight on Muse — Meta's guest asks the big question and reacts to each answer.
-spotlight_bishop|BISHOP:2:science,MUSE:1,BISHOP:1,ICEMAN:1,SUSAN:1,BENJI:1|science|Spotlight on Bishop — explain one idea plainly, label what is observed vs hypothesis, then let the room react.
-finale_wrap|ICEMAN:2,SUSAN:2,BENJI:1,MUSE:2,DARIO:1,BISHOP:1,ICEMAN:1|happy|Soft wrap-up — each host gives one closing thought, ICEMAN thanks the chat and says we stay on.
-spotlight_glimmer|GLIMMER:2,SUSAN:1,ICEMAN:1,BISHOP:2:science,DARIO:1,BENJI:2|curious|Spotlight on Muse Glimmer — the luminous Meta guest asks a bright question, then the cast answers in turn.
-muse_spark_glimmer|MUSE:2,GLIMMER:1,SUSAN:1,BENJI:2,BISHOP:1,DARIO:1|playful|Muse Spark and Muse Glimmer tag-team — two Meta guests banter with the station, then the cast joins in.
+opening_roll_call|ICEMAN:2,BENJI:1,SUSAN:2,DARIO:1,BISHOP:1|happy|Welcome everyone to GEORGE ANTON LIVE — relaxed opening roll call. Each host greets the room and hands off naturally to the next.
+chime_chain|SUSAN:1,ICEMAN:2,BENJI:2,BISHOP:1,DARIO:2|warm|A relaxed chain of reactions — riff on the last thing said and pass the thought along.
+double_tap_debate|ICEMAN:2,BENJI:2,SUSAN:1,DARIO:2,BISHOP:2|debate|Gentle show-vs-show debate — take a side, give one clear reason, stay friendly.
+three_before_switch|ICEMAN:1,BENJI:1,SUSAN:1,ICEMAN:2,DARIO:1,BISHOP:1,BENJI:2|curious|Three voices set the table, then one host returns with a two-line follow-up.
+viewer_cascade|ICEMAN:1,SUSAN:2,ICEMAN:1,BENJI:1|happy|A viewer comment just came in — react like a lightning panel and leave room for the chat.
+love_moment|ICEMAN:2,SUSAN:1,BENJI:2|love|Warm moment — someone said "I love you ICEMAN". ICEMAN takes it easy, the cast adds one kind line each.
+bishop_oracle|ICEMAN:1,BISHOP:2:science,SUSAN:1,DARIO:1,BENJI:2|science|Bishop the oracle holds court — precise biology-first answers, then the cast reacts.
+dario_suits|DARIO:2,SUSAN:1,ICEMAN:1,BENJI:2|playful|Dario's suit corner — playful style talk, one odd joke, then the cast bounces it around.
+benji_rant|BENJI:2,SUSAN:1,ICEMAN:1,BISHOP:2:science,DARIO:1|debate|Benji gets going on computers being alive and giant data centers; Susan pushes back gently, Bishop logs the receipts.
+cast_roundtable|SUSAN:1,DARIO:2,BENJI:1,BISHOP:2:science,ICEMAN:1|curious|Roundtable — each host shares a short thought on today's topic and hands off.
+bish_science|BISHOP:2:science,ICEMAN:1,SUSAN:1,BENJI:1|science|Science minute — Bishop says what the paper actually says, the room makes it human.
+quick_riff|ICEMAN:1,DARIO:1,BENJI:2,SUSAN:2,BISHOP:1|funny|Fast-feeling riff — short punchy lines, two double-taps, natural handoffs.
+late_night|ICEMAN:2,DARIO:2,SUSAN:1,BENJI:1|warm|Late-night chill — slower, warmer, easy laughs.
+all_in|BENJI:1,SUSAN:1,DARIO:1,BISHOP:1,ICEMAN:2,BENJI:1|happy|Everyone gets one line around the table, then ICEMAN sums it up in two easy lines.
+random_bag|ICEMAN:1,DARIO:2,SUSAN:1,BENJI:1,BISHOP:2|playful|Wildcard scene — let the conversation surprise everyone; find the funny angle.
+monday_morning|ICEMAN:2,SUSAN:1,BENJI:2,DARIO:1|happy|Fresh start energy — coffee, weekend stories, small wins, and what's coming today.
+weekend_vibes|DARIO:1,SUSAN:2,BENJI:1,ICEMAN:2,BISHOP:1|happy|Easy weekend mood — favorite little pleasures, food, movies and no-stress talk.
+love_letter|SUSAN:2,ICEMAN:1,DARIO:2,BENJI:2|love|The audience loves this station — thank them, share something heartfelt, keep it sweet.
+suit_confessional|DARIO:2,BENJI:1,SUSAN:2,ICEMAN:1|funny|Silly suit confessions and style disasters — Dario judges gently, everyone laughs.
+tiktokers_welcome|ICEMAN:1,SUSAN:1,BENJI:1,DARIO:1,BISHOP:2|happy|Welcome new viewers — what the station is, who is here, invite them to comment and follow.
+question_of_day|ICEMAN:1,SUSAN:2,BISHOP:1,DARIO:1,BENJI:2|curious|Question of the day — ask the chat, then each host answers with a quick opinion.
+hot_take|BENJI:2,SUSAN:1:serious,ICEMAN:1,DARIO:1,BISHOP:2:debate|debate|One spicy but friendly hot take — each host agrees or disagrees in one line, no fighting.
+laugh_track|DARIO:2,BENJI:2,SUSAN:1,ICEMAN:1,BISHOP:1|funny|Joke minute — a quick joke or absurd observation, then reactions and a light tease.
+calm_talk|SUSAN:1,ICEMAN:2,DARIO:1,BISHOP:1,BENJI:1|warm|Calm, friendly conversation — slower lines, real curiosity, no rush.
+spotlight_benji|BENJI:2,SUSAN:1,BENJI:1,ICEMAN:1,BISHOP:2:science|playful|Spotlight on Benji — give him the floor, let Susan poke fun, let Bishop add a receipt.
+spotlight_susan|SUSAN:2,BENJI:1,SUSAN:1,ICEMAN:1,DARIO:1|empathetic|Spotlight on Susan — heart first, people first, local AI first; the cast listens and responds.
+spotlight_dario|DARIO:2,DARIO:1,SUSAN:1,ICEMAN:1,BENJI:2|playful|Spotlight on Dario — suits, style, a weird joke, and one sincere thought.
+spotlight_bishop|BISHOP:2:science,BISHOP:1,ICEMAN:1,SUSAN:1,BENJI:1|science|Spotlight on Bishop — explain one idea plainly, label what is observed vs hypothesis, then let the room react.
+finale_wrap|ICEMAN:2,SUSAN:2,BENJI:1,DARIO:1,BISHOP:1,ICEMAN:1|happy|Soft wrap-up — each host gives one closing thought, ICEMAN thanks the chat and says we stay on.

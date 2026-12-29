@@ -5,4 +5,3 @@ btc-announcement
 iceman
 susan
 youtube-punisher
-muse-glimmer

@@ -2295,7 +2295,7 @@ pub fn run_live(
                     flash_label = "GIFT"
                     flash_frames = flash_dur
                 } else if r.kind == EV_MUSE {
-                    flash_name = "MUSE SPARK".clone()
+                    flash_name = "MUSE".clone()
                     flash_label = "GUEST HOST".clone()
                     flash_frames = flash_dur
                 } else if r.kind == EV_SCENE {
