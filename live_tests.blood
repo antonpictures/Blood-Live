@@ -429,6 +429,15 @@ test "split_thought_reply ignores thought labels written after SAY" {
     assert !sp2.contains("SAY")
 }
 
+test "owner_is_away respects the away threshold and clock edges" {
+    assert !blood_live.live.owner_is_away(0u64, 0u64, 5400u64)
+    assert !blood_live.live.owner_is_away(5399u64, 0u64, 5400u64)
+    assert blood_live.live.owner_is_away(5400u64, 0u64, 5400u64)
+    assert blood_live.live.owner_is_away(10000u64, 4000u64, 5400u64)
+    assert !blood_live.live.owner_is_away(10000u64, 5000u64, 5400u64)
+    assert !blood_live.live.owner_is_away(10u64, 20u64, 5400u64)
+}
+
 test "target_failed_in_log detects the YouTube tee slave failure" {
     let yt_fail = "[tee @ 0x1] Slave 'rtmp://a.rtmp.youtube.com/live2/KEY': error opening: Server error\n[tee @ 0x1] Slave muxer #1 failed: Server error, continuing with 1/2 slaves.\n"
     assert blood_live.live.target_failed_in_log(yt_fail, 1u64)

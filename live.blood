@@ -199,6 +199,16 @@ pub fn target_failed_in_log(log: str, index: u64) -> bool {
     false
 }
 
+/// Away guard: after 3 minutes (5400 frames at 30 fps) with no owner speech while
+/// no presentation is running, idle chatter pauses and the stage shows an away
+/// caption instead of an AI talking to an empty room.
+pub const AWAY_AFTER_FRAMES: u64 = 5400u64
+
+pub fn owner_is_away(now: u64, last_owner_at: u64, threshold: u64) -> bool {
+    if now < last_owner_at { return false }
+    now - last_owner_at >= threshold
+}
+
 fn restrict_file_perms(path: str) needs { std.sys.Process } {
     let cmd = std.sys.command("/bin/chmod")
     std.sys.arg(mut cmd, "600")
@@ -1552,6 +1562,8 @@ pub fn run_live(
         let green_raw = try { std.sys.Fs.read_text(GREEN_ROOM_PATH)? } catch { _ => "" }
         let green_room = parse_green_room(green_raw)
         let event_hold_until: u64 = 0u64
+        let last_owner_at: u64 = 0u64
+        let away_mode = false
         let roster: Vec<str> = []
         let roster_joined = ""
         // Long-term people memory across streams (people first, then products).
@@ -2300,6 +2312,7 @@ pub fn run_live(
                             }
                             send_news_ask(aev.text.clone())
                             pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
+                            last_owner_at = i
                             // Relax: wait ~2s after George's latest words (plus the news wire lookup)
                             // before the room answers.
                             event_hold_until = i + 60u64
@@ -2322,7 +2335,7 @@ pub fn run_live(
             }
             // Auto scenes: when the station is quiet and "auto scenes" is on, pick the scene
             // that fits the conversation so far (context -> scene), never repeating the last 3.
-            if auto_scenes && !scene_active && !presenting && !present_paused && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && scene_defs.len() > 0u64 {
+            if auto_scenes && !away_mode && !scene_active && !presenting && !present_paused && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && scene_defs.len() > 0u64 {
                 let tr = get_transcript(session)
                 let pick = pick_scene_for_context(scene_defs.clone(), tr)
                 if pick != u64.MAX {
@@ -2451,10 +2464,28 @@ pub fn run_live(
                 app.brand = valid_packs[idle_ix].brand.clone()
                 benji_live = false
             }
+            // Away guard: if the owner has not spoken for AWAY_AFTER_FRAMES while no
+            // presentation is running, stop idle chatter and show an away caption.
+            let away_now = !presenting && intro_stage >= 3u64 && owner_is_away(i, last_owner_at, AWAY_AFTER_FRAMES)
+            if away_now && !away_mode {
+                away_mode = true
+                if scene_active && !scene_paused {
+                    scene_active = false
+                    scene_paused = false
+                    set_scene_mood(session, "")
+                    std.sys.Stdio.write_out("[scene] stopped (owner away)\n") catch { _ => () }
+                }
+                app.caption = "George stepped away — back soon."
+                std.sys.Stdio.write_out("[away] owner silent ${AWAY_AFTER_FRAMES / 30u64}s — idle chatter paused, away caption shown\n") catch { _ => () }
+            } else if !away_now && away_mode {
+                away_mode = false
+                next_chatter = i + 2100u64
+                std.sys.Stdio.write_out("[away] owner back — room resumes\n") catch { _ => () }
+            }
             // In "just us" idle mode (no presentation running) and while chat is quiet,
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE
             // stays alive and active.
-            if !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 {
+            if !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 {
                 turn_seq += 1u64
                 active_seq = turn_seq
                 let chat_seq = turn_seq
@@ -2528,6 +2559,7 @@ pub fn run_live(
                         std.sys.Stdio.write_out("[scene] paused for event ${ev.kind}\n") catch { _ => () }
                     }
                     if ev.kind == EV_OWNER {
+                        last_owner_at = i
                         mixer.stop()
                         next_chatter = i + 2100u64
                         if benji_live { next_chatter = i + 900u64 }
@@ -3011,6 +3043,8 @@ pub fn run_live(
             }
             app.caption_chunk = if mixer.is_speaking() && cap_chunks.len() > 0u64 {
                 blood_live.stage.caption_chunk_at(cap_chunks, cap_progress)
+            } else if away_mode && !presenting {
+                "George stepped away — back soon."
             } else {
                 ""
             }

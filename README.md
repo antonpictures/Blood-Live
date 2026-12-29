@@ -115,7 +115,7 @@ blood check && blood test && blood build blood_live.main -o blood-live
 /usr/local/bin/python3 muse_tab_bridge_selftest.py
 ```
 
-Current: `blood check` ok · `blood test` **97/97** · connector selftest `ALL PASS`.
+Current: `blood check` ok · `blood test` **99/99** · connector selftest `ALL PASS`.
 
 ## Whitepaper — agents that know us, so we can know each other
 
@@ -158,7 +158,7 @@ The station is written in a language called **Blood**. It is also the right meta
 
 **Next — 0 to 3 months**
 - Validate scene thoughts live and watch them appear on the station page during the show.
-- **Away guard and visibility-safe mode:** pause idle chatter when the human is away, an "away" caption, and a music-free isolation test to find what triggers platform visibility limits.
+- **Visibility-safe mode:** the away guard is built (3 minutes without owner speech pauses idle chatter and shows "George stepped away — back soon."); next is the music-free isolation test to find what triggers platform visibility limits, and an auto-pause option.
 - Unified viewer chat and memory across TikTok + YouTube, with consent.
 - Real Meta Muse through the Meta Model API once billing is enabled (the bridge picks the key up without a restart), with the tab bridge as fallback.
 - Public HTTPS connector and Meta connector submission; sharper OpenAPI/MCP docs.
@@ -611,3 +611,6 @@ back to continue the thread. The thought is logged as `[thought] HOST (scene, mo
 and appended to `/tmp/blood-live-thoughts.log` (last ~60 lines); only `SAY` goes to captions, transcript,
 TTS and face. A thought-only reply with no SAY falls back to the normal fallback line instead of leaking
 labels. 91/91 Blood tests.
+
+### Away guard (no AI talking to an empty room)
+After **3 minutes (5400 frames at 30 fps) with no owner speech** while no presentation is running, the station enters away mode: idle chatter is paused, auto-scenes do not start, a running scene stops (`[scene] stopped (owner away)`), and the big on-air caption shows **"George stepped away — back soon."** instead of the AI talking to an empty room. The moment George speaks again (owner voice/`EV_OWNER`), the guard clears (`[away] owner back — room resumes`) and the normal rhythm returns. Implemented in `live.blood` (`AWAY_AFTER_FRAMES`, `owner_is_away()`), tested in `live_tests.blood`. Presentations keep playing if one is already on air.
