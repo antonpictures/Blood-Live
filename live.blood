@@ -955,7 +955,12 @@ fn worker(
                 let sys_ctx_final4 = if muse_ctx.len() > 0u64 { "${sys_ctx_final3}${muse_ctx}" } else { sys_ctx_final3 }
                 let raw = blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
                 if raw.len() > 0u64 {
-                    blood_live.brain.shorten_reply(raw)
+                    let drop_now = blood_live.brain.read_muse_drop()
+                    if blood_live.brain.is_secret_reply(raw, drop_now) {
+                        blood_live.brain.shorten_reply_max(raw, 90u64)
+                    } else {
+                        blood_live.brain.shorten_reply(raw)
+                    }
                 } else {
                     blood_live.brain.fallback_reply(c.kind, c.display, c.text)
                 }

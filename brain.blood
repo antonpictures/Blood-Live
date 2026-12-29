@@ -262,6 +262,11 @@ pub fn clean_handle(raw: str) -> str {
 
 /// Hard cap on spoken length: first line, at most ~32 words, ended cleanly.
 pub fn shorten_reply(raw: str) -> str {
+    shorten_reply_max(raw, 32u64)
+}
+
+/// Normal reply shortening with an explicit word cap (secret transfer answers get more room).
+pub fn shorten_reply_max(raw: str, max_words: u64) -> str {
     let t = raw.trim()
     let line_end = try { t.find("\n")? } catch { _ => t.len() }
     let line = t[0..line_end].trim()
@@ -271,7 +276,7 @@ pub fn shorten_reply(raw: str) -> str {
     for w in line.split(" ") {
         let piece = w.trim()
         if piece.is_empty() { continue }
-        if count >= 32u64 {
+        if count >= max_words {
             truncated = true
             break
         }
@@ -281,6 +286,34 @@ pub fn shorten_reply(raw: str) -> str {
     }
     if truncated { out.push_str("…") }
     std.text.from_utf8(out) ?? ""
+}
+
+/// Pull the secret phrase out of the drop file (line(s) under
+/// "SECRET PHRASE (exact words from Muse):" until a blank line). Empty if none.
+pub fn secret_from_drop(drop: str) -> str {
+    let out: Vec<str> = []
+    let taking = false
+    for line in drop.split("\n") {
+        let l = line.trim()
+        if std.text.contains(l, "SECRET PHRASE (exact words from Muse):") {
+            taking = true
+            continue
+        }
+        if taking {
+            if l.len() == 0u64 { break }
+            out.push(l.clone())
+        }
+    }
+    std.text.join(out, " ")
+}
+
+/// True when the reply starts like the transferred secret phrase (first 20 chars match).
+pub fn is_secret_reply(raw: str, drop: str) -> bool {
+    let sec = secret_from_drop(drop)
+    if sec.len() == 0u64 { return false }
+    let n = sec.floor_char_boundary(20u64)
+    let probe = std.text.lower(sec[0..n].clone())
+    std.text.contains(std.text.lower(raw), probe)
 }
 
 /// One-shot Ollama chat call (non-streaming; streaming comes with the turn loop).

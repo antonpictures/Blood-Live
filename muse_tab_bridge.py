@@ -196,11 +196,11 @@ def post_json(url, payload, headers=None, timeout=10):
 
 
 def build_drop(text, secret=''):
-    """Drop file content: include the secret phrase (exact words from Muse) when known,
-    then the latest Muse reply. Empty parts are skipped."""
+    """Drop file content: the secret phrase (exact words from Muse) when known, then the
+    latest Muse reply. The SECRET PHRASE header is always present when a secret is known."""
     text = str(text or '').strip()
     secret = str(secret or '').strip()
-    if secret and secret not in text:
+    if secret:
         return ("SECRET PHRASE (exact words from Muse):\n" + secret +
                 "\n\nLATEST MUSE MESSAGE:\n" + text)
     return text

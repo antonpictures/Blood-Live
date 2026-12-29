@@ -142,7 +142,9 @@ def main():
         d = MTB.build_drop('latest reply', 'The secret phrase.')
         assert d.startswith('SECRET PHRASE (exact words from Muse):\nThe secret phrase.')
         assert 'LATEST MUSE MESSAGE:\nlatest reply' in d
-        assert MTB.build_drop('reply includes The secret phrase.', 'The secret phrase.') == 'reply includes The secret phrase.'
+        d2 = MTB.build_drop('reply includes The secret phrase.', 'The secret phrase.')
+        assert d2.startswith('SECRET PHRASE (exact words from Muse):\nThe secret phrase.')
+        assert 'LATEST MUSE MESSAGE:\nreply includes The secret phrase.' in d2
         assert MTB.build_drop('latest only', '') == 'latest only'
 
         # 10c. reader secret flows into the drop POST (baseline + new reply)
