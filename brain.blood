@@ -828,3 +828,129 @@ pub fn opencode_reply_model(system: str, user: str, model_id: str) -> str needs 
     if parsed.choices.len() == 0u64 { return "" }
     parsed.choices[0].message.content.trim()
 }
+
+// ---------------------------------------------------------------------------
+// LOOK: the active host looks at a camera snapshot through a vision model.
+// ---------------------------------------------------------------------------
+
+/// OpenAI-compatible vision endpoint (Nebius Token Factory) + local key. Never logged.
+pub const LOOK_URL: str = "https://api.tokenfactory.nebius.com/v1/chat/completions"
+pub const LOOK_MODEL: str = "zai-org/GLM-5.3-Flash"
+pub const LOOK_MODEL_PATH: str = "look_model.txt"
+pub const LOOK_KEY_PATH: str = "/Users/ioanganton/.config/nebius/api_key"
+pub const LOOK_JPEG_PATH: str = "/tmp/blood-live-look.jpg"
+pub const LOOK_RGBA_PATH: str = "/tmp/blood-live-look.rgba"
+pub const CAMERA_W: u64 = 405u64
+pub const CAMERA_H: u64 = 720u64
+pub const CAMERA_BYTES: u64 = 1166400u64
+
+/// Optional model override from look_model.txt (else LOOK_MODEL).
+pub fn look_model() -> str needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text(LOOK_MODEL_PATH)? } catch { _ => "" }
+    let m = raw.trim()
+    if m.len() > 0u64 { m.clone() } else { LOOK_MODEL.clone() }
+}
+
+/// True when the owner asks the host to look at the camera or something held up.
+pub fn is_look_request(text: str) -> bool {
+    let low = std.text.lower(text)
+    let phrases = [
+        "look at this", "look at that", "take a look", "what do you see", "what can you see",
+        "what am i holding", "what is this", "what's this", "what do you think of this",
+        "check this out", "can you see", "do you see this", "look at me", "see this",
+    ]
+    for p in phrases {
+        if std.text.contains(low, p) { return true }
+    }
+    false
+}
+
+/// JSON-escape a string for a hand-built JSON body.
+pub fn json_escape(s: str) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0u64
+    let n = s.len()
+    let hex = "0123456789abcdef"
+    while i < n {
+        let b = s.byte(i)
+        if b == 34u8 { out.push_str("\\\"") }
+        else if b == 92u8 { out.push_str("\\\\") }
+        else if b == 10u8 { out.push_str("\\n") }
+        else if b == 13u8 { out.push_str("\\r") }
+        else if b == 9u8 { out.push_str("\\t") }
+        else if b < 32u8 {
+            out.push_str("\\u00")
+            out.push_byte(hex.byte((b >> 4u8).to_u64()))
+            out.push_byte(hex.byte((b & 15u8).to_u64()))
+        } else {
+            out.push_byte(b)
+        }
+        i += 1u64
+    }
+    std.text.from_utf8(out) ?? ""
+}
+
+/// Chat-completions body for a look turn: system + user text + one JPEG data URL.
+pub fn look_request_json(model: str, system: str, text: str, jpeg_b64: str) -> str {
+    "{\"model\":\"${model}\",\"max_tokens\":200,\"messages\":[{\"role\":\"system\",\"content\":\"${json_escape(system)}\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${json_escape(text)}\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,${jpeg_b64}\"}}]}]}"
+}
+
+/// Encode one camera frame (RGBA, CAMERA_W x CAMERA_H) to JPEG with ffmpeg. Empty on failure.
+/// Temp files are removed again; nothing is kept on disk.
+pub fn frame_to_jpeg(rgba: Vec<u8>) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } {
+    if rgba.len() != CAMERA_BYTES { return [] }
+    let wrote = try { let _ = std.sys.Fs.write(LOOK_RGBA_PATH, rgba)?; true } catch { _ => false }
+    if !wrote { return [] }
+    let cmd = std.sys.command("ffmpeg")
+    let args = [
+        "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "405x720", "-i", LOOK_RGBA_PATH,
+        "-frames:v", "1", "-q:v", "6", LOOK_JPEG_PATH,
+    ]
+    for a in args { std.sys.arg(mut cmd, a) }
+    let ok = try { let _ = std.sys.Process.run(cmd)?; true } catch { _ => false }
+    let jpg = try { std.sys.Fs.read(LOOK_JPEG_PATH)? } catch { _ => [] }
+    std.sys.Fs.remove(LOOK_RGBA_PATH) catch { _ => () }
+    std.sys.Fs.remove(LOOK_JPEG_PATH) catch { _ => () }
+    if !ok || jpg.len() == 0u64 { return [] }
+    jpg
+}
+
+/// Look turn: the latest camera frame plus the owner's words go to the vision model and
+/// the host's short spoken comment comes back. Empty on any failure (caller falls back
+/// to the normal reply path). The frame is sent only for this explicit request.
+pub fn look_reply(system: str, text: str, model_id: str) -> str needs { http.Client, std.sys.Fs, std.sys.Process } {
+    let frame = try { std.sys.Fs.read("/tmp/iceman-camera.rgba")? } catch { _ => [] }
+    look_reply_frame(system, text, model_id, frame)
+}
+
+/// Same with an explicit camera frame (RGBA CAMERA_W x CAMERA_H). Empty on any failure.
+pub fn look_reply_frame(system: str, text: str, model_id: str, frame: Vec<u8>) -> str needs { http.Client, std.sys.Fs, std.sys.Process } {
+    let key = read_trim(LOOK_KEY_PATH)
+    if key.len() == 0u64 { return "" }
+    if frame.len() != CAMERA_BYTES { return "" }
+    let jpeg = frame_to_jpeg(frame)
+    if jpeg.len() == 0u64 { return "" }
+    let b64 = std.enc.base64_str(jpeg.view_of(), .Standard)
+    let body = look_request_json(model_id, system, text, b64)
+    let req = http.ClientRequest.post(LOOK_URL).with_json_body(body)
+    let req = try { req.with_bearer(key)? } catch { _ => return "" }
+    let resp = try { http.Client.execute(req)?.filter_status_ok()? } catch { _ => return "" }
+    let parsed: OaResponse = try { resp.json()? } catch { _ => return "" }
+    if parsed.choices.len() == 0u64 { return "" }
+    parsed.choices[0].message.content.trim()
+}
+
+/// Owner phrase "whisper: buy milk" / "whisper buy milk" / "in my ear: ..." -> the private
+/// director cue text spoken only in the owner's headphones. Empty = not a whisper.
+pub fn extract_whisper(text: str) -> str {
+    let t = text.trim()
+    let low = std.text.lower(t)
+    let prefixes = ["whisper:", "whisper ", "in my ear:", "in my ear ", "ear cue:", "ear cue "]
+    for p in prefixes {
+        if std.text.starts_with(low, p) {
+            return t[p.len()..t.len()].trim()
+        }
+    }
+    ""
+}

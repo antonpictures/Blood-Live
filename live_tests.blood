@@ -555,3 +555,58 @@ test "split_thought_reply accepts Recommitment spelling and caps the thought" {
     assert th2.len() <= 420u64
     assert sp2 == "still short"
 }
+
+test "parse_whisper_cfg reads enabled and voice with defaults" {
+    let (on0, v0) = blood_live.live.parse_whisper_cfg("")
+    assert on0 && v0 == "af_bella"
+    let (on1, v1) = blood_live.live.parse_whisper_cfg("# director voice\nenabled=1\nvoice=bf_emma\n")
+    assert on1 && v1 == "bf_emma"
+    let (on2, _) = blood_live.live.parse_whisper_cfg("enabled=0\n")
+    assert !on2
+}
+
+test "whisper_mix adds the whisper at 75% only while it lasts and clamps" {
+    let program: Vec<i16> = [1000, 1000, 1000, 1000]
+    let whisper: Vec<i16> = [4000, 4000]
+    let mixed = blood_live.live.whisper_mix(program.clone(), whisper, 0u64)
+    assert mixed.len() == 4u64
+    assert mixed[0] == 4000 && mixed[1] == 4000 && mixed[2] == 1000 && mixed[3] == 1000
+    let half = blood_live.live.whisper_mix(program.clone(), whisper.clone(), 1u64)
+    assert half[0] == 4000 && half[1] == 1000
+    let loud: Vec<i16> = [32000, -32000]
+    let clamped = blood_live.live.whisper_mix(loud.clone(), loud.clone(), 0u64)
+    assert clamped[0] == 32767 && clamped[1] == -32768
+}
+
+test "is_look_request recognises camera look phrases only" {
+    assert blood_live.brain.is_look_request("Hey Benji, look at this suit")
+    assert blood_live.brain.is_look_request("What am I holding?")
+    assert blood_live.brain.is_look_request("take a look at this")
+    assert !blood_live.brain.is_look_request("Play the intro")
+    assert !blood_live.brain.is_look_request("What is the price of the suit")
+}
+
+test "extract_whisper pulls the private cue text from owner phrases" {
+    assert blood_live.brain.extract_whisper("whisper: buy milk on the way home") == "buy milk on the way home"
+    assert blood_live.brain.extract_whisper("Whisper caller waiting on line two") == "caller waiting on line two"
+    assert blood_live.brain.extract_whisper("in my ear: ask the chat about suits") == "ask the chat about suits"
+    assert blood_live.brain.extract_whisper("What is the phrase?") == ""
+    assert blood_live.brain.extract_whisper("whisper") == ""
+}
+
+test "json_escape escapes quotes, backslashes and control characters" {
+    assert blood_live.brain.json_escape("a\"b") == "a\\\"b"
+    assert blood_live.brain.json_escape("line\nbreak") == "line\\nbreak"
+    assert blood_live.brain.json_escape("tab\there") == "tab\\there"
+    assert blood_live.brain.json_escape("\u{1}") == "\\u0001"
+    assert blood_live.brain.json_escape("plain text") == "plain text"
+}
+
+test "look_request_json builds an OpenAI-style body with a JPEG data URL" {
+    let body = blood_live.brain.look_request_json("zai-org/GLM-5.3-Flash", "You are ICEMAN. Say \"hi\".", "George said: look at this", "QUJD")
+    assert body.contains("\"model\":\"zai-org/GLM-5.3-Flash\"")
+    assert body.contains("\"role\":\"system\",\"content\":\"You are ICEMAN. Say \\\"hi\\\".\"")
+    assert body.contains("\"type\":\"image_url\"")
+    assert body.contains("data:image/jpeg;base64,QUJD")
+    assert body.contains("\"max_tokens\":200")
+}

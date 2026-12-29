@@ -31,6 +31,8 @@ pub const EV_SAY: u64 = 9u64
 pub const EV_MUSE: u64 = 10u64
 /// Scene beat: a cast member's turn in a scripted speaking permutation.
 pub const EV_SCENE: u64 = 11u64
+/// Look turn: the active host looks at a camera snapshot (vision model) and comments.
+pub const EV_LOOK: u64 = 12u64
 /// After any interaction the scripted pitch waits this many frames (12 s at 30 fps)
 /// for the viewer to answer; any new activity resets the wait.
 pub const HOLD_FRAMES: u64 = 360u64
@@ -72,6 +74,70 @@ pub struct Session {
 pub struct AudioQ {
     bytes: Vec<u8>
     closed: bool = false
+}
+
+/// Text cues waiting for the whisper worker (private director voice, owner's headphones only).
+pub struct CueQ {
+    items: Vec<str>
+    closed: bool = false
+}
+
+/// Synthesized whisper audio waiting to be mixed into the monitor stream (never the broadcast).
+pub struct WhisperBuf {
+    queue: Vec<Vec<i16>>
+    pos: u64 = 0u64
+    closed: bool = false
+}
+
+/// whisper.txt: `enabled=1`, `voice=<kokoro voice id>`. Defaults: on, af_bella.
+pub fn parse_whisper_cfg(raw: str) -> (bool, str) {
+    let enabled = true
+    let voice = "af_bella"
+    for line in raw.split("\n") {
+        let l = line.trim()
+        if l.len() == 0u64 || l.byte(0u64) == 35u8 { continue }
+        if std.text.starts_with(l, "enabled=") {
+            enabled = l[8u64..l.len()].trim() != "0"
+        }
+        if std.text.starts_with(l, "voice=") {
+            let v = l[6u64..l.len()].trim()
+            if v.len() > 0u64 { voice = v }
+        }
+    }
+    (enabled, voice.clone())
+}
+
+/// Mix one program chunk with the whisper at `pos` (whisper at 75%). Pure, for tests.
+pub fn whisper_mix(program: Vec<i16>, whisper: Vec<i16>, pos: u64) -> Vec<i16> {
+    let out: Vec<i16> = []
+    let n = whisper.len()
+    for i in 0..program.len() {
+        let p = program[i].to_i32()
+        let j = pos + i
+        if j < n {
+            let w = (whisper[j].to_i32() * 3) / 4
+            let sum = p + w
+            let clamped = if sum > 32767 { 32767 } else if sum < -32768 { -32768 } else { sum }
+            out.push(clamped.to_i16())
+        } else {
+            out.push(program[i])
+        }
+    }
+    out
+}
+
+fn push_cue(q: std.sync.Shared<std.sync.Mutex<CueQ>>, text: str) {
+    if text.len() == 0u64 { return }
+    std.sync.Shared.with_mutex<CueQ, ()>(q, |mut c: CueQ| {
+        if c.items.len() < 8u64 { c.items.push(text.clone()) }
+    })
+}
+
+/// Queue a whisper cue and note it in the operator log (the cue is never broadcast).
+fn push_cue_line(q: std.sync.Shared<std.sync.Mutex<CueQ>>, text: str) needs { std.sys.Stdio } {
+    if text.len() == 0u64 { return }
+    std.sys.Stdio.write_out("[whisper] ${text}\n") catch { _ => () }
+    push_cue(q, text)
 }
 
 fn take_event(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Option<ViewerEvent> {
@@ -940,6 +1006,37 @@ fn audio_writer(
 
 /// Brain worker: waits for queued viewer comments, asks the local LLM for a reply, synthesizes
 /// speech to PCM, and hands the finished turn back to the render loop. Runs off the 30 fps path.
+/// Whisper worker: turns director cues into speech that is mixed only into the monitor
+/// stream (the owner's headphones). The broadcast audio queue is never touched.
+fn whisper_worker(
+    move q: std.sync.Shared<std.sync.Mutex<CueQ>>,
+    move whisper: std.sync.Shared<std.sync.Mutex<WhisperBuf>>,
+    active: bool,
+    voice: str,
+) needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } {
+    defer std.sync.Shared.release_mutex<CueQ>(move q)
+    loop {
+        let chunk = std.sync.Shared.with_mutex<CueQ, (Vec<str>, bool)>(q, |mut c: CueQ| -> (Vec<str>, bool) {
+            let out = c.items.clone()
+            c.items.clear()
+            (out, c.closed)
+        })
+        let (items, closed) = chunk
+        for text in items {
+            if !active || text.len() == 0u64 { continue }
+            let pcm = blood_live.speech.kokoro_pcm(text.clone(), "/tmp/blood-live-whisper.txt", "/tmp/blood-live-whisper.wav", voice.clone())
+            let pcm2 = if pcm.len() > 0u64 { pcm } else { blood_live.speech.say_pcm(text.clone(), "/tmp/blood-live-whisper-say.wav", "Samantha".clone()) }
+            if pcm2.len() > 0u64 {
+                std.sync.Shared.with_mutex<WhisperBuf, ()>(whisper, |mut w: WhisperBuf| { w.queue.push(pcm2.clone()) })
+            }
+        }
+        if closed { break }
+        let slept = try { std.tasks.sleep(std.time.millis(120))?; true } catch { _ => false }
+        if !slept { break }
+    }
+    std.sync.Shared.release_mutex<WhisperBuf>(move whisper)
+}
+
 fn worker(
     move session: std.sync.Shared<std.sync.Mutex<Session>>,
     model: str,
@@ -957,7 +1054,7 @@ fn worker(
             } else if (c.kind == EV_OWNER || c.kind == EV_COMMENT) && blood_live.abilities.is_list_request(c.text) {
                 blood_live.abilities.page_text(0u64)
             } else {
-                let user = if c.kind == EV_SCENE {
+                let user = if c.kind == EV_SCENE || c.kind == EV_LOOK {
                     c.text.clone()
                 } else {
                     blood_live.brain.event_turn(c.kind, c.display, c.handle, c.text, c.count)
@@ -1041,7 +1138,20 @@ fn worker(
                 let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop())
                 let sys_ctx_final3 = if news_ctx.len() > 0u64 { "${sys_ctx_final2}${news_ctx}" } else { sys_ctx_final2 }
                 let sys_ctx_final4 = if muse_ctx.len() > 0u64 { "${sys_ctx_final3}${muse_ctx}" } else { sys_ctx_final3 }
-                let model_raw = blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
+                let model_raw = if c.kind == EV_LOOK {
+                    // The host looks at the camera snapshot (vision model); fall back to the
+                    // normal reply when the look is unavailable.
+                    let seen = blood_live.brain.look_reply(sys_ctx_final4, user, blood_live.brain.look_model())
+                    if seen.len() > 0u64 {
+                        std.sys.Stdio.write_out("[look] ${c.display}: host looked at the camera and answered\n") catch { _ => () }
+                        seen
+                    } else {
+                        std.sys.Stdio.write_out("[look] camera snapshot unavailable — normal reply\n") catch { _ => () }
+                        blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
+                    }
+                } else {
+                    blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
+                }
                 // Scene beats carry a private 5-step inner thought ahead of SAY.
                 // Only SAY is spoken; the thought goes to the operator log/file.
                 let (thought_now, spoken_raw) = if c.kind == EV_SCENE {
@@ -1500,6 +1610,11 @@ pub fn run_live(
     })
     let audio_q = std.sync.Shared.new_mutex<AudioQ>(AudioQ { bytes: [] })
     let monitor_q = std.sync.Shared.new_mutex<AudioQ>(AudioQ { bytes: [] })
+    // Whisper director: private cues -> speech mixed only into the monitor stream.
+    let whisper_cfg_raw = try { std.sys.Fs.read_text("whisper.txt")? } catch { _ => "" }
+    let (whisper_on, whisper_voice) = parse_whisper_cfg(whisper_cfg_raw)
+    let cue_q = std.sync.Shared.new_mutex<CueQ>(CueQ { items: [] })
+    let whisper_q = std.sync.Shared.new_mutex<WhisperBuf>(WhisperBuf { queue: [] })
     let tts_path = "/tmp/blood-live-tts.wav"
     let worker_model = model.clone()
     let worker_voice = voice.clone()
@@ -1530,6 +1645,9 @@ pub fn run_live(
         }
         let monitor_task = fork {
             audio_writer(monitor_q.share(), monitor_writer_path.clone())
+        }
+        let whisper_task = fork {
+            whisper_worker(cue_q.share(), whisper_q.share(), monitor_active && whisper_on, whisper_voice.clone())
         }
         let game_task = fork {
             blood_live.game.feed_worker(game_q.share(), game_available)
@@ -1564,6 +1682,9 @@ pub fn run_live(
         let event_hold_until: u64 = 0u64
         let last_owner_at: u64 = 0u64
         let away_mode = false
+        // Whisper director: quiet-room reminder timing (4 min without viewer activity).
+        let quiet_next: u64 = 7200u64
+        let quiet_count: u64 = 0u64
         let roster: Vec<str> = []
         let roster_joined = ""
         // Long-term people memory across streams (people first, then products).
@@ -1833,7 +1954,14 @@ pub fn run_live(
                             }
                             let is_viewer = (ev.kind == EV_JOIN || ev.kind == EV_COMMENT || ev.kind == EV_LIKE || ev.kind == EV_FOLLOW || ev.kind == EV_SHARE || ev.kind == EV_GIFT) && ev.handle.len() > 0u64 && !blood_live.admin.is_admin(ev.handle)
                             if is_viewer {
+                                quiet_next = i + 7200u64
+                                quiet_count = 0u64
                                 let was_known = blood_live.memory.has(known.clone(), ev.handle)
+                                if ev.kind == EV_JOIN {
+                                    let jname = if ev.display.len() > 0u64 { ev.display.clone() } else { ev.handle.clone() }
+                                    let jc = if was_known { "New viewer: ${jname} (returning)." } else { "New viewer: ${jname}." }
+                                    push_cue_line(cue_q, jc)
+                                }
                                 if ev.kind == EV_JOIN || ev.kind == EV_COMMENT {
                                     let disp = if ev.display.len() > 0u64 { ev.display.clone() } else { ev.handle.clone() }
                                     let base = if std.text.lower(disp) == std.text.lower(ev.handle) { "@${ev.handle}" } else { "${disp} (@${ev.handle})" }
@@ -2095,6 +2223,7 @@ pub fn run_live(
                                 hold_until = i
                                 app.caption = "SCENE: ${scene_defs[scene_cur].name}"
                                 std.sys.Stdio.write_out("[scene] start ${scene_defs[scene_cur].name} (${scene_defs[scene_cur].beats.len()} beats, mood=${scene_defs[scene_cur].mood}) dna=${beats_to_dna(scene_defs[scene_cur].beats.clone())}\n") catch { _ => () }
+                                push_cue_line(cue_q, "Scene ${scene_defs[scene_cur].name} starting, mood ${scene_defs[scene_cur].mood}.")
                             }
                         }
                     } else if green_cmd {
@@ -2284,8 +2413,12 @@ pub fn run_live(
                             }
                             // "Muse, speak the transfer" / "say the drop": speak the latest
                             // transferred text verbatim as MUSE (from muse_tab_bridge.py / drop file).
+                            let whisper_t = blood_live.brain.extract_whisper(aev.text.clone())
                             let speak_drop_cmd = is_speak_drop_command(aev_low.clone())
-                            if speak_drop_cmd {
+                            if whisper_t.len() > 0u64 {
+                                // Private director cue for the owner's headphones only; not spoken on air.
+                                push_cue_line(cue_q, whisper_t)
+                            } else if speak_drop_cmd {
                                 let dtext = read_muse_drop()
                                 if dtext.len() > 0u64 {
                                     let dcut = if dtext.len() > 420u64 { dtext[0..dtext.floor_char_boundary(420u64)].trim().clone() } else { dtext.clone() }
@@ -2359,6 +2492,7 @@ pub fn run_live(
                     while scene_history.len() > 3u64 { let _ = scene_history.try_remove(0u64) }
                     app.caption = "SCENE: ${scene_defs[scene_cur].name}"
                     std.sys.Stdio.write_out("[scene] auto start ${scene_defs[scene_cur].name} (${scene_defs[scene_cur].beats.len()} beats, mood=${scene_defs[scene_cur].mood})\n") catch { _ => () }
+                    push_cue_line(cue_q, "Auto scene ${scene_defs[scene_cur].name} starting, mood ${scene_defs[scene_cur].mood}.")
                 }
             }
             // Scene beats: play the programmed speaking permutations from scenes.txt.
@@ -2481,6 +2615,13 @@ pub fn run_live(
                 away_mode = false
                 next_chatter = i + 2100u64
                 std.sys.Stdio.write_out("[away] owner back — room resumes\n") catch { _ => () }
+            }
+            // Whisper director: remind the owner (headphones only) when the room has been quiet.
+            if whisper_on && !presenting && !away_mode && intro_stage >= 3u64 && i >= quiet_next && pending_events.len() == 0u64 {
+                quiet_count += 1u64
+                let qmins = 4u64 * quiet_count
+                push_cue_line(cue_q, "Chat has been quiet for ${qmins} minutes. Maybe ask them something.")
+                quiet_next = i + 7200u64
             }
             // In "just us" idle mode (no presentation running) and while chat is quiet,
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE
@@ -2915,7 +3056,11 @@ pub fn run_live(
                         turn_seq += 1u64
                         active_seq = turn_seq
                         let ev_seq = turn_seq
-                        let k = if secret_answer.len() > 0u64 { EV_SAY } else { ev.kind }
+                        let look_now = ev.kind == EV_OWNER && secret_answer.len() == 0u64 && cam_on && blood_live.brain.is_look_request(ev.text.clone())
+                        if look_now {
+                            std.sys.Stdio.write_out("[look] owner asked the host to look — camera snapshot turn\n") catch { _ => () }
+                        }
+                        let k = if secret_answer.len() > 0u64 { EV_SAY } else if look_now { EV_LOOK } else { ev.kind }
                         let kh = ev.handle.clone()
                         let kd = ev.display.clone()
                         let kt = if secret_answer.len() > 0u64 { secret_answer.clone() } else { ev.text.clone() }
@@ -3178,7 +3323,20 @@ pub fn run_live(
             // the host's headphones with zero stream delay and no self-echo. Bounded queue:
             // if no monitor player is listening, old monitor audio is dropped (stream never stalls).
             if monitor_active {
-                let mon_bytes = blood_live.audio.pcm16_to_le(pcm_out.view_of())
+                // Mix the whisper director into the monitor copy only (never the broadcast).
+                let mon_pcm = std.sync.Shared.with_mutex<WhisperBuf, Vec<i16>>(whisper_q, |mut w: WhisperBuf| -> Vec<i16> {
+                    let program = pcm_out.clone()
+                    if w.queue.len() == 0u64 { return program }
+                    let cur = w.queue[0].clone()
+                    let mixed = whisper_mix(program, cur.clone(), w.pos)
+                    w.pos += pcm_out.len()
+                    if w.pos >= cur.len() {
+                        let _ = w.queue.try_remove(0u64)
+                        w.pos = 0u64
+                    }
+                    mixed
+                })
+                let mon_bytes = blood_live.audio.pcm16_to_le(mon_pcm.view_of())
                 std.sync.Shared.with_mutex<AudioQ, ()>(monitor_q, |mut a: AudioQ| {
                     if a.bytes.len() < 384000u64 {
                         a.bytes.push_bytes(mon_bytes.view_of())
@@ -3225,17 +3383,22 @@ pub fn run_live(
         std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.closed = true })
         std.sync.Shared.with_mutex<AudioQ, ()>(audio_q, |mut a: AudioQ| { a.closed = true })
         std.sync.Shared.with_mutex<AudioQ, ()>(monitor_q, |mut a: AudioQ| { a.closed = true })
+        std.sync.Shared.with_mutex<CueQ, ()>(cue_q, |mut c: CueQ| { c.closed = true })
+        std.sync.Shared.with_mutex<WhisperBuf, ()>(whisper_q, |mut w: WhisperBuf| { w.closed = true })
         blood_live.game.close(game_q)
         child.close_stdin()
         let _ = std.tasks.Task.join_ok(move worker_task)
         let _ = std.tasks.Task.join_ok(move worker_task2)
         let _ = std.tasks.Task.join_ok(move audio_task)
         let _ = std.tasks.Task.join_ok(move monitor_task)
+        let _ = std.tasks.Task.join_ok(move whisper_task)
         let _ = std.tasks.Task.join_ok(move game_task)
     }
     std.sync.Shared.release_mutex<Session>(move session)
     std.sync.Shared.release_mutex<AudioQ>(move audio_q)
     std.sync.Shared.release_mutex<AudioQ>(move monitor_q)
+    std.sync.Shared.release_mutex<CueQ>(move cue_q)
+    std.sync.Shared.release_mutex<WhisperBuf>(move whisper_q)
     blood_live.game.release(move game_q)
     if monitor_active {
         blood_live.stream.remove_fifo(monitor_fifo)

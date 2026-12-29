@@ -1,0 +1,40 @@
+namespace blood_live.rehearse_tests
+
+test "parse_beats pairs each private thought with the line said on air" {
+    let log = "=== 21:37:09 Blood Live takeover url_len=881 ===\n[scene] start love_moment (4 beats, mood=love) dna=ICEMAN:2,SUSAN:1\n[scene] love_moment beat 1 -> ICEMAN (mood love)\n[thought] ICEMAN (love_moment, mood love): Trigger: a | Reflection: b | Decision: c | Re-commitment: d | Conclusion: e\n[engage @] Warm room tonight, chat.\n[thought] SUSAN (love_moment, mood love): Trigger: x | Conclusion: y\n[engage @] My heart is full.\n[host] idle chatter\n[engage @] Quiet night question?\n"
+    let beats = blood_live.rehearse.parse_beats(log)
+    assert beats.len() == 3u64
+    assert beats[0].host == "ICEMAN" && beats[0].scene == "love_moment" && beats[0].mood == "love"
+    assert beats[0].thought.contains("Trigger: a") && beats[0].thought.contains("Conclusion: e")
+    assert beats[0].say == "Warm room tonight, chat."
+    assert beats[1].host == "SUSAN" && beats[1].say == "My heart is full."
+    assert beats[2].host == "" && beats[2].thought == "" && beats[2].scene == "love_moment"
+    assert beats[2].say == "Quiet night question?"
+}
+
+test "parse_beats only reviews the latest session" {
+    let log = "=== 20:00:00 Blood Live takeover ===\n[thought] OLD (a, mood warm): t\n[engage @] old line\n=== 21:00:00 Blood Live takeover ===\n[thought] NEW (b, mood love): t2\n[engage @] new line\n"
+    let beats = blood_live.rehearse.parse_beats(log)
+    assert beats.len() == 1u64 && beats[0].host == "NEW" && beats[0].say == "new line"
+}
+
+test "judge_prompt lists every beat and asks for the fixed report sections" {
+    let beats: Vec<blood_live.rehearse.Beat> = []
+    beats.push(blood_live.rehearse.Beat { host: "ICEMAN", scene: "love_moment", mood: "love", thought: "Trigger: a | Conclusion: e", say: "Warm room." })
+    let prompt = blood_live.rehearse.judge_prompt(beats.clone())
+    assert prompt.contains("1 beats")
+    assert prompt.contains("ICEMAN | love_moment | love")
+    assert prompt.contains("said: Warm room.")
+    assert prompt.contains("## Weakest beats (5)")
+    assert prompt.contains("## New scene ideas")
+    assert blood_live.rehearse.judge_system().contains("clearly labelled AI hosts")
+}
+
+test "last_beats keeps the newest beats oldest first" {
+    let beats: Vec<blood_live.rehearse.Beat> = []
+    for i in 0..5u64 {
+        beats.push(blood_live.rehearse.Beat { host: "H${i}", scene: "s", mood: "warm", thought: "", say: "line ${i}" })
+    }
+    let last = blood_live.rehearse.last_beats(beats.clone(), 2u64)
+    assert last.len() == 2u64 && last[0].host == "H3" && last[1].host == "H4"
+}

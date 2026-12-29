@@ -45,6 +45,10 @@ Runtime knobs worth knowing:
 
 **Music:** `play music` · `play the intro` · `play <song>` · `song N` · `next song` · `stop music` · `list music`.
 
+**Whisper director (private):** `whisper: <text>` / `in my ear: <text>` queues a cue that is spoken **only in your headphones** (the monitor stream) — never broadcast. Automatic cues: new viewers joining (returning or first time) and a reminder when the chat has been quiet for 4 minutes. Configure in `whisper.txt` (`enabled=`, `voice=`).
+
+**Look (host can see):** say `look at this`, `what am I holding?`, `what do you see?` … and the active host looks at one camera snapshot through a vision model and comments on it. The frame is sent only for that explicit request and nothing is stored.
+
 **Muse transfer:** `Muse, read this: <text>` / `transfer to Muse: <text>` writes the drop for Muse; `Muse, speak the transfer` / `Muse, read the drop` speaks Muse's transferred text verbatim. Asking for "the phrase" / "the identification text" / "did Muse tell you the secret?" makes the addressed host speak the exact transferred text verbatim (deterministic, no paraphrase, no truncation).
 
 **Admin chat commands** (only as chat text from an account in `admins.txt`; the microphone is never an admin command channel): start/stop a presentation, pause/resume promotions, reorder shows, `list shows`, `list products`, and `director help` for the full director's quick guide (`director_guide.txt`). See "Admin control from TikTok chat" below.
@@ -115,7 +119,7 @@ blood check && blood test && blood build blood_live.main -o blood-live
 /usr/local/bin/python3 muse_tab_bridge_selftest.py
 ```
 
-Current: `blood check` ok · `blood test` **99/99** · connector selftest `ALL PASS`.
+Current: `blood check` ok · `blood test` **109/109** · connector selftest `ALL PASS`.
 
 ## Whitepaper — agents that know us, so we can know each other
 
@@ -614,3 +618,32 @@ labels. 91/91 Blood tests.
 
 ### Away guard (no AI talking to an empty room)
 After **3 minutes (5400 frames at 30 fps) with no owner speech** while no presentation is running, the station enters away mode: idle chatter is paused, auto-scenes do not start, a running scene stops (`[scene] stopped (owner away)`), and the big on-air caption shows **"George stepped away — back soon."** instead of the AI talking to an empty room. The moment George speaks again (owner voice/`EV_OWNER`), the guard clears (`[away] owner back — room resumes`) and the normal rhythm returns. Implemented in `live.blood` (`AWAY_AFTER_FRAMES`, `owner_is_away()`), tested in `live_tests.blood`. Presentations keep playing if one is already on air.
+
+## Whisper director — private cues in the owner's headphones
+
+The station has a second, private voice. Director cues are synthesised in a distinct voice (`whisper.txt`: `voice=af_bella`, `enabled=1`) and **mixed only into the monitor stream** — the program-minus-mic feed that `monitor_player.py` plays in the owner's headphones. The broadcast audio queue is never touched, and every cue is noted in the operator log as `[whisper] …`.
+
+Cues today:
+- **Manual:** the owner says `whisper: <text>` or `in my ear: <text>` (consumed as a cue, not spoken on air).
+- **New viewer:** `New viewer: <name>.` / `New viewer: <name> (returning).`
+- **Quiet room:** every 4 minutes without viewer activity, `Chat has been quiet for N minutes. Maybe ask them something.` (paused while presenting or while the away guard is active).
+
+Implementation: `live.blood` `CueQ` → `whisper_worker` (Kokoro, falling back to `say`) → `WhisperBuf` → `whisper_mix` into the monitor copy each frame.
+
+## Look — the host can see
+
+When the owner asks the active host to look (`is_look_request`: "look at this", "what am I holding", "what do you see", …) and the camera picture is on, `live.blood` turns that owner line into an `EV_LOOK` turn. The worker encodes the current camera frame to JPEG with ffmpeg (`brain.frame_to_jpeg`), sends it as a JPEG data URL to an OpenAI-compatible vision model (Nebius Token Factory, `zai-org/GLM-5.3-Flash` by default; override with `look_model.txt`; key at `~/.config/nebius/api_key`) together with the host's persona and the owner's words, and the host speaks the model's short comment in its own voice. If anything is unavailable it falls back to the normal reply path. The frame is sent only for that explicit request; the temporary files are deleted immediately.
+
+Verified offline: a real image was described correctly in 2.6 s (`look probe`).
+
+## Overnight rehearsal — `blood-live rehearse`
+
+```sh
+./blood-live rehearse --dry            # print what the judge would review, call nothing
+./blood-live rehearse                  # review the last session and write the report
+./blood-live rehearse <log path> --model <opencode model id>
+```
+
+`rehearse.blood` parses the latest session from the live log (`parse_beats`: each `[thought] HOST (scene, mood): …` private thought paired with the `[engage @] …` line the host said), keeps the last 60 beats, and asks a judge model (`judge_system` / `judge_prompt`) for a markdown report with fixed sections: strongest beats, weakest beats with better lines, scene cue fixes, new scene ideas in `scenes.txt` format, people notes and prompt tweaks. The report is written to `rehearsal/<date-time>.md` (gitignored — it quotes on-air lines) with the reviewed beats as an appendix.
+
+**Nothing is applied automatically.** The report is a set of proposals; the owner reads it and copies what they like into `scenes.txt` or the show files. This is the station's "gets better overnight" loop, with the human keeping the last word.

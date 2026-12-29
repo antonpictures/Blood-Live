@@ -60,6 +60,16 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.write_out("brain-test (${model}, ${ms} ms):\n${resp}\n")?
             return 0u8
         }
+        if cmd == "rehearse" {
+            // Overnight rehearsal: review the last session's beats and write proposals
+            // to rehearsal/<stamp>.md. Nothing is applied automatically.
+            // usage: blood-live rehearse [live_log_path] [--dry] [--model <id>]
+            let default_log = "/private/var/folders/gv/83jpzrx56z7153vpzrv43vr80000gn/T/opencode/tiktok_capture/bloodlive_live.log"
+            let log_path = if args.len() > 1 { args[1].clone() } else { default_log.clone() }
+            let dry = std.text.contains(std.text.join(args.clone(), " "), "--dry")
+            let model = if args.len() > 3 { if args[2].clone() == "--model" { args[3].clone() } else { "" } } else { "" }
+            return blood_live.rehearse.run(log_path, dry, model)
+        }
         if cmd == "say-test" {
             let text = if args.len() > 1 { args[1].clone() } else { "Hey chat, this is Iceman Live." }
             let path = if args.len() > 2 { args[2].clone() } else { "say_test.wav" }
@@ -80,7 +90,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.write_out("say-test: ${path} ${clip.sample_rate} Hz, ${n} samples, ${dur_ms} ms\n")?
             return 0u8
         }
-        std.sys.Stdio.write_out("usage: blood-live prep [voice] | live <target> [max_frames] [script] [voice] [model] | probe | stream-test | brain-test | opencode-test | say-test\n")?
+        std.sys.Stdio.write_out("usage: blood-live prep [voice] | live <target> [max_frames] [script] [voice] [model] | probe | stream-test | brain-test | opencode-test | say-test | rehearse [log] [--dry] [--model id]\n")?
         2u8
     }
 }

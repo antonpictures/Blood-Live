@@ -69,3 +69,6 @@ __pycache__/
 /green_room.txt
 stream_url_youtube.txt
 stream_url_kick.txt
+
+# overnight rehearsal reports (quote on-air lines; may mention viewer names)
+/rehearsal/

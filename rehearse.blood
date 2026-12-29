@@ -1,0 +1,154 @@
+namespace blood_live.rehearse
+
+/// One reviewed beat from the last live session: a host's private 5-step thought
+/// and the single line they said on air.
+pub struct Beat {
+    pub host: str
+    pub scene: str
+    pub mood: str
+    pub thought: str
+    pub say: str
+}
+
+/// Parse the beats of the latest station session out of the live log (everything after
+/// the last "Blood Live takeover" marker). A `[thought] HOST (scene, mood): ...` line is
+/// paired with the next `[engage @] ...` spoken line; an `[engage @]` line without a
+/// thought (idle chatter, pitch) gets the scene that was started most recently.
+pub fn parse_beats(log: str) -> Vec<Beat> {
+    let lines = log.split("\n")
+    let start: u64 = 0u64
+    for i in 0..lines.len() {
+        if std.text.contains(lines[i], "Blood Live takeover") { start = i + 1u64 }
+    }
+    let out: Vec<Beat> = []
+    let pending_host = ""
+    let pending_scene = ""
+    let pending_mood = ""
+    let pending_thought = ""
+    let scene_now = ""
+    for i in start..lines.len() {
+        let l = lines[i].trim()
+        if std.text.starts_with(l, "[scene] start ") || std.text.starts_with(l, "[scene] auto start ") {
+            let a = std.text.replace(l, "[scene] auto start ", "[scene] start ")
+            let rest = try { std.text.strip_prefix(a, "[scene] start ")? } catch { _ => "" }
+            let name_part = try { let e = std.text.find(rest, " (")?; rest[0..e].clone() } catch { _ => rest.clone() }
+            scene_now = name_part.trim()
+            continue
+        }
+        if std.text.starts_with(l, "[thought] ") {
+            let body = try { std.text.strip_prefix(l, "[thought] ")? } catch { _ => "" }
+            let open = try { std.text.find(body, " (")? } catch { _ => u64.MAX }
+            if open == u64.MAX { continue }
+            let close = try { std.text.find(body, "): ")? } catch { _ => u64.MAX }
+            if close == u64.MAX || close <= open { continue }
+            let meta = body[open + 2u64..close]
+            let comma = try { std.text.find(meta, ", ")? } catch { _ => u64.MAX }
+            if comma == u64.MAX { continue }
+            pending_host = body[0..open].trim()
+            pending_scene = meta[0..comma].trim()
+            let mood_raw = meta[comma + 2u64..meta.len()].trim()
+            pending_mood = try { std.text.strip_prefix(mood_raw, "mood ")? } catch { _ => mood_raw.clone() }
+            pending_thought = body[close + 3u64..body.len()].trim()
+            continue
+        }
+        if std.text.starts_with(l, "[engage @] ") {
+            let say = try { std.text.strip_prefix(l, "[engage @] ")? } catch { _ => l.clone() }
+            out.push(Beat {
+                host: pending_host.clone(),
+                scene: if pending_scene.len() > 0u64 { pending_scene.clone() } else { scene_now.clone() },
+                mood: pending_mood.clone(),
+                thought: pending_thought.clone(),
+                say: say.trim(),
+            })
+            pending_host = ""
+            pending_scene = ""
+            pending_mood = ""
+            pending_thought = ""
+        }
+    }
+    out
+}
+
+/// The judge's standing brief: an honest overnight director for the station.
+pub fn judge_system() -> str {
+    "You are the overnight director of GEORGE ANTON LIVE, a TikTok / YouTube / Kick station run by clearly labelled AI hosts around the creator George Anton. You review beats from the last live session. Each beat is one host's private 5-step thought (Trigger, Reflection, Decision, Re-commitment, Conclusion) followed by the one line they said on air. Judge honestly and concretely — no flattery. Station rules: people first, products second; every host is an AI and never pretends otherwise; no URLs, payment instructions or third-party music on air; nothing that reads as an unattended bot talking to an empty room. Output plain markdown only."
+}
+
+/// Build the review prompt for the judge model from the parsed beats.
+pub fn judge_prompt(beats: Vec<Beat>) -> str {
+    let b = std.text.Builder.new()
+    b.push_str("LAST SESSION — ")
+    b.push_u64(beats.len())
+    b.push_str(" beats (number. HOST | scene | mood, then the private thought and the line said on air):\n\n")
+    for i in 0..beats.len() {
+        let bt = beats[i]
+        b.push_str("${i + 1u64}. ${bt.host} | ${bt.scene} | ${bt.mood}\n   thought: ${bt.thought}\n   said: ${bt.say}\n")
+    }
+    b.push_str("\nWrite a markdown report with exactly these sections:\n")
+    b.push_str("## Strongest beats (3) — quote the line, say why it worked\n")
+    b.push_str("## Weakest beats (5) — quote the line, name the flaw, give a better line\n")
+    b.push_str("## Scene cue fixes — up to 3 concrete rewrites of scene cues (name the scene)\n")
+    b.push_str("## New scene ideas — 3 new scenes in scenes.txt line format: name|SPEAKER:count[:mood],...|mood|cue\n")
+    b.push_str("## People notes — things the station should remember about viewers (no invented facts)\n")
+    b.push_str("## Prompt tweaks — up to 3 exact instruction changes for the hosts\n")
+    b.push_str("Keep every proposed on-air line under 32 words, TikTok-safe and honest about being AI.")
+    b.to_str()
+}
+
+/// Keep only the last `limit` beats (oldest first).
+pub fn last_beats(move beats: Vec<Beat>, limit: u64) -> Vec<Beat> {
+    if beats.len() <= limit { return beats }
+    let out: Vec<Beat> = []
+    for i in beats.len() - limit..beats.len() {
+        let b = beats[i]
+        out.push(Beat { host: b.host.clone(), scene: b.scene.clone(), mood: b.mood.clone(), thought: b.thought.clone(), say: b.say.clone() })
+    }
+    out
+}
+
+/// Run one rehearsal: parse the last session from the live log, ask the judge model and
+/// write the report to `rehearsal/<stamp>.md`. Nothing is applied automatically — the
+/// report is a set of proposals the owner reviews. With `dry` the prompt is printed and
+/// no model is called. Returns 0 on success, 2 with no beats, 3 when the judge returns
+/// nothing, 4 when the report cannot be written.
+pub fn run(log_path: str, dry: bool, model_id: str) -> u8 needs { http.Client, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let log = try { std.sys.Fs.read_text(log_path)? } catch { _ => "" }
+    let beats = parse_beats(log)
+    let picked = last_beats(beats, MAX_BEATS)
+    let prompt = judge_prompt(picked.clone())
+    std.sys.Stdio.write_out("rehearse: ${picked.len()} beats from the last session\n") catch { _ => () }
+    if dry {
+        std.sys.Stdio.write_out("${prompt}\n") catch { _ => () }
+        return 0u8
+    }
+    if picked.len() == 0u64 {
+        std.sys.Stdio.write_out("rehearse: no beats to review (run a scene live first)\n") catch { _ => () }
+        return 2u8
+    }
+    let verdict = try { blood_live.brain.opencode_reply_model(judge_system(), prompt, model_id)? } catch { _ => "" }
+    if verdict.len() == 0u64 {
+        std.sys.Stdio.write_out("rehearse: judge model returned nothing\n") catch { _ => () }
+        return 3u8
+    }
+    let dcmd = std.sys.command("/bin/date")
+    std.sys.arg(mut dcmd, "+%Y%m%d-%H%M%S")
+    let dout = try { std.sys.Process.run(dcmd)? } catch { _ => return 4u8 }
+    let stamp = dout.stdout.trim()
+    std.sys.Fs.create_dir(REHEARSAL_DIR) catch { _ => () }
+    let header = "# Rehearsal report — ${stamp}\n\nProposals only: nothing here is applied automatically. Review it, then copy what you like into `scenes.txt` / the show files.\n\n"
+    let appendix = "\n\n---\n\n## Appendix — beats reviewed\n\n${prompt}\n"
+    let report = "${header}${verdict}${appendix}"
+    let wrote = try { std.sys.write_text("${REHEARSAL_DIR}/${stamp}.md", report)?; true } catch { _ => false }
+    if !wrote {
+        std.sys.Stdio.write_out("rehearse: could not write the report\n") catch { _ => () }
+        return 4u8
+    }
+    std.sys.Stdio.write_out("rehearse: report written to ${REHEARSAL_DIR}/${stamp}.md\n") catch { _ => () }
+    0u8
+}
+
+/// Runtime reports stay local: they quote on-air lines and may mention viewer names.
+pub const REHEARSAL_DIR: str = "rehearsal"
+
+/// Most beats handed to the judge in one rehearsal.
+pub const MAX_BEATS: u64 = 60u64
