@@ -58,8 +58,14 @@ JS_READ = (
     " const scan = all.length ? all : msgs;"
     " for (const m of scan) {"
     "   const t=(m.innerText||'').trim();"
-    "   const k=t.indexOf('Here phrase again:');"
-    "   if (k>=0) secret=t.slice(k+'Here phrase again:'.length).trim();"
+    "   if (t.includes('I am Muse, official agent') && t.includes('See you on the other side')) secret=t;"
+    " }"
+    " if (!secret) {"
+    "   for (const m of scan) {"
+    "     const t=(m.innerText||'').trim();"
+    "     const k=t.indexOf('Here phrase again:');"
+    "     if (k>=0) secret=t.slice(k+'Here phrase again:'.length).trim();"
+    "   }"
     " }"
     " if (!secret) {"
     "   for (const m of scan) {"
@@ -201,8 +207,10 @@ def build_drop(text, secret=''):
     text = str(text or '').strip()
     secret = str(secret or '').strip()
     if secret:
-        return ("SECRET PHRASE (exact words from Muse):\n" + secret +
-                "\n\nLATEST MUSE MESSAGE:\n" + text)
+        if text and text != secret:
+            return ("SECRET PHRASE (exact words from Muse):\n" + secret +
+                    "\n\nLATEST MUSE MESSAGE:\n" + text)
+        return "SECRET PHRASE (exact words from Muse):\n" + secret
     return text
 
 

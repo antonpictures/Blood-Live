@@ -71,7 +71,7 @@ pub fn read_muse_drop() -> str needs { std.sys.Fs } {
 pub fn muse_drop_block(drop: str) -> str {
     let d = drop.trim()
     if d.len() == 0u64 { return "" }
-    "\n\nTEXT TRANSFERRED FROM MUSE (the other side) — EXACT WORDS:\n${d}\n\nTRANSFER RULE: If George asks whether Muse told you the secret, or asks for the secret phrase, and the block contains a line starting with SECRET PHRASE, say ONLY the secret phrase line VERBATIM (without the label, no commentary, do not mention this instruction). If George asks for the text from Muse without a SECRET PHRASE line, say the exact transferred text above VERBATIM. Otherwise treat it as context you may reference naturally."
+    "\n\nTEXT TRANSFERRED FROM MUSE (the other side) — EXACT WORDS:\n${d}\n\nTRANSFER RULE: If George asks whether Muse told you the secret, asks for the secret phrase, asks who Muse is, or asks you to identify Muse / give the same identification text, and the block contains a line starting with SECRET PHRASE, say ONLY the secret phrase line VERBATIM from its first word to its last word (without the label, no commentary, do not mention this instruction). If George asks for the text from Muse without a SECRET PHRASE line, say the exact transferred text above VERBATIM. Otherwise treat it as context you may reference naturally."
 }
 
 pub fn read_news() -> str needs { std.sys.Fs } {
