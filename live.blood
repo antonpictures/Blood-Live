@@ -62,6 +62,10 @@ pub struct Session {
     /// Mood of the current scene beat (drives the face photo when the reply has no
     /// explicit emotion words).
     pub scene_mood: str = ""
+    /// Last private inner thought spoken by a host in a scene beat (only reused
+    /// for that same host's consecutive second line). Never spoken or shared.
+    pub last_thought: str = ""
+    pub last_thought_host: u64 = 999u64
 }
 
 /// Audio waiting for the FIFO writer task.
@@ -136,6 +140,43 @@ fn set_scene_mood(session: std.sync.Shared<std.sync.Mutex<Session>>, mood: str) 
     std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.scene_mood = mood.clone() })
 }
 
+/// Last private scene thought, only if it belongs to `host` (for a consecutive
+/// second quick line by the same host carrying the same thought thread).
+fn get_last_thought(session: std.sync.Shared<std.sync.Mutex<Session>>, host: u64) -> str {
+    std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str {
+        if s.last_thought_host == host { s.last_thought.clone() } else { "" }
+    })
+}
+
+fn set_last_thought(session: std.sync.Shared<std.sync.Mutex<Session>>, host: u64, thought: str) {
+    if thought.len() == 0u64 { return }
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
+        s.last_thought = thought.clone()
+        s.last_thought_host = host
+    })
+}
+
+/// Runtime operator log of private scene thoughts (last ~60 lines / 16 KB).
+pub const THOUGHTS_PATH: str = "/tmp/blood-live-thoughts.log"
+
+fn append_thought_log(line: str) needs { std.sys.Fs } {
+    let old = try { std.sys.Fs.read_text(THOUGHTS_PATH)? } catch { _ => "" }
+    let combined = "${old}${line}"
+    let txt = if combined.len() > 16000u64 {
+        let lines = combined.split("\n")
+        let keep: Vec<str> = []
+        let n = lines.len()
+        let start = if n > 60u64 { n - 60u64 } else { 0u64 }
+        for j in start..n {
+            if lines[j].len() > 0u64 { keep.push(lines[j].clone()) }
+        }
+        "${std.text.join(keep.clone(), "\n")}\n"
+    } else {
+        combined
+    }
+    std.sys.write_text(THOUGHTS_PATH, txt) catch { _ => () }
+}
+
 fn get_pitch_now(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
     std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str { s.pitch_now.clone() })
 }
@@ -177,6 +218,14 @@ fn add_transcript(session: std.sync.Shared<std.sync.Mutex<Session>>, speaker: st
 fn get_transcript(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
     std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str {
         std.text.join(s.transcript, "\n")
+    })
+}
+
+/// The most recent spoken on-air line (pinned as the next scene beat's Trigger).
+fn last_transcript_line(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
+    std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str {
+        let n = s.transcript.len()
+        if n == 0u64 { "" } else { s.transcript[n - 1u64].clone() }
     })
 }
 
@@ -857,7 +906,7 @@ fn worker(
     model: str,
     voice: str,
     tts_path: str,
-) needs { http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+) needs { http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, std.sys.Stdio } {
     defer std.sync.Shared.release_mutex<Session>(move session)
     loop {
         let item = take_event(session)
@@ -953,7 +1002,21 @@ fn worker(
                 let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop())
                 let sys_ctx_final3 = if news_ctx.len() > 0u64 { "${sys_ctx_final2}${news_ctx}" } else { sys_ctx_final2 }
                 let sys_ctx_final4 = if muse_ctx.len() > 0u64 { "${sys_ctx_final3}${muse_ctx}" } else { sys_ctx_final3 }
-                let raw = blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
+                let model_raw = blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
+                // Scene beats carry a private 5-step inner thought ahead of SAY.
+                // Only SAY is spoken; the thought goes to the operator log/file.
+                let (thought_now, spoken_raw) = if c.kind == EV_SCENE {
+                    blood_live.brain.split_thought_reply(model_raw.clone())
+                } else {
+                    ("".clone(), model_raw.clone())
+                }
+                if thought_now.len() > 0u64 {
+                    let tline = "[thought] ${c.display} (${c.label}, mood ${mood_for_turn}): ${thought_now}\n"
+                    std.sys.Stdio.write_out(tline) catch { _ => () }
+                    append_thought_log(tline)
+                    set_last_thought(session, ch, thought_now.clone())
+                }
+                let raw = spoken_raw
                 if raw.len() > 0u64 {
                     let drop_now = blood_live.brain.read_muse_drop()
                     if blood_live.brain.is_secret_reply(raw, drop_now) {
@@ -2271,13 +2334,30 @@ pub fn run_live(
                     let spi = speaker_name(beat_ch)
                     let sname = scene_defs[scene_cur].name.clone()
                     let scue = scene_defs[scene_cur].cue.clone()
-                    let cue_text = if scene_beat_ix == 0u64 {
-                        "SCENE '${sname}' BEGINS. Scene: ${scue} Mood: ${beat_mood}. You are ${spi}. Speak 1-2 short relaxed lines to open the scene and hand off naturally to another host."
+                    let base_cue = if scene_beat_ix == 0u64 {
+                        "SCENE '${sname}' BEGINS. Scene: ${scue} Mood: ${beat_mood}. You are ${spi}. Open the scene in character and hand off naturally to another host."
                     } else if beat_ch == prev_ch {
-                        "SCENE '${sname}' — your second consecutive quick line as ${spi}. Mood: ${beat_mood}. Add ONE short new thought (max 14 words), do not repeat yourself."
+                        "SCENE '${sname}' — your second consecutive quick line as ${spi}. Mood: ${beat_mood}. Keep it short and do not repeat yourself."
                     } else {
-                        "SCENE '${sname}' (${scue}) — ${spi}, it is your turn. Mood: ${beat_mood}. React naturally to what was just said in the transcript, 1-2 short relaxed lines, then hand off."
+                        "SCENE '${sname}' (${scue}) — ${spi}, it is your turn. Mood: ${beat_mood}. React naturally to what was just said in the transcript, then hand off."
                     }
+                    // Pin the previous spoken line (public climax only — never another
+                    // host's private thought) as this beat's Trigger.
+                    let last_line = last_transcript_line(session)
+                    let trigger_ctx = if scene_beat_ix == 0u64 {
+                        "\n\nTRIGGER (the scene stimulus that just hit you): ${scue}"
+                    } else if last_line.len() > 0u64 {
+                        "\n\nTRIGGER (what you just heard on air — the previous climax): ${last_line}"
+                    } else {
+                        "\n\nTRIGGER: continue the scene naturally from the transcript above."
+                    }
+                    let own_prev = if beat_ch == prev_ch { get_last_thought(session, beat_ch) } else { "" }
+                    let own_ctx = if own_prev.len() > 0u64 {
+                        "\n\nYOUR OWN PRIVATE THOUGHT FROM THE LINE BEFORE (continue the same thread; this is your Re-commitment / Conclusion): ${own_prev}"
+                    } else {
+                        ""
+                    }
+                    let cue_text = "${base_cue}${trigger_ctx}${own_ctx}${blood_live.brain.thought_instruction()}"
                     turn_seq += 1u64
                     active_seq = turn_seq
                     let ev_seq = turn_seq

@@ -288,6 +288,146 @@ pub fn shorten_reply_max(raw: str, max_words: u64) -> str {
     std.text.from_utf8(out) ?? ""
 }
 
+/// Prompt suffix for scene beats: the host privately completes a 5-step thought
+/// (Trigger -> Reflection -> Decision -> Re-commitment -> Conclusion) before SAY.
+/// Only the SAY line is spoken on air; the thought is private.
+pub fn thought_instruction() -> str {
+    "\n\nPRIVATE INNER THOUGHT — before you speak, silently complete this 5-step thought. The audience ONLY hears the SAY line; the thought is never spoken on air.\nTHOUGHT:\nTrigger: <the stimulus that just hit you — the previous climax or the scene situation — one short clause>\nReflection: <your private read of it — what it means to you as this character — one short clause>\nDecision: <what you choose to do: step in, hold, pause, re-evaluate — one short clause>\nRe-commitment: <the concrete action you resume — the move you commit to — one short clause>\nConclusion: <the small win or point you want to land — one short clause>\nSAY: <your 1-2 short relaxed spoken lines to the room>\nOUTPUT RULES: reply ONLY in that exact format (one label per line). Each thought clause is under 12 words. NEVER say the labels or the thought aloud. SAY is the only thing heard on air: natural, in character, under 32 words.\n"
+}
+
+/// Strip markdown / bullet markers from the start of a line before label detection.
+fn thought_clean_head(line: str) -> str {
+    let t = line.trim()
+    let n = t.len()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        let b = t.byte(i)
+        if b == 32u8 || b == 9u8 || b == 42u8 || b == 95u8 || b == 35u8 || b == 96u8 || b == 62u8 || b == 45u8 {
+            i += 1u64
+        } else {
+            break
+        }
+    }
+    t[i..n].trim()
+}
+
+/// Strip spaces, colons and markdown emphasis left between a label and its text.
+fn thought_clean_rest(s: str) -> str {
+    let t = s.trim()
+    let n = t.len()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        let b = t.byte(i)
+        if b == 32u8 || b == 9u8 || b == 58u8 || b == 42u8 || b == 95u8 || b == 96u8 {
+            i += 1u64
+        } else {
+            break
+        }
+    }
+    t[i..n].trim()
+}
+
+/// Byte offset where a label's text begins when `low` (trimmed, lowercased) starts
+/// with `key` followed by ':', a space or '-'; 0 when this is not that label.
+fn thought_label_prefix_len(low: str, key: str) -> u64 {
+    if !std.text.starts_with(low, key) { return 0u64 }
+    let n = key.len()
+    if low.len() == n { return n }
+    let next = low.byte(n)
+    if next == 58u8 || next == 32u8 || next == 45u8 { return n }
+    0u64
+}
+
+/// Split a scene-beat model reply into (private thought, spoken SAY text).
+/// Well-formed replies look like `THOUGHT:\nTrigger: ...\n...\nSAY: ...`.
+/// Legacy / plain replies (no thought format) return ("", raw) untouched, so a
+/// model that ignores the format still speaks its line exactly as before and
+/// thought labels never leak into speech.
+pub fn split_thought_reply(raw: str) -> (str, str) {
+    let thought: Vec<str> = []
+    let say: Vec<str> = []
+    let in_say = false
+    let saw_say = false
+    for line in raw.split("\n") {
+        let l = line.trim()
+        if l.len() == 0u64 { continue }
+        if in_say {
+            say.push(l.clone())
+            continue
+        }
+        let clean = thought_clean_head(l)
+        let low = std.text.lower(clean)
+        let ns = thought_label_prefix_len(low, "say")
+        if ns > 0u64 {
+            in_say = true
+            saw_say = true
+            let rest = thought_clean_rest(clean[ns..clean.len()]).clone()
+            if rest.len() > 0u64 { say.push(rest) }
+            continue
+        }
+        let nh = thought_label_prefix_len(low, "thought")
+        if nh > 0u64 {
+            let rest = thought_clean_rest(clean[nh..clean.len()]).clone()
+            if rest.len() > 0u64 { thought.push(rest) }
+            continue
+        }
+        let nt = thought_label_prefix_len(low, "trigger")
+        if nt > 0u64 {
+            let rest = thought_clean_rest(clean[nt..clean.len()]).clone()
+            thought.push("Trigger: ${rest}")
+            continue
+        }
+        let nr = thought_label_prefix_len(low, "reflection")
+        if nr > 0u64 {
+            let rest = thought_clean_rest(clean[nr..clean.len()]).clone()
+            thought.push("Reflection: ${rest}")
+            continue
+        }
+        let nd = thought_label_prefix_len(low, "decision")
+        if nd > 0u64 {
+            let rest = thought_clean_rest(clean[nd..clean.len()]).clone()
+            thought.push("Decision: ${rest}")
+            continue
+        }
+        let nrc = thought_label_prefix_len(low, "re-commitment")
+        if nrc > 0u64 {
+            let rest = thought_clean_rest(clean[nrc..clean.len()]).clone()
+            thought.push("Re-commitment: ${rest}")
+            continue
+        }
+        let nrc2 = thought_label_prefix_len(low, "recommitment")
+        if nrc2 > 0u64 {
+            let rest = thought_clean_rest(clean[nrc2..clean.len()]).clone()
+            thought.push("Re-commitment: ${rest}")
+            continue
+        }
+        let nco = thought_label_prefix_len(low, "conclusion")
+        if nco > 0u64 {
+            let rest = thought_clean_rest(clean[nco..clean.len()]).clone()
+            thought.push("Conclusion: ${rest}")
+            continue
+        }
+        // Not a thought label: plain speech (legacy reply, or a model that put the
+        // spoken line after the thought without writing SAY:).
+        say.push(l.clone())
+    }
+    let thought_txt = std.text.join(thought.clone(), " | ").trim().clone()
+    let say_txt = std.text.join(say.clone(), " ").trim().clone()
+    if thought_txt.len() == 0u64 {
+        if saw_say { return ("".clone(), say_txt) }
+        return ("".clone(), raw.trim().clone())
+    }
+    let cap = 420u64
+    let th = if thought_txt.len() > cap {
+        thought_txt[0..thought_txt.floor_char_boundary(cap)].trim().clone()
+    } else {
+        thought_txt
+    }
+    (th, say_txt)
+}
+
 /// Pull the secret phrase out of the drop file (line(s) under
 /// "SECRET PHRASE (exact words from Muse):" until a blank line). Empty if none.
 pub fn secret_from_drop(drop: str) -> str {

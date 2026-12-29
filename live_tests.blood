@@ -356,3 +356,86 @@ test "extract_wave_target reads say hi / wave phrases and trims fillers" {
     assert blood_live.live.extract_wave_target("say hello @Catherine!") == "Catherine"
     assert blood_live.live.extract_wave_target("what is the price of the suit") == ""
 }
+
+test "thought_instruction names all five inner-thought steps and keeps them private" {
+    let ins = blood_live.brain.thought_instruction()
+    assert ins.contains("Trigger:")
+    assert ins.contains("Reflection:")
+    assert ins.contains("Decision:")
+    assert ins.contains("Re-commitment:")
+    assert ins.contains("Conclusion:")
+    assert ins.contains("SAY:")
+    assert ins.contains("PRIVATE")
+    assert ins.contains("NEVER say the labels")
+}
+
+test "split_thought_reply separates the private thought from the spoken SAY line" {
+    let raw = "THOUGHT:\nTrigger: ICEMAN just dared me to defend the three-piece.\nReflection: He is needling the formality, not the cut.\nDecision: Concede the sneaker, defend the shoulder.\nRe-commitment: Lean in and pitch the suit.\nConclusion: Land one line that wins the room.\nSAY: Three-piece stays, chat."
+    let (th, sp) = blood_live.brain.split_thought_reply(raw)
+    assert sp == "Three-piece stays, chat."
+    assert th.contains("Trigger: ICEMAN just dared me")
+    assert th.contains("Reflection: He is needling")
+    assert th.contains("Decision: Concede")
+    assert th.contains("Re-commitment: Lean in")
+    assert th.contains("Conclusion: Land one line")
+    assert !sp.contains("Trigger")
+    assert !sp.contains("THOUGHT")
+}
+
+test "split_thought_reply handles markdown bold labels and multi-line SAY" {
+    let raw = "**THOUGHT:**\n**Trigger:** the room went quiet\n**Reflection:** they want a straight answer\n**Decision:** answer honestly\n**Re-commitment:** lean in\n**Conclusion:** earn the trust\n**SAY:** First line here.\nSecond line here."
+    let (th, sp) = blood_live.brain.split_thought_reply(raw)
+    assert sp == "First line here. Second line here."
+    assert th.contains("Trigger: the room went quiet")
+    assert th.contains("Conclusion: earn the trust")
+    assert !sp.contains("**")
+    assert !sp.contains("Trigger")
+}
+
+test "split_thought_reply never leaks labels into speech when SAY is missing" {
+    let raw = "Trigger: hard question\nReflection: careful now\nDecision: answer it\nRe-commitment: steady voice\nConclusion: keep trust\nI will answer that straight."
+    let (th, sp) = blood_live.brain.split_thought_reply(raw)
+    assert sp == "I will answer that straight."
+    assert th.contains("Trigger: hard question")
+    assert !sp.contains("Reflection")
+    assert !sp.contains("Conclusion")
+}
+
+test "split_thought_reply returns empty speech for a thought-only reply" {
+    let raw = "THOUGHT:\nTrigger: x\nReflection: y\nDecision: z\nRe-commitment: a\nConclusion: b"
+    let (th, sp) = blood_live.brain.split_thought_reply(raw)
+    assert th.len() > 0u64
+    assert sp == ""
+}
+
+test "split_thought_reply passes a plain legacy reply through untouched" {
+    let raw = "Good evening chat, ICEMAN here and happy to be on air with you all."
+    let (th, sp) = blood_live.brain.split_thought_reply(raw)
+    assert th == ""
+    assert sp == raw
+    let (th2, sp2) = blood_live.brain.split_thought_reply("")
+    assert th2 == ""
+    assert sp2 == ""
+}
+
+test "split_thought_reply accepts Recommitment spelling and caps the thought" {
+    let short = "THOUGHT:\nTrigger: a\nReflection: b\nDecision: c\nRecommitment: d\nConclusion: e\nSAY: hello there"
+    let (th, sp) = blood_live.brain.split_thought_reply(short)
+    assert sp == "hello there"
+    assert th.contains("Re-commitment: d")
+    let huge: Vec<str> = []
+    let t: Vec<str> = []
+    huge.push("THOUGHT:")
+    t.push("Trigger: ")
+    for _ in 0..80u64 { t.push("word ") }
+    huge.push(std.text.join(t.clone(), " ").trim().clone())
+    huge.push("Reflection: b")
+    huge.push("Decision: c")
+    huge.push("Re-commitment: d")
+    huge.push("Conclusion: e")
+    huge.push("SAY: still short")
+    let big = std.text.join(huge.clone(), "\n")
+    let (th2, sp2) = blood_live.brain.split_thought_reply(big)
+    assert th2.len() <= 420u64
+    assert sp2 == "still short"
+}

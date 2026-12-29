@@ -412,3 +412,18 @@ address first, own voice/card, no shortening). `muse_tab_bridge.py` extracts the
 `I am Muse, official agent...` when present. Hosts are also instructed (STATION_NOTE, muse_drop_block,
 `muse_memory.md`) to stay honest: each host is its own awareness; the bridge transfers text only and hosts
 never claim to be Muse.
+
+### Scene inner thought (private 5-step beat)
+Every scene beat now runs a private 5-step inner thought **before** the spoken line, generated in the
+same model call (no extra request, no extra TTS): `Trigger` (the previous on-air climax or the scene
+cue) → `Reflection` (the character's private read) → `Decision` (step in / hold / re-evaluate) →
+`Re-commitment` (the concrete move) → `Conclusion` (the small win) → `SAY:` (the only line heard on air).
+`brain.blood thought_instruction()` appends the format to the scene cue; `split_thought_reply(raw)`
+returns `(thought, say)` and tolerates markdown bold labels, `Recommitment` spelling, multi-line SAY and
+legacy plain replies (which pass through untouched). `live.blood` pins the last spoken transcript line as
+the next beat's `TRIGGER (what you just heard on air — the previous climax)`; only public spoken lines
+cross hosts (never private thoughts). A same-host consecutive second line gets its own previous thought
+back to continue the thread. The thought is logged as `[thought] HOST (scene, mood): Trigger: … | …`
+and appended to `/tmp/blood-live-thoughts.log` (last ~60 lines); only `SAY` goes to captions, transcript,
+TTS and face. A thought-only reply with no SAY falls back to the normal fallback line instead of leaking
+labels. 91/91 Blood tests.
