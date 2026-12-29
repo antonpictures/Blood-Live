@@ -129,10 +129,12 @@ class MuseBridge:
                  log_path=LOG_PATH, poll_s=5.0, cooldown_s=20.0, max_words=40,
                  guest_every_s=0.0, guest_at=None, reasoning_effort='low', http_timeout=45.0,
                  opencode_url=OPENCODE_URL, opencode_token='', opencode_session='',
-                 fallback_model=FALLBACK_MODEL, drop_path=DROP_PATH, ask_path=ASK_PATH, allow_opencode_fallback=False):
+                 fallback_model=FALLBACK_MODEL, drop_path=DROP_PATH, ask_path=ASK_PATH, allow_opencode_fallback=False,
+                 meta_key_file=META_KEY_PATH):
         self.connector_url = connector_url.rstrip('/')
         self.connector_key = connector_key
         self.meta_key = meta_key
+        self.meta_key_file = Path(meta_key_file)
         self.meta_url = meta_url
         self.opencode_url = opencode_url
         self.opencode_token = opencode_token
@@ -301,6 +303,17 @@ class MuseBridge:
             f"{ask}"
         )
 
+    def _refresh_meta_key(self):
+        """Re-read the Meta key file on every reply so adding the key file works without restart."""
+        try:
+            if self.meta_key_file.exists():
+                fresh = self.meta_key_file.read_text(errors='replace').strip()
+                if fresh:
+                    self.meta_key = fresh
+        except Exception:
+            pass
+        return self.meta_key
+
     def _call_meta(self, messages):
         """POST to Meta Model API. Returns (content, usage, latency_ms, raw_model)."""
         body = {
@@ -405,6 +418,7 @@ class MuseBridge:
         if not ok:
             self._log_event({'type': 'skip', 'reason': why, 'trigger': reason})
             return None
+        self._refresh_meta_key()
         if not self.meta_key and not (self.allow_opencode_fallback and self.opencode_token):
             self.last_error = 'missing meta api key'
             self._log_event({'type': 'error', 'error': 'missing_meta_api_key', 'trigger': reason})
@@ -587,6 +601,7 @@ class MuseBridge:
         return ''
 
     def run_forever(self):
+        self._refresh_meta_key()
         self._say(f'started: connector={self.connector_url} model={self.model} poll={self.poll_s}s cooldown={self.cooldown_s}s max_words={self.max_words}')
         if not self.meta_key:
             if self.allow_opencode_fallback and self.opencode_token:
@@ -655,6 +670,7 @@ def main():
         connector_url=args.connector_url,
         connector_key=load_text(args.connector_key_file),
         meta_key=load_text(args.meta_key_file),
+        meta_key_file=args.meta_key_file,
         meta_url=args.api_url,
         model=args.model,
         memory_path=args.memory,

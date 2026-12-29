@@ -242,6 +242,21 @@ def main():
         log5 = (tmp / 'bridge5.jsonl').read_text()
         assert 'missing_meta_api_key' in log5 and 'should-not-be-used' not in log5
 
+        # 9) Meta API key added later (file appears) is picked up without restarting
+        keyf = tmp / 'meta_key.txt'
+        keyf.write_text('')
+        b6 = MB.MuseBridge(
+            connector_url=conn_url, connector_key=CONN_KEY, meta_key='',
+            meta_key_file=str(keyf),
+            meta_url=meta_url + '/v1/chat/completions', model='muse-spark-1.3',
+            memory_path=mem, state_path=tmp / 'state6.json', log_path=tmp / 'bridge6.jsonl',
+            cooldown_s=20.0, max_words=40, drop_path=drop, ask_path=tmp / 'ask6.txt',
+        )
+        assert b6.reply_to('hey_muse', 'no key yet', now=3000.0) is None
+        keyf.write_text(META_KEY)
+        r6 = b6.reply_to('hey_muse', 'key is here now', now=3100.0)
+        assert r6 is not None and r6.get('sent_to_show') is True, 'late key file was not picked up'
+
         # clean up stop flag so a real run is not stuck paused
         try:
             if Path('/tmp/blood-live-muse-stopped').exists():
