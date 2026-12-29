@@ -56,14 +56,24 @@ test "parse_event_line rejects junk" {
     assert blood_live.live.parse_event_line("1700000000000|unknown|a|b").is_none()
 }
 
-test "next_pending_event greets joins first (even behind owner chat) and merges a burst" {
+test "next_pending_event handles owner and comments before a settle-able join burst" {
     let pending: Vec<blood_live.live.ViewerEvent> = []
     pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_OWNER, handle: "igeorgeanton", display: "George", text: "hello", label: "", count: 0u64, ts_ms: 900u64 })
     pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_COMMENT, handle: "c", display: "c", text: "hi", label: "", count: 0u64, ts_ms: 950u64 })
     pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_JOIN, handle: "a", display: "Alice", text: "", label: "joined the LIVE", count: 0u64, ts_ms: 1000u64 })
     pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_JOIN, handle: "b", display: "Bob", text: "", label: "joined the LIVE", count: 0u64, ts_ms: 1200u64 })
-    let first = blood_live.live.next_pending_event(mut pending)
+    let first = blood_live.live.next_pending_event(mut pending, true)
     match first {
+        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_OWNER && ev.text == "hello" }
+        Option.None => { assert false }
+    }
+    let second = blood_live.live.next_pending_event(mut pending, true)
+    match second {
+        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_COMMENT && ev.text == "hi" }
+        Option.None => { assert false }
+    }
+    let third = blood_live.live.next_pending_event(mut pending, true)
+    match third {
         Option.Some(ev) => {
             assert ev.kind == blood_live.live.EV_JOIN
             assert ev.display == "Alice, Bob"
@@ -71,17 +81,33 @@ test "next_pending_event greets joins first (even behind owner chat) and merges 
         }
         Option.None => { assert false }
     }
-    let second = blood_live.live.next_pending_event(mut pending)
-    match second {
+    assert pending.len() == 0u64
+}
+
+test "next_pending_event holds joins while the join greeting is cooling down" {
+    let pending: Vec<blood_live.live.ViewerEvent> = []
+    pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_JOIN, handle: "a", display: "Alice", text: "", label: "joined the LIVE", count: 0u64, ts_ms: 1000u64 })
+    pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_COMMENT, handle: "c", display: "c", text: "hi", label: "", count: 0u64, ts_ms: 1100u64 })
+    let held = blood_live.live.next_pending_event(mut pending, false)
+    match held {
         Option.Some(ev) => { assert ev.kind == blood_live.live.EV_COMMENT && ev.text == "hi" }
         Option.None => { assert false }
     }
-    let third = blood_live.live.next_pending_event(mut pending)
-    match third {
-        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_OWNER && ev.text == "hello" }
+    let joined = blood_live.live.next_pending_event(mut pending, true)
+    match joined {
+        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_JOIN }
         Option.None => { assert false }
     }
     assert pending.len() == 0u64
+}
+
+test "wants_host catches noisy owner directions without switching on passing mentions" {
+    assert blood_live.live.wants_host("Bringa Susan.", "susan", "susan dell")
+    assert blood_live.live.wants_host("Susan.", "susan", "susan dell")
+    assert blood_live.live.wants_host("where is Susan", "susan", "susan dell")
+    assert blood_live.live.wants_host("Can we get Benji in here", "benji", "benji brox")
+    assert !blood_live.live.wants_host("Amodei has to go", "dario", "amodei")
+    assert !blood_live.live.wants_host("Play the intro", "susan", "susan dell")
 }
 
 test "addresses_host only fires on vocatives and commands, not mentions" {

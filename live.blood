@@ -37,7 +37,9 @@ pub const EV_LOOK: u64 = 12u64
 /// for the viewer to answer; any new activity resets the wait.
 pub const HOLD_FRAMES: u64 = 360u64
 /// Consecutive joins within this window are greeted in one line.
-pub const JOIN_BURST_MS: u64 = 2500u64
+pub const JOIN_BURST_MS: u64 = 6000u64
+/// Minimum gap between join greetings so a wave of joins settles into one warm hello.
+pub const JOIN_GREET_GAP_FRAMES: u64 = 600u64
 pub const MAX_JOIN_NAMES: u64 = 4u64
 pub const MAX_PENDING_EVENTS: u64 = 30u64
 
@@ -810,6 +812,25 @@ fn speaker_name(ch: u64) -> str {
 /// True when George is actually addressing a host by name (vocative / command),
 /// not merely mentioning a name in passing. Keeps "Amodei has to go..." from
 /// switching hosts while still catching "Hey Dario", "ask Benji", "Dario?" etc.
+/// Owner directing a host by name anywhere in a short command: "Bringa Susan",
+/// "Susan.", "where is Susan", "get Benji". Unlike addresses_host this tolerates
+/// speech-to-text noise before the name and does not require a vocative.
+pub fn wants_host(text: str, name: str, alias: str) -> bool {
+    let low = std.text.lower(text.trim())
+    if low.len() == 0u64 { return false }
+    let names = [name.clone(), alias.clone()]
+    for nm in names {
+        if nm.len() == 0u64 { continue }
+        let pos = try { std.text.find(low, nm)? } catch { _ => u64.MAX }
+        if pos == u64.MAX { continue }
+        if low.split(" ").len() <= 3u64 { return true }
+        for v in ["bring", "come", "wake", "where is", "where's", "get ", "let ", "switch", "talk to", "give me", "i want", "i need ", "over to"] {
+            if std.text.contains(low, v) { return true }
+        }
+    }
+    false
+}
+
 pub fn addresses_host(text: str, name: str, alias: str) -> bool {
     let low = std.text.lower(text.trim())
     if low.len() == 0u64 { return false }
@@ -1360,9 +1381,9 @@ fn first_kind(pending: Vec<ViewerEvent>, kind: u64) -> u64 {
     u64.MAX
 }
 
-/// Pick the next interaction to answer: written lines first, then joins (so new
-/// viewers are greeted right away), then comments, then owner chat, then the rest.
-fn next_pending_event(mut pending: Vec<ViewerEvent>) -> Option<ViewerEvent> {
+/// Pick the next interaction to answer: written lines first, then the owner, then
+/// comments, then joins (joins are coalesced and paced so a wave never starves chat).
+fn next_pending_event(mut pending: Vec<ViewerEvent>, allow_join: bool) -> Option<ViewerEvent> {
     if pending.len() == 0u64 { return Option.None }
     let admin_ix = first_kind(pending, EV_ADMIN)
     if admin_ix < pending.len() {
@@ -1382,9 +1403,11 @@ fn next_pending_event(mut pending: Vec<ViewerEvent>) -> Option<ViewerEvent> {
         if ev is .Some(e) { return Option.Some { value: e } }
         return Option.None
     }
-    let join_ix = first_kind(pending, EV_JOIN)
-    if join_ix < pending.len() {
-        return Option.Some { value: pop_join_burst(mut pending, join_ix) }
+    let owner_ix = first_kind(pending, EV_OWNER)
+    if owner_ix < pending.len() {
+        let ev = pending.try_remove(owner_ix)
+        if ev is .Some(e) { return Option.Some { value: e } }
+        return Option.None
     }
     let comment_ix = first_kind(pending, EV_COMMENT)
     if comment_ix < pending.len() {
@@ -1392,11 +1415,9 @@ fn next_pending_event(mut pending: Vec<ViewerEvent>) -> Option<ViewerEvent> {
         if ev is .Some(e) { return Option.Some { value: e } }
         return Option.None
     }
-    let owner_ix = first_kind(pending, EV_OWNER)
-    if owner_ix < pending.len() {
-        let ev = pending.try_remove(owner_ix)
-        if ev is .Some(e) { return Option.Some { value: e } }
-        return Option.None
+    let join_ix = first_kind(pending, EV_JOIN)
+    if join_ix < pending.len() && allow_join {
+        return Option.Some { value: pop_join_burst(mut pending, join_ix) }
     }
     let ev = pending.try_remove(0u64)
     ev
@@ -1680,6 +1701,7 @@ pub fn run_live(
         let promo_paused = false
         let promo_until: u64 = 0u64
         let next_chatter: u64 = 0u64
+        let next_join_greet: u64 = 0u64
         let next_comment: u64 = 0u64
         let chat_ix: u64 = 0u64
         let pending_events: Vec<ViewerEvent> = []
@@ -2707,9 +2729,10 @@ pub fn run_live(
                         Option.None
                     }
                 } else {
-                    next_pending_event(mut pending_events)
+                    next_pending_event(mut pending_events, i >= next_join_greet)
                 }
                 if chosen_opt is .Some(ev) {
+                    if ev.kind == EV_JOIN { next_join_greet = i + JOIN_GREET_GAP_FRAMES }
                     if ev.kind == EV_OWNER && scene_active {
                         scene_active = false
                         scene_paused = false
@@ -2728,13 +2751,13 @@ pub fn run_live(
                         if benji_live { next_chatter = i + 900u64 }
                         // Radio-show directing: George addresses who should speak. "Hey Benji..."
                         // brings Benji out / lets him answer; "Hey ICEMAN..." brings ICEMAN back.
-                        let addr_benji = addresses_host(ev.text, "benji", "benji brox")
-                        let addr_iceman = addresses_host(ev.text, "iceman", "ice man")
-                        let addr_dario = addresses_host(ev.text, "dario", "amodei")
-                        let addr_susan = addresses_host(ev.text, "susan", "susan dell")
-                        let addr_muse = addresses_host(ev.text, "muse", "muse ai")
-                        let addr_bishop = addresses_host(ev.text, "bishop", "bishop oracle")
-                        let addr_glimmer = addresses_host(ev.text, "glimmer", "muse glimmer")
+                        let addr_benji = addresses_host(ev.text, "benji", "benji brox") || wants_host(ev.text, "benji", "benji brox")
+                        let addr_iceman = addresses_host(ev.text, "iceman", "ice man") || wants_host(ev.text, "iceman", "ice man")
+                        let addr_dario = addresses_host(ev.text, "dario", "amodei") || wants_host(ev.text, "dario", "amodei")
+                        let addr_susan = addresses_host(ev.text, "susan", "susan dell") || wants_host(ev.text, "susan", "susan dell")
+                        let addr_muse = addresses_host(ev.text, "muse", "muse ai") || wants_host(ev.text, "muse", "muse ai")
+                        let addr_bishop = addresses_host(ev.text, "bishop", "bishop oracle") || wants_host(ev.text, "bishop", "bishop oracle")
+                        let addr_glimmer = addresses_host(ev.text, "glimmer", "muse glimmer") || wants_host(ev.text, "glimmer", "muse glimmer")
                         let want_benji = addr_benji && !addr_iceman && !addr_dario && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
                         let want_iceman = addr_iceman && !addr_benji && !addr_dario && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
                         let want_dario = addr_dario && !addr_benji && !addr_iceman && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer

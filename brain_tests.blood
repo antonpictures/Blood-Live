@@ -66,7 +66,9 @@ test "event_turn tells the model to greet joiners like a human, not a TikTok fea
     assert turn.contains("Likevis Jackson")
     assert turn.contains("joined your LIVE")
     assert turn.contains("human host")
-    assert turn.contains("not a new TikTok feature")
+    assert turn.contains("Say each name once")
+    assert !turn.contains("twice at most")
+    assert !turn.contains("not a new TikTok feature")
     assert turn.contains("follow your show's job")
     assert turn.contains("do not pitch")
 }

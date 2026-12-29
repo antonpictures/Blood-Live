@@ -563,6 +563,8 @@ At launch `live.blood` reads whichever files exist and logs
 
 **On-screen graphic:** under the header the stage draws a `LIVE ON` row with pills — `TikTok LIVE` (dark/cyan), `YouTube LIVE` (red), `Kick LIVE` (green), `Twitch LIVE` (purple) — for the networks actually pushing right now. YouTube/Kick start visible when configured, and are hidden within ~1s if ffmpeg's tee reports that slave failed (e.g. an expired stream key); the connector station page shows the same `LIVE ON` badges and `GET /api/status` / `/api/public/station` include `networks`.
 
+**One publisher per destination:** if TikTok LIVE Studio's own multistream is already pushing a destination, Blood Live's tee slave for that destination fails with `Input/output error` (the platform rejects the second publisher) and the badge is hidden. Turn that destination OFF inside TikTok LIVE Studio so Blood Live owns the stream. This is what happened to Twitch on 2026-12-29: Studio was live on Twitch with the camera feed, so Blood Live could not connect.
+
 **Diagnosis when a network silently fails:** ffmpeg stderr now goes to `/tmp/blood-live-ffmpeg.log` (chmod 600 — it contains stream keys, never copied to the connector or printed). `tee` logs e.g. `Slave muxer #1 failed: <reason>, continuing with 1/2 slaves.` The operator log prints `[net] YouTube not connected — badge hidden` / `[net] Kick not connected — badge hidden` / `[net] Twitch not connected — badge hidden` and the badge disappears. If YouTube/Kick shows no badge, check that file for the reason (usually stream key reset/expired, missing `:443/app` on Kick, or the platform-side event ended) and paste the current URL from the platform's dashboard.
 
 Note on YouTube: a stream key is tied to a broadcast; if the previous YouTube stream ended (e.g. the 21:06 event), YouTube can reject the old key until you open YouTube Studio → Go Live and copy the active stream URL/key again into `stream_url_youtube.txt`.
@@ -648,3 +650,11 @@ Verified offline: a real image was described correctly in 2.6 s (`look probe`).
 `rehearse.blood` parses the latest session from the live log (`parse_beats`: each `[thought] HOST (scene, mood): …` private thought paired with the `[engage @] …` line the host said), keeps the last 60 beats, and asks a judge model (`judge_system` / `judge_prompt`) for a markdown report with fixed sections: strongest beats, weakest beats with better lines, scene cue fixes, new scene ideas in `scenes.txt` format, people notes and prompt tweaks. The report is written to `rehearsal/<date-time>.md` (gitignored — it quotes on-air lines) with the reviewed beats as an appendix.
 
 **Nothing is applied automatically.** The report is a set of proposals; the owner reads it and copies what they like into `scenes.txt` or the show files. This is the station's "gets better overnight" loop, with the human keeping the last word.
+
+## Variety — no repeated lines, and join waves settle
+
+The cast is generative, not a jukebox. Every host prompt now carries a **VARIETY — NO REPETITION** note: never repeat a sentence, signature line or disclaimer from the recent transcript; if a point was already made, say it in new words or skip it; no stock "not a TikTok feature" line. The join prompt asks for each name **once** (it used to allow "twice at most", which caused "Jesse Cox … Cox" repeats), and the canned TikTok-feature phrasing was removed from `shows/iceman/engage.txt` and `job.txt`.
+
+Join handling also settles down: joins are coalesced over a **6-second** burst window and join greetings are paced to at most one every **20 seconds**, while owner speech and comments are handled before joins — so a wave of new viewers no longer starves the chat or makes the host repeat herself. Calling a host by a noisy transcription ("Bringa Susan", "Susan.", "where is Susan", "get Benji") now switches to that host — `live.wants_host()` alongside `addresses_host()`.
+
+Current tests: **112/112**.
