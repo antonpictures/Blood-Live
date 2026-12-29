@@ -43,7 +43,7 @@ PROBE = r"""
     continue_live: has('Continue LIVE'),
     end_live: has('End LIVE'),
     what_new: /What's new/i.test(t),
-    cohost: /Co-host/i.test(t),
+    cohost: /Suggested creators|Quick invites/i.test(t),
     has_close: !!closeBtn,
     dialogs: document.querySelectorAll('[role=dialog]').length
   });

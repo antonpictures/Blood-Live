@@ -108,6 +108,21 @@ def check_kick():
 def check_twitch():
     if slave_failed(3):
         return False, 'twitch slave failed'
+    # Twitch's own public GraphQL reports the live stream immediately; decapi
+    # and the channel page lag behind the encoder connect by minutes.
+    try:
+        body = json.dumps({'query': 'query{user(login:"%s"){stream{id type createdAt}}}' % TWITCH_CHANNEL}).encode()
+        req = urllib.request.Request('https://gql.twitch.tv/gql', data=body,
+                                     headers={'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko',
+                                              'Content-Type': 'application/json', 'User-Agent': UA})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            data = json.loads(r.read().decode('utf-8', 'replace'))
+        st = ((data.get('data') or {}).get('user') or {}).get('stream')
+        if st and st.get('type') == 'live':
+            return True, 'twitch live'
+        return False, 'twitch offline'
+    except Exception:
+        pass
     try:
         html, _ = http_text(f'https://decapi.me/twitch/uptime/{TWITCH_CHANNEL}')
         low = html.lower()
