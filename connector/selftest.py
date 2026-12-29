@@ -31,6 +31,12 @@ def main():
     tmp.close()
     C.EVENTS = Path(tmp.name)
     C.MUSE_DROP_PATH = Path(tmp.name + '.drop')
+    C.THOUGHTS_PATH = Path(tmp.name + '.thoughts')
+    C.THOUGHTS_PATH.write_text(
+        '[thought] SUSAN (love_moment, mood love): Trigger: ICEMAN said it softly. | Reflection: The room needs warmth. | Decision: Add one kind line. | Re-commitment: Lean in and smile. | Conclusion: Make chat feel seen.\n'
+        '[thought] MUSE SPARK (spotlight_glimmer, mood curious): Trigger: Dario winked at the camera. | Reflection: That is a good opening. | Decision: Riff on it. | Re-commitment: Jump in fast. | Conclusion: Get one honest laugh.\n'
+        'garbage line without a header\n'
+    )
     key = 'test-key-123'
     srv = C.make_server('127.0.0.1', 0, key)
     port = srv.server_address[1]
@@ -58,6 +64,26 @@ def main():
         assert code == 200 and st['ok'] is True and 'flags' in st
         code, body = call(base + '/api/transcript?limit=5', headers=auth)
         assert code == 200 and json.loads(body)['ok'] is True
+        # Inner thoughts (private scene thoughts, authenticated only)
+        code, _ = call(base + '/api/thoughts')
+        assert code == 401, code
+        code, body = call(base + '/api/thoughts?limit=10', headers=auth)
+        th = json.loads(body)
+        assert code == 200 and th['ok'] is True and len(th['thoughts']) == 3, th
+        t0 = th['thoughts'][0]
+        assert t0['host'] == 'SUSAN' and t0['scene'] == 'love_moment' and t0['mood'] == 'love', t0
+        assert t0['trigger'] == 'ICEMAN said it softly.' and t0['reflection'] == 'The room needs warmth.'
+        assert t0['decision'] == 'Add one kind line.' and t0['recommitment'] == 'Lean in and smile.'
+        assert t0['conclusion'] == 'Make chat feel seen.' and t0['raw'] is False, t0
+        t1 = th['thoughts'][1]
+        assert t1['host'] == 'MUSE SPARK' and t1['scene'] == 'spotlight_glimmer' and t1['mood'] == 'curious', t1
+        t2 = th['thoughts'][2]
+        assert t2['raw'] is True and t2['text'] == 'garbage line without a header' and t2['host'] == '', t2
+        code, body = call(base + '/api/thoughts?limit=1', headers=auth)
+        assert len(json.loads(body)['thoughts']) == 1 and json.loads(body)['thoughts'][0]['raw'] is True
+        code, body = call(base + '/page')
+        assert code == 200 and 'Inner thoughts' in body and 'ICEMAN said it softly.' in body and 'never spoken on air' in body
+        assert '/api/thoughts' in spec['paths']
         code, body = call(base + '/api/catalog', headers=auth)
         cat = json.loads(body)
         assert code == 200 and cat['items'] and 'ANTON SUITS' in cat['raw']
@@ -78,6 +104,7 @@ def main():
         code, body = call(base + '/mcp', 'POST', {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, auth)
         names = [x['name'] for x in json.loads(body)['result']['tools']]
         assert 'get_station_status' in names and 'send_to_show' in names, names
+        assert 'get_inner_thoughts' in names, names
         code, body = call(base + '/mcp', 'POST', {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'get_catalog', 'arguments': {}}}, auth)
         res = json.loads(body)['result']
         assert not res['isError'] and 'ANTON SUITS' in res['content'][0]['text']
@@ -115,6 +142,12 @@ def main():
         assert code == 200 and not json.loads(body)['result']['isError']
         code, body = call(base + '/api/muse/drop', headers=auth)
         assert json.loads(body)['text'].strip() == 'via mcp'
+        # MCP: inner thoughts tool
+        code, body = call(base + '/mcp', 'POST', {'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call', 'params': {'name': 'get_inner_thoughts', 'arguments': {'limit': 2}}}, auth)
+        res = json.loads(body)['result']
+        assert not res['isError'], res
+        payload = json.loads(res['content'][0]['text'])
+        assert len(payload['thoughts']) == 2 and payload['thoughts'][0]['host'] == 'MUSE SPARK', payload
         # unknown tool
         code, body = call(base + '/mcp', 'POST', {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'nope'}}, auth)
         assert json.loads(body)['error']['code'] == -32602
@@ -122,10 +155,11 @@ def main():
     finally:
         srv.shutdown()
         srv.server_close()
-        try:
-            os.unlink(tmp.name)
-        except Exception:
-            pass
+        for p in (tmp.name, tmp.name + '.drop', tmp.name + '.thoughts'):
+            try:
+                os.unlink(p)
+            except Exception:
+                pass
 
 
 if __name__ == '__main__':

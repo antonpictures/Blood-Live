@@ -32,6 +32,13 @@
       "endpoint": "GET /api/transcript?limit=20"
     },
     {
+      "name": "get_inner_thoughts",
+      "classification": "read",
+      "sensitive": false,
+      "description": "Most recent private 5-step inner thoughts (Trigger, Reflection, Decision, Re-commitment, Conclusion) of the AI hosts from scene beats. Private thoughts, never spoken on air (limit 1-100, default 10).",
+      "endpoint": "GET /api/thoughts?limit=20"
+    },
+    {
       "name": "get_catalog",
       "classification": "read",
       "sensitive": false,

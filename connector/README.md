@@ -16,6 +16,11 @@ Public (no auth):
 Authenticated (`Authorization: Bearer <key>` or `X-API-Key: <key>`):
 - `GET /api/status` — live status, active host, current presentation, cam/mic/monitor flags.
 - `GET /api/transcript?limit=20` — recent on-air lines (speaker, kind, text).
+- `GET /api/thoughts?limit=20` — private 5-step inner thoughts from scene beats
+  (`host`, `scene`, `mood`, `trigger`, `reflection`, `decision`, `recommitment`, `conclusion`,
+  `text`, `raw`). Read from `/tmp/blood-live-thoughts.log` (override with `BLOOD_LIVE_THOUGHTS`).
+  These are never spoken on air; the station page shows the latest 8 in an "Inner thoughts"
+  section (private operator view). MCP tool: `get_inner_thoughts`.
 - `GET /api/catalog` — station catalog (`raw` text + parsed `items`).
 - `GET /api/schedule` — programming.csv rows + schedule order.
 - `GET /api/shows` — show packs with host mapping (ICEMAN / DARIO / BENJI / SUSAN / MUSE).

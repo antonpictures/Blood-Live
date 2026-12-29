@@ -14,6 +14,7 @@ show packs, catalog, schedule, live log and event queue, and exposes:
   Authenticated (Authorization: Bearer <key> or X-API-Key: <key>):
     GET  /api/status          live status, active host/show, flags
     GET  /api/transcript      recent on-air transcript lines
+    GET  /api/thoughts        private 5-step inner thoughts from scene beats (operator view)
     GET  /api/catalog         station catalog text + parsed products
     GET  /api/schedule        programming / schedule
     GET  /api/shows           show packs and cast
@@ -44,6 +45,15 @@ EVENTS = Path(os.environ.get('BLOOD_LIVE_EVENTS', '/tmp/blood-live-events.txt'))
 SCHEDULE_TXT = ROOT / 'schedule.txt'
 KEY_PATH = Path.home() / '.config' / 'blood-live' / 'connector_key'
 MUSE_DROP_PATH = Path(os.environ.get('BLOOD_LIVE_MUSE_DROP', str(Path.home() / '.config' / 'blood-live' / 'muse_drop.txt')))
+# Private 5-step scene thoughts written by live.blood (never spoken on air, never people memory).
+THOUGHTS_PATH = Path(os.environ.get('BLOOD_LIVE_THOUGHTS', '/tmp/blood-live-thoughts.log'))
+THOUGHT_STEPS = [
+    ('trigger', 'Trigger'),
+    ('reflection', 'Reflection'),
+    ('decision', 'Decision'),
+    ('recommitment', 'Re-commitment'),
+    ('conclusion', 'Conclusion'),
+]
 
 # Map show folders to the on-screen host name (kept in sync with Blood Live).
 SHOW_HOSTS = {
@@ -261,6 +271,43 @@ def parse_transcript(limit=20):
     return out
 
 
+def parse_thoughts(limit=20):
+    """Parse [thought] HOST (scene, mood): Trigger: ... | Reflection: ... lines.
+
+    Each scene beat's private thought is logged by live.blood and appended to
+    THOUGHTS_PATH; it is never spoken on air. Unparsable lines are kept with
+    raw=True so the operator still sees them.
+    """
+    raw = read_text(THOUGHTS_PATH, '')
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    out = []
+    for line in lines:
+        m = re.match(r'^\[thought\]\s+(.+?)\s+\(([^,]+),\s*mood\s+([^)]+)\):\s*(.*)$', line)
+        if not m:
+            entry = {'host': '', 'scene': '', 'mood': '', 'text': line, 'raw': True}
+            for key, _ in THOUGHT_STEPS:
+                entry[key] = ''
+            out.append(entry)
+            continue
+        host = normalize_host(m.group(1))
+        scene = m.group(2).strip()
+        mood = m.group(3).strip()
+        body = m.group(4).strip()
+        steps = {}
+        for part in body.split('|'):
+            piece = part.strip()
+            low = piece.lower()
+            for key, label in THOUGHT_STEPS:
+                if low.startswith(label.lower() + ':') or low.startswith(label.lower().replace('-', '') + ':'):
+                    steps[key] = piece.split(':', 1)[1].strip()
+        entry = {'host': host, 'scene': scene, 'mood': mood, 'text': body, 'raw': False}
+        for key, _ in THOUGHT_STEPS:
+            entry[key] = steps.get(key, '')
+        out.append(entry)
+    out = out[-limit:]
+    return out
+
+
 def current_activity():
     log = current_log()
     host = 'ICEMAN'
@@ -370,6 +417,16 @@ def tool_defs():
             'classification': 'read',
         },
         {
+            'name': 'get_inner_thoughts',
+            'description': 'Get the most recent private 5-step inner thoughts (Trigger, Reflection, Decision, Re-commitment, Conclusion) of the AI hosts from scene beats, oldest first. These are private thoughts, never spoken on air.',
+            'inputSchema': {
+                'type': 'object',
+                'properties': {'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 10}},
+                'additionalProperties': False,
+            },
+            'classification': 'read',
+        },
+        {
             'name': 'get_catalog',
             'description': 'Get the station product catalog (Anton Suits, Dell Datacenter Evasion, BTC commentary, YouTube Ad Punisher) with prices and descriptions.',
             'inputSchema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
@@ -426,6 +483,13 @@ def call_tool(name, args):
             limit = 20
         limit = max(1, min(100, limit))
         return {'lines': parse_transcript(limit)}
+    if name == 'get_inner_thoughts':
+        try:
+            limit = int(args.get('limit', 10))
+        except Exception:
+            limit = 10
+        limit = max(1, min(100, limit))
+        return {'thoughts': parse_thoughts(limit), 'path': str(THOUGHTS_PATH)}
     if name == 'get_catalog':
         return parse_catalog()
     if name == 'get_schedule':
@@ -458,6 +522,7 @@ def openapi_spec(base):
             '/api/public/station': {'get': {'summary': 'Public station page data', 'security': [], 'responses': {'200': {'description': 'station summary'}}}},
             '/api/status': {'get': {'summary': 'Live station status', 'responses': {'200': {'description': 'status'}}}},
             '/api/transcript': {'get': {'summary': 'Recent on-air transcript', 'parameters': [{'name': 'limit', 'in': 'query', 'schema': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 20}}], 'responses': {'200': {'description': 'transcript lines'}}}},
+            '/api/thoughts': {'get': {'summary': 'Private 5-step inner thoughts from scene beats (not spoken on air)', 'parameters': [{'name': 'limit', 'in': 'query', 'schema': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 20}}], 'responses': {'200': {'description': 'thoughts'}}}},
             '/api/catalog': {'get': {'summary': 'Station product catalog', 'responses': {'200': {'description': 'catalog'}}}},
             '/api/schedule': {'get': {'summary': 'Programming and schedule', 'responses': {'200': {'description': 'schedule'}}}},
             '/api/shows': {'get': {'summary': 'Show packs and cast', 'responses': {'200': {'description': 'shows'}}}},
@@ -507,6 +572,22 @@ def page_html():
     )
     badge = '<span class="live">● LIVE NOW</span>' if live else '<span class="off">OFFLINE</span>'
     host_line = f'On air now: <strong>{e(st["current_host"])}</strong>' if live else 'Station offline — come back soon.'
+    thoughts = parse_thoughts(8)
+    thought_rows = ''
+    for th in reversed(thoughts):
+        steps = ''
+        for key, label in THOUGHT_STEPS:
+            if th.get(key):
+                steps += f'<div class="step"><span class="stepname">{e(label)}</span> {e(th[key])}</div>'
+        head = f'<strong>{e(th["host"] or "HOST")}</strong>'
+        if th.get("scene"):
+            head += f' <span class="meta">scene {e(th["scene"])} · mood {e(th["mood"])}</span>'
+        body = steps or f'<div class="step">{e(th["text"])}</div>'
+        thought_rows += f'<div class="thought">{head}{body}</div>'
+    thoughts_section = (
+        '<section><h2>Inner thoughts <span class="pill">private — never spoken on air</span></h2>'
+        f'{thought_rows or "<p>No scene thoughts yet.</p>"}</section>'
+    ) if thoughts else ''
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(st['brand'])} — Blood Live</title>
@@ -535,6 +616,10 @@ table {{ width:100%; border-collapse:collapse; font-size:14px; }}
 th,td {{ text-align:left; padding:8px 6px; border-bottom:1px solid rgba(148,163,184,.2); }}
 footer {{ margin-top:26px; color:#94a3b8; font-size:13px; text-align:center; }}
 .pill {{ display:inline-block; background:rgba(124,58,237,.35); border:1px solid rgba(196,181,253,.4); border-radius:999px; padding:2px 10px; font-size:12px; margin-left:6px; }}
+.thought {{ background:rgba(255,255,255,.04); border:1px solid rgba(165,180,252,.16); border-radius:12px; padding:10px 12px; margin-bottom:10px; font-size:14px; line-height:1.45; }}
+.thought .meta {{ color:#94a3b8; font-size:12px; margin-left:6px; }}
+.thought .step {{ margin-top:4px; color:#e2e8f0; }}
+.thought .stepname {{ display:inline-block; min-width:112px; color:#a5b4fc; font-size:12px; text-transform:uppercase; letter-spacing:.5px; }}
 </style></head>
 <body><div class="wrap">
 <header><h1>{e(st['brand'])}</h1>{badge}</header>
@@ -542,6 +627,7 @@ footer {{ margin-top:26px; color:#94a3b8; font-size:13px; text-align:center; }}
 <div>{e(host_line)}</div>
 <section><h2>The Cast — humans + AI personalities</h2><div class="grid">{cast_cards}</div></section>
 <section><h2>Shows &amp; Presentations</h2><ul>{show_rows}</ul></section>
+{thoughts_section}
 <section><h2>Schedule</h2><table><tr><th>#</th><th>Block</th><th>Host</th><th>Status</th></tr>{schedule_rows}</table></section>
 <section><h2>Catalog</h2><ul>{products}</ul></section>
 <footer>Powered by Blood Live<span class="pill">Collaboration, not battle</span><br>Generated {time.strftime('%Y-%m-%d %H:%M:%S')} · <a style="color:#93c5fd" href="/openapi.json">OpenAPI</a></footer>
@@ -640,6 +726,13 @@ class Handler(BaseHTTPRequestHandler):
                     limit = 20
                 limit = max(1, min(100, limit))
                 return self._send(200, {'ok': True, 'lines': parse_transcript(limit)})
+            if path == '/api/thoughts':
+                try:
+                    limit = int((qs.get('limit') or ['20'])[0])
+                except Exception:
+                    limit = 20
+                limit = max(1, min(100, limit))
+                return self._send(200, {'ok': True, 'thoughts': parse_thoughts(limit), 'path': str(THOUGHTS_PATH)})
             if path == '/api/catalog':
                 d = parse_catalog()
                 d['ok'] = True
