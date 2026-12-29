@@ -349,13 +349,14 @@ To bring text from a conversation with Muse in the browser (muse.ai in Chrome) i
 Muse tab through Chrome's AppleScript `execute javascript` (Chrome: View > Developer > Allow
 JavaScript from Apple Events) and posts it through the connector:
 
-- `mode=drop` (default, in `muse_tab.txt`): `POST /api/muse/drop` → saved to
-  `~/.config/blood-live/muse_drop.txt` and included in the live Muse bridge's system prompt
-  as "TEXT TRANSFERRED FROM THE ARCHITECT". Say **"Muse, speak the transfer"** /
-  **"read the drop"** on air and MUSE speaks the transferred text verbatim.
-- `mode=say`: `POST /api/admin {"text": ..., "host": "MUSE"}` → MUSE speaks the transferred
-  text on air immediately (cleaned, max 400 chars).
-- `mode=both`: drop + say.
+- `mode=both` (current, in `muse_tab.txt`): every new Muse web-app reply is written to
+  `~/.config/blood-live/muse_drop.txt` AND spoken on air automatically as MUSE SPARK
+  (`POST /api/admin {"text": ..., "host": "MUSE"}` → `musesay` → `EV_MUSE`). No Meta API
+  key and no OpenCode Go credits needed.
+- `mode=drop`: only save to `muse_drop.txt` (included in the live Muse bridge's system
+  prompt as "TEXT TRANSFERRED FROM THE ARCHITECT"). Say **"Muse, speak the transfer"** on air
+  to have MUSE speak it verbatim.
+- `mode=say`: only speak the transferred text on air immediately (cleaned, max 400 chars).
 - Only **new** assistant replies after the bridge starts are transferred (the current reply is
   baselined and never replayed); replies wait until the text stops changing (not streaming).
 - Config: `muse_tab.txt` (`mode`, `match=muse.ai`, `poll=2`, `max_chars=400`, `api`,
