@@ -765,3 +765,49 @@ test "BRB commands put the board up and bring the show back" {
     assert blood_live.live.is_back_command("resume the show")
     assert !blood_live.live.is_back_command("brb")
 }
+
+test "chat commands detect link drops, typed text and joiner nudges" {
+    assert blood_live.live.is_chat_link_command("drop the game link")
+    assert blood_live.live.is_chat_link_command("post the link in chat")
+    assert !blood_live.live.is_chat_link_command("what is the price")
+    assert blood_live.live.extract_chat_text("say in chat: welcome to the show") == "welcome to the show"
+    assert blood_live.live.extract_chat_text("type in chat: hello chat") == "hello chat"
+    assert blood_live.live.extract_chat_text("what is the suit price") == ""
+    assert blood_live.live.is_ask_joiner_command("message that guy")
+    assert blood_live.live.is_ask_joiner_command("ask him about suits")
+    assert !blood_live.live.is_ask_joiner_command("play the intro")
+    assert blood_live.live.joiner_question(0u64, "Tazz") == "Quick one, Tazz: is the suit good — and where do you wear one, court or a wedding?"
+    assert blood_live.live.joiner_question(3u64, "Maria").contains("Where are you watching")
+}
+
+test "poe snapshot drives the stage pill and the host context" {
+    let raw = "area=The Mud Burrow\nlevel=12\ncharacter=George\ndeaths=1\npatching=0\npatch_pct=0\npatch_mbps=0\npatch_eta_min=0\npatch_total_gb=0\nregion=EU\nserver=eu-frankfurt-1\n"
+    let g = blood_live.poe.parse(raw.clone())
+    assert g.present
+    assert g.area == "The Mud Burrow"
+    assert g.level == 12u64
+    assert !g.patching
+    assert g.zone_region == "EU"
+    assert blood_live.poe.status_line(blood_live.poe.parse(raw.clone())) == "PoE2 · The Mud Burrow · LVL 12"
+    let ctx = blood_live.poe.context_block(blood_live.poe.parse(raw.clone()))
+    assert ctx.contains("The Mud Burrow")
+    assert ctx.contains("level 12")
+    assert ctx.contains("1 death so far")
+    assert ctx.contains("Server region: EU")
+    assert ctx.contains("Never invent loot")
+
+    let patchraw = "area=\nlevel=0\npatching=1\npatch_pct=12\npatch_mbps=70\npatch_eta_min=30\npatch_total_gb=146\n"
+    let p = blood_live.poe.parse(patchraw.clone())
+    assert p.present
+    assert p.patching
+    assert blood_live.poe.status_line(blood_live.poe.parse(patchraw.clone())) == "PoE2 PATCH 12% · 70 MB/s"
+    let pctx = blood_live.poe.context_block(blood_live.poe.parse(patchraw.clone()))
+    assert pctx.contains("patching, 12%")
+    assert pctx.contains("146 GB")
+    assert pctx.contains("30 min left")
+
+    let empty = blood_live.poe.parse("")
+    assert !empty.present
+    assert blood_live.poe.status_line(blood_live.poe.parse("")) == ""
+    assert blood_live.poe.context_block(blood_live.poe.parse("")).len() == 0u64
+}

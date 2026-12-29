@@ -715,6 +715,30 @@ This is how the dream stays on: platform badges may go dark while Blood Live is 
 
 STATION starts and stops it automatically. `python3 youtube_auto_live.py --once` prints one inspection. Verified live: the watchdog opened Studio, saw YouTube was live, and the YouTube frame carried the Blood Live stage with all four badges.
 
+## Path of Exile 2 — gameplay knowledge on air
+
+`poe_watch.py` reads the game's **own** client log (`~/Library/Application Support/Path of Exile 2/Cache/Logs/Client.txt`) — no memory reading, no protocol reversing, no injected files. It turns log lines into facts:
+
+- area entered (zone), level-ups, deaths, party joins/leaves,
+- whispers / global / local / party chat aimed at the streamer,
+- instance-server + connecting lines (host, port, region),
+- real install progress: the launcher preallocates `Content.ggpk`, so allocated blocks vs logical size give true % and a true ETA.
+
+It writes `/tmp/blood-live-game.txt` (key=value), `/tmp/blood-live-game-state.json` and `/tmp/blood-live-game-events.jsonl`. `poe.blood` parses the snapshot and gives the show:
+
+- a stage pill — `PLAYING · PoE2 · The Mud Burrow · LVL 12` or `INSTALLING · PoE2 PATCH 12% · 70 MB/s`;
+- a prompt block for the cast with a hard rule: name the area, react to deaths, ask about the build — **never invent loot, bosses or numbers**.
+
+```sh
+python3 poe_watch.py --probe     # one progress reading
+python3 poe_watch.py --selftest  # parser checks, no game needed
+python3 poe_watch.py             # follow the log while playing
+```
+
+Verified live: 12% of 146.91 GB at 70.6 MB/s, ETA 1830 s, state folded into the snapshot the stage reads.
+
+Game video/audio capture is the next step (window capture + BlackHole loopback), because it needs the game running and Screen Recording permission.
+
 ## Pacing and rate limits — ICEMAN thinks before he talks
 
 OpenCode Go returns `429 Rate limited` when the station fires model calls too fast. The room now has a shared throttle:

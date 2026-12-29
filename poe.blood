@@ -1,0 +1,107 @@
+namespace blood_live.poe
+
+/// Live gameplay facts for Path of Exile 2.
+///
+/// `poe_watch.py` reads the game's own client log (Client.txt) and writes a tiny
+/// key=value snapshot to /tmp/blood-live-game.txt. This module turns that
+/// snapshot into (a) a stage pill and (b) a prompt block so the cast can talk
+/// about what is actually happening on screen instead of guessing.
+pub struct GameState {
+    pub present: bool = false
+    pub area: str = ""
+    pub level: u64 = 0u64
+    pub character: str = ""
+    pub deaths: u64 = 0u64
+    pub patching: bool = false
+    pub patch_pct: u64 = 0u64
+    pub patch_mbps: u64 = 0u64
+    pub patch_eta_min: u64 = 0u64
+    pub patch_total_gb: u64 = 0u64
+    pub zone_region: str = ""
+    pub server: str = ""
+}
+
+/// One `key=value` field from the snapshot; "" when the key is absent.
+fn kv(raw: str, key: str) -> str {
+    let lines = raw.split("\n")
+    let want = std.text.lower(key)
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let l = lines[i].trim()
+        let eq = try { std.text.find(l.clone(), "=")? } catch { _ => u64.MAX }
+        if eq != u64.MAX && eq > 0u64 {
+            let k = std.text.lower(l[0..eq].trim())
+            if k == want {
+                return l[eq + 1u64..l.len()].trim().clone()
+            }
+        }
+        i += 1u64
+    }
+    ""
+}
+
+fn num(raw: str, key: str) -> u64 {
+    std.num.parse_u64(kv(raw, key)) ?? 0u64
+}
+
+/// Parse the snapshot. An empty or missing file yields `present: false`.
+pub fn parse(raw: str) -> GameState {
+    let area = kv(raw.clone(), "area")
+    let patching_s = kv(raw.clone(), "patching")
+    let patching = patching_s == "1" || patching_s == "true"
+    let pct = num(raw.clone(), "patch_pct")
+    GameState {
+        present: area.len() > 0u64 || (patching && pct > 0u64),
+        area,
+        level: num(raw.clone(), "level"),
+        character: kv(raw.clone(), "character"),
+        deaths: num(raw.clone(), "deaths"),
+        patching,
+        patch_pct: pct,
+        patch_mbps: num(raw.clone(), "patch_mbps"),
+        patch_eta_min: num(raw.clone(), "patch_eta_min"),
+        patch_total_gb: num(raw.clone(), "patch_total_gb"),
+        zone_region: kv(raw.clone(), "region"),
+        server: kv(raw.clone(), "server"),
+    }
+}
+
+/// Short stage pill: "PoE2 · The Mud Burrow · LVL 12" or "PoE2 PATCH 7% · 68 MB/s".
+/// Empty when nothing is known (no pill is drawn).
+pub fn status_line(g: GameState) -> str {
+    if g.patching && g.patch_pct > 0u64 && g.patch_pct < 100u64 {
+        let rate = if g.patch_mbps > 0u64 { " · ${g.patch_mbps} MB/s" } else { "" }
+        return "PoE2 PATCH ${g.patch_pct}%${rate}"
+    }
+    if g.area.len() == 0u64 { return "" }
+    let a = if g.area.len() > 30u64 {
+        g.area[0u64..g.area.floor_char_boundary(30u64)].trim().clone()
+    } else {
+        g.area.clone()
+    }
+    let lv = if g.level > 0u64 { " · LVL ${g.level}" } else { "" }
+    "PoE2 · ${a}${lv}"
+}
+
+/// Prompt block: what the cast may say about the game, and the hard rule that it
+/// never invents loot, bosses or fights it was not told about.
+pub fn context_block(g: GameState) -> str {
+    if !g.present { return "" }
+    if g.patching && g.patch_pct > 0u64 && g.patch_pct < 100u64 {
+        let eta = if g.patch_eta_min > 0u64 { ", roughly ${g.patch_eta_min} min left" } else { "" }
+        let size = if g.patch_total_gb > 0u64 { " of ${g.patch_total_gb} GB" } else { "" }
+        return "\n\nLIVE GAME (Path of Exile 2 — read from the game's own client log): the install is patching, ${g.patch_pct}%${size} at ${g.patch_mbps} MB/s${eta}. Say it plainly if it comes up; do not invent gameplay that is not happening yet."
+    }
+    if g.area.len() == 0u64 { return "" }
+    let who = if g.character.len() > 0u64 { "${g.character} is" } else { "George is" }
+    let lv = if g.level > 0u64 { ", level ${g.level}" } else { "" }
+    let deaths = if g.deaths == 1u64 {
+        "1 death so far"
+    } else if g.deaths > 1u64 {
+        "${g.deaths} deaths so far"
+    } else {
+        "no deaths yet"
+    }
+    let reg = if g.zone_region.len() > 0u64 { " Server region: ${g.zone_region}." } else { "" }
+    "\n\nLIVE GAME (Path of Exile 2 — read from the game's own client log): ${who} in ${g.area}${lv}; ${deaths}.${reg} Talk about the game like a co-host watching this screen: name the area, react to deaths, ask what build he is running. Never invent loot, items, bosses, fights or numbers you were not given here — if you are not sure, ask George what he is seeing."
+}

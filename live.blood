@@ -17,6 +17,14 @@ pub struct ViewerEvent {
 }
 pub struct Reply { handle: str, comment: str, text: str, pcm: Vec<i16>, face_ix: u64, kind: u64, seq: u64 = 0u64, character: u64 = 0u64, mood: str = "" }
 
+/// A viewer who joined and has not spoken yet (for the silent-joiner nudge).
+pub struct JoinWatch {
+    pub handle: str
+    pub display: str
+    pub at: u64
+    pub nudged: bool = false
+}
+
 pub const EV_COMMENT: u64 = 0u64
 pub const EV_JOIN: u64 = 1u64
 pub const EV_LIKE: u64 = 2u64
@@ -974,6 +982,69 @@ pub fn extract_wave_target(text: str) -> str {
     if t2.len() > 60u64 { t2[0..t2.floor_char_boundary(60u64)].trim().clone() } else { t2 }
 }
 
+/// Queue a chat message for studio_chat_bridge.py to type into TikTok chat.
+fn send_chat_cmd(text: str) needs { std.sys.Fs } {
+    let t = text.trim()
+    if t.len() == 0u64 { return }
+    let raw = "${t}\n"
+    let bytes: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < raw.len() {
+        bytes.push_byte(raw.byte(i))
+        i += 1u64
+    }
+    std.sys.Fs.write("/tmp/blood-live-chat-cmd.txt", bytes) catch { _ => () }
+}
+
+/// Owner asks the station to post the game link in chat.
+pub fn is_chat_link_command(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    for p in ["drop the game link", "drop the link", "post the link", "post the game link", "put the link in chat", "send the link", "game link", "link in chat"] {
+        if std.text.contains(low, p) { return true }
+    }
+    false
+}
+
+/// Owner asks the station to type something into chat: "say in chat: ...".
+pub fn extract_chat_text(text: str) -> str {
+    let low = std.text.lower(text)
+    let marks = ["say in chat:", "say in chat ", "type in chat:", "type in chat ", "chat:", "tell chat:", "tell chat "]
+    for m in marks {
+        let pos = try { std.text.find(low, m)? } catch { _ => u64.MAX }
+        if pos != u64.MAX {
+            let r = text[pos + m.len()..text.len()].trim()
+            return r.clone()
+        }
+    }
+    ""
+}
+
+/// Owner asks the host to message the latest silent joiner: "message that guy",
+/// "ask him about suits", "talk to the guy".
+pub fn is_ask_joiner_command(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    for p in ["message that guy", "message him", "message her", "message the guy", "message the viewer", "ask him", "ask her", "ask the guy", "talk to the guy", "talk to him", "ask him about suits"] {
+        if std.text.contains(low, p) { return true }
+    }
+    false
+}
+
+/// Fun question the host types to a silent joiner.
+pub fn joiner_question(character: u64, name: str) -> str {
+    let who = name.trim()
+    if who.len() == 0u64 { return "Quick one, chat: what are you playing tonight?".clone() }
+    if character == 0u64 {
+        return "Quick one, ${who}: is the suit good — and where do you wear one, court or a wedding?".clone()
+    }
+    if character == 3u64 {
+        return "Hey ${who}, you're in! Where are you watching us from tonight?".clone()
+    }
+    if character == 1u64 {
+        return "Hey ${who} — what game are you playing tonight? Anything with servers?".clone()
+    }
+    "Hey ${who} — you joined quietly! What are you playing tonight?".clone()
+}
+
 fn send_wave_cmd(target: str) needs { std.sys.Fs } {
     let raw = "${target}\n"
     let bytes: Vec<u8> = []
@@ -1273,21 +1344,25 @@ fn worker(
                 let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop())
                 let sys_ctx_final3 = if news_ctx.len() > 0u64 { "${sys_ctx_final2}${news_ctx}" } else { sys_ctx_final2 }
                 let sys_ctx_final4 = if muse_ctx.len() > 0u64 { "${sys_ctx_final3}${muse_ctx}" } else { sys_ctx_final3 }
+                // Path of Exile 2 facts (poe_watch.py writes this snapshot from Client.txt).
+                let graw_ctx = try { std.sys.Fs.read_text("/tmp/blood-live-game.txt")? } catch { _ => "" }
+                let game_ctx = blood_live.poe.context_block(blood_live.poe.parse(graw_ctx))
+                let sys_ctx_final5 = if game_ctx.len() > 0u64 { "${sys_ctx_final4}${game_ctx}" } else { sys_ctx_final4 }
                 let llm_gap = if c.kind == EV_OWNER { LLM_GAP_OWNER_MS } else if c.kind == EV_SCENE { LLM_GAP_SCENE_MS } else { LLM_GAP_TURN_MS }
                 pace_llm(session, llm_gap)
                 let model_raw = if c.kind == EV_LOOK {
                     // The host looks at the camera snapshot (vision model); fall back to the
                     // normal reply when the look is unavailable.
-                    let seen = blood_live.brain.look_reply(sys_ctx_final4, user, blood_live.brain.look_model())
+                    let seen = blood_live.brain.look_reply(sys_ctx_final5.clone(), user, blood_live.brain.look_model())
                     if seen.len() > 0u64 {
                         std.sys.Stdio.write_out("[look] ${c.display}: host looked at the camera and answered\n") catch { _ => () }
                         seen
                     } else {
                         std.sys.Stdio.write_out("[look] camera snapshot unavailable — normal reply\n") catch { _ => () }
-                        blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
+                        blood_live.brain.reply_model(sys_ctx_final5.clone(), user, show_model)
                     }
                 } else {
-                    blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
+                    blood_live.brain.reply_model(sys_ctx_final5, user, show_model)
                 }
                 if model_raw.len() == 0u64 {
                     // Most likely a 429 / rate limit: give the provider air before the next turn.
@@ -1905,6 +1980,8 @@ pub fn run_live(
         let quiet_count: u64 = 0u64
         let roster: Vec<str> = []
         let roster_joined = ""
+        let join_watch: Vec<JoinWatch> = []
+        let last_chat_at: u64 = 0u64
         // Long-term people memory across streams (people first, then products).
         let known = blood_live.memory.load()
         set_people(session, blood_live.memory.summary(known.clone(), blood_live.memory.SUMMARY_LIMIT))
@@ -1982,6 +2059,20 @@ pub fn run_live(
                     app.net_youtube = ny
                     app.net_kick = nk
                     app.net_twitch = nw
+                }
+            }
+            // Gameplay knowledge: poe_watch.py reads Client.txt and writes the snapshot.
+            if (i % 30u64) == 0u64 {
+                let graw = try { std.sys.Fs.read_text("/tmp/blood-live-game.txt")? } catch { _ => "" }
+                if graw.len() > 0u64 {
+                    let gs = blood_live.poe.parse(graw)
+                    let note = blood_live.poe.status_line(gs.clone())
+                    if note != app.game_note {
+                        let l = "[poe] ${note}\n"
+                        std.sys.Stdio.write_out(l) catch { _ => () }
+                    }
+                    app.game_note = note
+                    app.game_patch = gs.patching
                 }
             }
             if (app.net_youtube || app.net_kick || app.net_twitch) && (i % 30u64) == 0u64 {
@@ -2118,6 +2209,11 @@ pub fn run_live(
                         flash_frames = flash_dur
                     }
                 }
+                if r.kind == EV_JOIN && r.text.len() > 0u64 && i >= last_chat_at + 600u64 {
+                    send_chat_cmd(r.text.clone())
+                    last_chat_at = i
+                    std.sys.Stdio.write_out("[chat] typed joiner greeting\n") catch { _ => () }
+                }
                 let tag = if r.kind == EV_COMMENT { "reply" } else { "engage" }
                 let line = "[${tag} @${r.handle}] ${r.text}\n"
                 std.sys.Stdio.write_out(line) catch { _ => () }
@@ -2212,6 +2308,20 @@ pub fn run_live(
                                         roster_joined = std.text.join(roster, ", ")
                                         set_roster(session, roster_joined.clone())
                                     }
+                                    if ev.kind == EV_JOIN && !dup_join {
+                                        join_watch.push(JoinWatch { handle: ev.handle.clone(), display: disp.clone(), at: i, nudged: false })
+                                        while join_watch.len() > 20u64 { let _ = join_watch.try_remove(0u64) }
+                                    }
+                                    if ev.kind == EV_COMMENT {
+                                        let jw: u64 = 0u64
+                                        while jw < join_watch.len() {
+                                            if std.text.lower(join_watch[jw].handle.clone()) == std.text.lower(ev.handle.clone()) {
+                                                let _ = join_watch.try_remove(jw)
+                                            } else {
+                                                jw += 1u64
+                                            }
+                                        }
+                                    }
                                 }
                                 let mkind = if ev.kind == EV_JOIN { "join" } else if ev.kind == EV_COMMENT { "comment" } else if ev.kind == EV_LIKE { "like" } else if ev.kind == EV_FOLLOW { "follow" } else if ev.kind == EV_SHARE { "share" } else { "gift" }
                                 let mtext = if ev.kind == EV_COMMENT { ev.text.clone() } else if ev.kind == EV_GIFT { ev.label.clone() } else { "" }
@@ -2278,7 +2388,32 @@ pub fn run_live(
                     let scene_cmd = scene_stop || scene_start
                     let brb_cmd = is_brb_command(aev.text.clone())
                     let back_cmd = is_back_command(aev.text.clone())
-                    if brb_cmd {
+                    let chat_link_cmd = is_chat_link_command(aev.text.clone())
+                    let chat_say_t = extract_chat_text(aev.text.clone())
+                    let ask_joiner_cmd = is_ask_joiner_command(aev.text.clone())
+                    if chat_link_cmd {
+                        send_chat_cmd("Dell Datacenter Evasion — free demo: https://antonpictures.itch.io/dell-datacenter-evasion")
+                        last_chat_at = i
+                        std.sys.Stdio.write_out("[chat] game link queued\n") catch { _ => () }
+                    } else if chat_say_t.len() > 0u64 {
+                        send_chat_cmd(chat_say_t)
+                        last_chat_at = i
+                        std.sys.Stdio.write_out("[chat] typed owner message\n") catch { _ => () }
+                    } else if ask_joiner_cmd {
+                        let j = join_watch.len()
+                        while j > 0u64 {
+                            j -= 1u64
+                            if !join_watch[j].nudged {
+                                let msg = joiner_question(character_ix, join_watch[j].display.clone())
+                                send_chat_cmd(msg)
+                                join_watch[j].nudged = true
+                                last_chat_at = i
+                                let jline = "[chat] nudged silent joiner ${join_watch[j].display}\n"
+                                std.sys.Stdio.write_out(jline) catch { _ => () }
+                                break
+                            }
+                        }
+                    } else if brb_cmd {
                         brb_mode = true
                         mixer.stop()
                         awaiting = false
@@ -2907,6 +3042,22 @@ pub fn run_live(
                 let qmins = 4u64 * quiet_count
                 push_cue_line(cue_q, "Chat has been quiet for ${qmins} minutes. Maybe ask them something.")
                 quiet_next = i + 7200u64
+            }
+            // Silent joiner nudge: after 45 s without a message, type a fun question.
+            if (i % 30u64) == 0u64 && !away_mode {
+                let jw: u64 = 0u64
+                while jw < join_watch.len() {
+                    if !join_watch[jw].nudged && i >= join_watch[jw].at + 1350u64 && i >= last_chat_at + 600u64 {
+                        let msg = joiner_question(character_ix, join_watch[jw].display.clone())
+                        send_chat_cmd(msg)
+                        join_watch[jw].nudged = true
+                        last_chat_at = i
+                        let nline = "[chat] nudge ${join_watch[jw].display}\n"
+                        std.sys.Stdio.write_out(nline) catch { _ => () }
+                    }
+                    jw += 1u64
+                }
+                while join_watch.len() > 20u64 { let _ = join_watch.try_remove(0u64) }
             }
             // In "just us" idle mode (no presentation running) and while chat is quiet,
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE

@@ -43,6 +43,10 @@ pub struct OnAir {
     pub brand: str = ""
     /// BRB board: full-screen "will be right back" card over everything.
     pub brb: bool = false
+    /// Live gameplay pill ("PoE2 · The Mud Burrow · LVL 12"); empty hides it.
+    pub game_note: str = ""
+    /// The pill is a patch/install progress note rather than a gameplay note.
+    pub game_patch: bool = false
     /// Networks actually live right now (drives the "LIVE ON TikTok / YouTube" badges).
     /// Set from the stream targets at start; YouTube is switched off if ffmpeg's tee
     /// reports its slave failed.
@@ -500,6 +504,30 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 if s.net_youtube { v.text("netyoutube", "YouTube LIVE", youtubep) }
                 if s.net_kick { v.text("netkick", "Kick LIVE", kickp) }
                 if s.net_twitch { v.text("nettwitch", "Twitch LIVE", twitchp) }
+            }
+        }
+        // Live gameplay pill: what George is actually doing in Path of Exile 2 —
+        // area and level straight from the game's own client log, or install progress.
+        if s.live && s.game_note.len() > 0u64 {
+            let gbg = if s.game_patch { col(58u8, 38u8, 0u8) } else { col(10u8, 22u8, 12u8) }
+            let gborder = if s.game_patch { col(255u8, 176u8, 32u8) } else { col(83u8, 252u8, 24u8) }
+            let glabel = if s.game_patch { "INSTALLING" } else { "PLAYING" }
+            let gamelblp = v.style(ui.Style {
+                font: ui.Font.sized(26.0 * s.k, ui.FACE_BOLD)
+                color: .Some(soft)
+            })
+            let gamep = v.style(ui.Style {
+                bg: .Some(gbg)
+                border: .Some(gborder)
+                border_w: 3.0 * s.k
+                radius: 999.0
+                pad: ui.Insets.xy(18.0 * s.k, 8.0 * s.k)
+                font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                color: .Some(col(255u8, 255u8, 255u8))
+            })
+            v.row("gamerow", ui.Box { w: .Fill, h: .Hug, gap: 12.0 * s.k, align: .Center }) { mut v =>
+                v.text("gamelbl", glabel, gamelblp)
+                v.text("gamenote", s.game_note, gamep)
             }
         }
         // Bright flashing name banner when a viewer joins / their comment is answered.
