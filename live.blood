@@ -186,6 +186,26 @@ fn append_thought_log(line: str) needs { std.sys.Fs } {
     append_thought_log_to(THOUGHTS_PATH, line)
 }
 
+/// ffmpeg encoder/pusher stderr (tee slave errors land here; chmod 600 because the
+/// URLs include stream keys). Never printed on air or sent to the connector.
+pub const ENCODER_LOG_PATH: str = "/tmp/blood-live-ffmpeg.log"
+
+/// True when the ffmpeg tee log says the slave at `index` failed (0 = TikTok,
+/// 1 = YouTube). Pure string check so it can be unit-tested without ffmpeg.
+pub fn target_failed_in_log(log: str, index: u64) -> bool {
+    let marker = "Slave muxer #${index} failed"
+    if std.text.contains(log, marker) { return true }
+    if index == 1u64 && std.text.contains(log, "youtube.com") && std.text.contains(log, "failed") { return true }
+    false
+}
+
+fn restrict_file_perms(path: str) needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/chmod")
+    std.sys.arg(mut cmd, "600")
+    std.sys.arg(mut cmd, path)
+    let _ = try { std.sys.Process.run(cmd)?; true } catch { _ => false }
+}
+
 fn get_pitch_now(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
     std.sync.Shared.with_mutex<Session, str>(session, |mut s: Session| -> str { s.pitch_now.clone() })
 }
@@ -1429,17 +1449,39 @@ pub fn run_live(
     let show_link = valid_packs[idle_ix].link.clone()
     let show_brand = valid_packs[idle_ix].brand.clone()
     std.sys.Stdio.write_out("live: ${valid_packs.len()} presentation(s) available, idle host '${valid_packs[idle_ix].name}', first presentation '${valid_packs[initial_ix].name}' with ${clips_list[initial_ix].len()} pitch segments, opening character ${initial_char}, brand '${show_brand}', link '${show_link}'\n") catch { _ => () }
-    // Multistreaming: TikTok (target) + YouTube (stream_url_youtube.txt, full RTMP URL with
-    // stream key, gitignored). Both go through one encode with ffmpeg's tee muxer.
+    // Multistreaming: TikTok (target) + optional YouTube (stream_url_youtube.txt) and
+    // Kick (stream_url_kick.txt), each a full RTMP/RTMPS URL including the stream key,
+    // gitignored chmod 600. All go through one encode with ffmpeg's tee muxer.
     let yt_raw = try { std.sys.Fs.read_text("stream_url_youtube.txt")? } catch { _ => "" }
     let yt_url = yt_raw.trim().clone()
+    let kick_raw = try { std.sys.Fs.read_text("stream_url_kick.txt")? } catch { _ => "" }
+    let kick_url = kick_raw.trim().clone()
     let stream_targets: Vec<str> = []
+    let net_names: Vec<str> = []
     stream_targets.push(target.clone())
+    net_names.push("TikTok".clone())
+    let yt_idx = u64.MAX
+    let kick_idx = u64.MAX
     if yt_url.len() > 0u64 && yt_url != target {
+        yt_idx = stream_targets.len()
         stream_targets.push(yt_url.clone())
-        std.sys.Stdio.write_out("live: multistream ON — TikTok + YouTube (${stream_targets.len()} targets)\n") catch { _ => () }
+        net_names.push("YouTube".clone())
     }
-    let child = std.sys.spawn_io(blood_live.stream.encoder_cmd_multi(px_w, px_h, fifo_path, stream_targets.clone()), std.sys.SpawnOptions.piped())?
+    if kick_url.len() > 0u64 && kick_url != target && kick_url != yt_url {
+        kick_idx = stream_targets.len()
+        stream_targets.push(kick_url.clone())
+        net_names.push("Kick".clone())
+    }
+    if stream_targets.len() > 1u64 {
+        let netlist = std.text.join(net_names.clone(), " + ")
+        std.sys.Stdio.write_out("live: multistream ON — ${netlist} (${stream_targets.len()} targets)\n") catch { _ => () }
+    }
+    // Capture ffmpeg stderr to a local 600 log so a failed tee slave (e.g. an
+    // expired YouTube key) is visible instead of silently swallowed by onfail=ignore.
+    let enc_opts = std.sys.SpawnOptions.piped()
+    enc_opts.stderr = std.sys.Stream.File { path: ENCODER_LOG_PATH, append: false }
+    let child = std.sys.spawn_io(blood_live.stream.encoder_cmd_multi(px_w, px_h, fifo_path, stream_targets.clone()), enc_opts)?
+    restrict_file_perms(ENCODER_LOG_PATH)
     let session = std.sync.Shared.new_mutex<Session>(Session {
         inbox: [], ready: [], outbox: [],
         character: initial_char,
@@ -1482,7 +1524,7 @@ pub fn run_live(
         let game_task = fork {
             blood_live.game.feed_worker(game_q.share(), game_available)
         }
-        let app = blood_live.stage.OnAir { live: true, tick: 0u64, link: "", brand: show_brand.clone(), cohost: true }
+        let app = blood_live.stage.OnAir { live: true, tick: 0u64, link: "", brand: show_brand.clone(), cohost: true, net_tiktok: true, net_youtube: yt_idx != u64.MAX, net_kick: kick_idx != u64.MAX }
         let presenting = false
         // Benji can also stay on as a live host (addressed by name: "Hey Benji...").
         let benji_live = false
@@ -1574,6 +1616,22 @@ pub fn run_live(
         // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
         let mouth_smooth: f32 = 0.0
         while i < max_frames {
+            // Network status: if ffmpeg's tee reports the YouTube slave failed, drop
+            // its badge and say so in the operator log (the stream key is never logged
+            // here; the raw ffmpeg log is 600 on disk).
+            if (app.net_youtube || app.net_kick) && (i % 30u64) == 0u64 {
+                let enc_log = try { std.sys.Fs.read_text(ENCODER_LOG_PATH)? } catch { _ => "" }
+                if enc_log.len() > 0u64 {
+                    if app.net_youtube && yt_idx != u64.MAX && target_failed_in_log(enc_log.clone(), yt_idx) {
+                        app.net_youtube = false
+                        std.sys.Stdio.write_out("[net] YouTube not connected — badge hidden (see /tmp/blood-live-ffmpeg.log)\n") catch { _ => () }
+                    }
+                    if app.net_kick && kick_idx != u64.MAX && target_failed_in_log(enc_log.clone(), kick_idx) {
+                        app.net_kick = false
+                        std.sys.Stdio.write_out("[net] Kick not connected — badge hidden (see /tmp/blood-live-ffmpeg.log)\n") catch { _ => () }
+                    }
+                }
+            }
             if cam_on && i % 2u64 == 0u64 {
                 let cam_opt: Option<Vec<u8>> = try {
                     let b = std.sys.Fs.read("/tmp/iceman-camera.rgba")?

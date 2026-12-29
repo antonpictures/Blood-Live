@@ -313,6 +313,31 @@ def parse_thoughts(limit=20):
     return out
 
 
+def live_networks():
+    """Networks the current run is live on, from the current-run log.
+
+    TikTok is always the primary target; YouTube is listed only when the encoder
+    started with the multistream tee AND ffmpeg has not reported its slave failed.
+    """
+    if not station_live():
+        return []
+    lines = session_log_lines()[-4000:]
+    tail = '\n'.join(lines)
+    nets = ['TikTok']
+    last_ms = ''
+    for line in lines:
+        if 'live: multistream ON' in line:
+            last_ms = line
+    if last_ms:
+        part = last_ms.split('—', 1)[-1].split('(', 1)[0]
+        parsed = [n.strip() for n in part.split('+') if n.strip()]
+        if parsed:
+            nets = [n for n in parsed if f'[net] {n} not connected' not in tail]
+            if 'TikTok' not in nets:
+                nets.insert(0, 'TikTok')
+    return nets
+
+
 def current_activity():
     log = current_log()
     host = 'ICEMAN'
@@ -339,6 +364,7 @@ def current_activity():
         'current_presentation': showing if live else '',
         'flags': flags,
         'active_show': read_text(ROOT / 'active_show.txt').strip(),
+        'networks': live_networks(),
     }
 
 
@@ -354,6 +380,7 @@ def public_station():
         'station_live': activity['station_live'],
         'current_host': activity['current_host'],
         'current_presentation': activity['current_presentation'],
+        'networks': activity['networks'],
         'cast': cast,
         'shows': [{'name': s['name'], 'title': s['title'], 'host': s['host'], 'summary': s['summary']} for s in shows],
         'schedule': schedule,
@@ -579,6 +606,8 @@ def page_html():
     )
     badge = '<span class="live">● LIVE NOW</span>' if live else '<span class="off">OFFLINE</span>'
     host_line = f'On air now: <strong>{e(st["current_host"])}</strong>' if live else 'Station offline — come back soon.'
+    net_badges = ''.join(f'<span class="net">{e(n)} LIVE</span>' for n in st.get('networks', []))
+    net_line = f'<div class="netrow"><span class="netlbl">LIVE ON</span>{net_badges}</div>' if net_badges else ''
     thoughts = parse_thoughts(8)
     thought_rows = ''
     for th in reversed(thoughts):
@@ -623,6 +652,9 @@ table {{ width:100%; border-collapse:collapse; font-size:14px; }}
 th,td {{ text-align:left; padding:8px 6px; border-bottom:1px solid rgba(148,163,184,.2); }}
 footer {{ margin-top:26px; color:#94a3b8; font-size:13px; text-align:center; }}
 .pill {{ display:inline-block; background:rgba(124,58,237,.35); border:1px solid rgba(196,181,253,.4); border-radius:999px; padding:2px 10px; font-size:12px; margin-left:6px; }}
+.netrow {{ margin-top:8px; display:flex; gap:8px; align-items:center; }}
+.netlbl {{ color:#94a3b8; font-size:12px; letter-spacing:1px; }}
+.net {{ background:#dc2626; color:#fff; border-radius:999px; padding:3px 12px; font-size:13px; font-weight:700; }}
 .thought {{ background:rgba(255,255,255,.04); border:1px solid rgba(165,180,252,.16); border-radius:12px; padding:10px 12px; margin-bottom:10px; font-size:14px; line-height:1.45; }}
 .thought .meta {{ color:#94a3b8; font-size:12px; margin-left:6px; }}
 .thought .step {{ margin-top:4px; color:#e2e8f0; }}
@@ -632,6 +664,7 @@ footer {{ margin-top:26px; color:#94a3b8; font-size:13px; text-align:center; }}
 <header><h1>{e(st['brand'])}</h1>{badge}</header>
 <p class="tag">{e(st['tagline'])}</p>
 <div>{e(host_line)}</div>
+{net_line}
 <section><h2>The Cast — humans + AI personalities</h2><div class="grid">{cast_cards}</div></section>
 <section><h2>Shows &amp; Presentations</h2><ul>{show_rows}</ul></section>
 {thoughts_section}

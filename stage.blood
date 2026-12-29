@@ -41,6 +41,12 @@ pub struct OnAir {
     pub link: str = ""
     /// Header brand plate override (from brand.txt); empty falls back to the character default.
     pub brand: str = ""
+    /// Networks actually live right now (drives the "LIVE ON TikTok / YouTube" badges).
+    /// Set from the stream targets at start; YouTube is switched off if ffmpeg's tee
+    /// reports its slave failed.
+    pub net_tiktok: bool = false
+    pub net_youtube: bool = false
+    pub net_kick: bool = false
     /// Two-host mode (ICEMAN left + BENJI right) while co-hosting / not in a solo presentation.
     pub left_face: ui.ImageId = ui.ImageId.none()
     pub left_mouth: ui.ImageId = ui.ImageId.none()
@@ -447,6 +453,43 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 color: .Some(ink)
             })
             v.text("live", if s.live { "● LIVE" } else { "STANDBY" }, livep)
+        }
+        // Where we are live: network badges under the header (TikTok / YouTube).
+        // Only networks the encoder is actually pushing to are shown.
+        if s.live && (s.net_tiktok || s.net_youtube || s.net_kick) {
+            let netlblp = v.style(ui.Style {
+                font: ui.Font.sized(26.0 * s.k, ui.FACE_BOLD)
+                color: .Some(soft)
+            })
+            let tiktokp = v.style(ui.Style {
+                bg: .Some(col(8u8, 8u8, 12u8))
+                border: .Some(col(37u8, 244u8, 238u8))
+                border_w: 3.0 * s.k
+                radius: 999.0
+                pad: ui.Insets.xy(18.0 * s.k, 8.0 * s.k)
+                font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                color: .Some(col(255u8, 255u8, 255u8))
+            })
+            let youtubep = v.style(ui.Style {
+                bg: .Some(col(255u8, 0u8, 51u8))
+                radius: 999.0
+                pad: ui.Insets.xy(18.0 * s.k, 8.0 * s.k)
+                font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                color: .Some(col(255u8, 255u8, 255u8))
+            })
+            let kickp = v.style(ui.Style {
+                bg: .Some(col(83u8, 252u8, 24u8))
+                radius: 999.0
+                pad: ui.Insets.xy(18.0 * s.k, 8.0 * s.k)
+                font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                color: .Some(col(10u8, 10u8, 12u8))
+            })
+            v.row("nets", ui.Box { w: .Fill, h: .Hug, gap: 12.0 * s.k, align: .Center }) { mut v =>
+                v.text("netslbl", "LIVE ON", netlblp)
+                if s.net_tiktok { v.text("nettiktok", "TikTok LIVE", tiktokp) }
+                if s.net_youtube { v.text("netyoutube", "YouTube LIVE", youtubep) }
+                if s.net_kick { v.text("netkick", "Kick LIVE", kickp) }
+            }
         }
         // Bright flashing name banner when a viewer joins / their comment is answered.
         if s.flash_name.len() > 0u64 {

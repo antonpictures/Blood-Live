@@ -429,6 +429,20 @@ test "split_thought_reply ignores thought labels written after SAY" {
     assert !sp2.contains("SAY")
 }
 
+test "target_failed_in_log detects the YouTube tee slave failure" {
+    let yt_fail = "[tee @ 0x1] Slave 'rtmp://a.rtmp.youtube.com/live2/KEY': error opening: Server error\n[tee @ 0x1] Slave muxer #1 failed: Server error, continuing with 1/2 slaves.\n"
+    assert blood_live.live.target_failed_in_log(yt_fail, 1u64)
+    assert !blood_live.live.target_failed_in_log(yt_fail, 0u64)
+    let tt_fail = "[tee @ 0x1] Slave muxer #0 failed: Connection refused, continuing with 1/2 slaves."
+    assert blood_live.live.target_failed_in_log(tt_fail, 0u64)
+    assert !blood_live.live.target_failed_in_log(tt_fail, 1u64)
+    assert !blood_live.live.target_failed_in_log("", 1u64)
+    assert !blood_live.live.target_failed_in_log("[tcp @ 0x1] Connection failed: stats\n", 1u64)
+    let kick_fail = "[tee @ 0x1] Slave 'rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/KEY': error opening: Server error\n[tee @ 0x1] Slave muxer #2 failed: Server error, continuing with 2/3 slaves.\n"
+    assert blood_live.live.target_failed_in_log(kick_fail, 2u64)
+    assert !blood_live.live.target_failed_in_log(kick_fail, 1u64)
+}
+
 test "append_thought_log_to appends lines and trims to the last 60 lines (MemFs)" {
     provide { std.sys.MemFs } {
         let path = "thoughts.log"

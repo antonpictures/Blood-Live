@@ -64,6 +64,7 @@ def main():
         code, body = call(base + '/api/public/station')
         pub = json.loads(body)
         assert code == 200 and any(c['name'] == 'MUSE SPARK' for c in pub['cast']) and any(c['name'] == 'MUSE GLIMMER' for c in pub['cast'])
+        assert 'networks' in pub and isinstance(pub['networks'], list), pub.get('networks')
         assert any(s['name'] == 'muse' for s in pub['shows'])
         # auth gate
         code, _ = call(base + '/api/status')
@@ -76,7 +77,7 @@ def main():
         auth = {'Authorization': f'Bearer {key}'}
         code, body = call(base + '/api/status', headers=auth)
         st = json.loads(body)
-        assert code == 200 and st['ok'] is True and 'flags' in st
+        assert code == 200 and st['ok'] is True and 'flags' in st and 'networks' in st
         code, body = call(base + '/api/transcript?limit=5', headers=auth)
         assert code == 200 and json.loads(body)['ok'] is True
         # Inner thoughts (private scene thoughts, authenticated only)
