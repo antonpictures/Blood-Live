@@ -658,3 +658,14 @@ The cast is generative, not a jukebox. Every host prompt now carries a **VARIETY
 Join handling also settles down: joins are coalesced over a **6-second** burst window and join greetings are paced to at most one every **20 seconds**, while owner speech and comments are handled before joins — so a wave of new viewers no longer starves the chat or makes the host repeat herself. Calling a host by a noisy transcription ("Bringa Susan", "Susan.", "where is Susan", "get Benji") now switches to that host — `live.wants_host()` alongside `addresses_host()`.
 
 Current tests: **112/112**.
+
+## Pacing and rate limits — ICEMAN thinks before he talks
+
+OpenCode Go returns `429 Rate limited` when the station fires model calls too fast. The room now has a shared throttle:
+
+- **One model call at a time across both brain workers:** `pace_llm()` keeps a monotonic gate in `Session.next_llm_ms` — **2.6 s** between normal turns, **1.4 s** for owner replies, **1.8 s** for scene beats.
+- **Empty reply = cooldown:** any empty model result (usually a 429) logs `[brain] empty reply (rate limit?) — 8s cooldown` and blocks the next call for 8 seconds instead of hammering the provider.
+- **Slower idle rhythm:** ICEMAN idle chatter every **2 minutes** (was 70 s), the rest of the cast every **45 s** (was 30 s); owner speech waits **3 s** (was 2 s) before the room answers.
+- **Scenes breathe:** same-host second line waits 1.5 s; handoff to another host waits 3 s (was 0.8 s / 1.8 s).
+
+If 429s persist, the next options are switching one or two hosts to the Nebius models already configured in OpenCode (GLM-5.3-Flash / DeepSeek V4.1 Flash, a few cents per million tokens) or trimming the per-turn prompt (catalog/abilities/news are currently included in every turn).

@@ -40,6 +40,13 @@ pub const HOLD_FRAMES: u64 = 360u64
 pub const JOIN_BURST_MS: u64 = 6000u64
 /// Minimum gap between join greetings so a wave of joins settles into one warm hello.
 pub const JOIN_GREET_GAP_FRAMES: u64 = 600u64
+/// Slow the room down: ICEMAN chats every 2 minutes, the rest every 45 seconds.
+pub const ICEMAN_CHATTER_FRAMES: u64 = 3600u64
+pub const CAST_CHATTER_FRAMES: u64 = 1350u64
+/// Minimum gap between model calls across both brain workers (throttles 429 storms).
+pub const LLM_GAP_OWNER_MS: u64 = 1400u64
+pub const LLM_GAP_SCENE_MS: u64 = 1800u64
+pub const LLM_GAP_TURN_MS: u64 = 2600u64
 pub const MAX_JOIN_NAMES: u64 = 4u64
 pub const MAX_PENDING_EVENTS: u64 = 30u64
 
@@ -70,6 +77,8 @@ pub struct Session {
     /// for that same host's consecutive second line). Never spoken or shared.
     pub last_thought: str = ""
     pub last_thought_host: u64 = 999u64
+    /// Monotonic ms gate shared by both brain workers so calls never burst into 429s.
+    pub next_llm_ms: u64 = 0u64
 }
 
 /// Audio waiting for the FIFO writer task.
@@ -222,6 +231,19 @@ fn set_last_thought(session: std.sync.Shared<std.sync.Mutex<Session>>, host: u64
         s.last_thought = thought.clone()
         s.last_thought_host = host
     })
+}
+
+/// Wait for the shared LLM gate, then reserve the next slot. Both brain workers share
+/// this so a busy room cannot fire a burst of model calls and hit provider rate limits.
+fn pace_llm(session: std.sync.Shared<std.sync.Mutex<Session>>, gap_ms: u64) needs { std.tasks.Tasks } {
+    let now = std.perf.now_ns() / 1_000_000u64
+    let gate = std.sync.Shared.with_mutex<Session, u64>(session, |mut s: Session| -> u64 { s.next_llm_ms })
+    if gate > now {
+        let wait = gate - now
+        std.tasks.sleep(std.time.millis(wait.to_i64())) catch { _ => () }
+    }
+    let after = std.perf.now_ns() / 1_000_000u64
+    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.next_llm_ms = after + gap_ms })
 }
 
 /// Runtime operator log of private scene thoughts (last ~60 lines / 16 KB).
@@ -1169,6 +1191,8 @@ fn worker(
                 let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop())
                 let sys_ctx_final3 = if news_ctx.len() > 0u64 { "${sys_ctx_final2}${news_ctx}" } else { sys_ctx_final2 }
                 let sys_ctx_final4 = if muse_ctx.len() > 0u64 { "${sys_ctx_final3}${muse_ctx}" } else { sys_ctx_final3 }
+                let llm_gap = if c.kind == EV_OWNER { LLM_GAP_OWNER_MS } else if c.kind == EV_SCENE { LLM_GAP_SCENE_MS } else { LLM_GAP_TURN_MS }
+                pace_llm(session, llm_gap)
                 let model_raw = if c.kind == EV_LOOK {
                     // The host looks at the camera snapshot (vision model); fall back to the
                     // normal reply when the look is unavailable.
@@ -1182,6 +1206,12 @@ fn worker(
                     }
                 } else {
                     blood_live.brain.reply_model(sys_ctx_final4, user, show_model)
+                }
+                if model_raw.len() == 0u64 {
+                    // Most likely a 429 / rate limit: give the provider air before the next turn.
+                    let now_ms = std.perf.now_ns() / 1_000_000u64
+                    std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.next_llm_ms = now_ms + 8000u64 })
+                    std.sys.Stdio.write_out("[brain] empty reply (rate limit?) — 8s cooldown\n") catch { _ => () }
                 }
                 // Scene beats carry a private 5-step inner thought ahead of SAY.
                 // Only SAY is spoken; the thought goes to the operator log/file.
@@ -2343,14 +2373,14 @@ pub fn run_live(
                             app.brand = valid_packs[idle_ix].brand.clone()
                             app.caption = "PRESENTATION STOPPED"
                             hold_until = i + HOLD_FRAMES
-                            next_chatter = i + 2100u64
+                            next_chatter = i + ICEMAN_CHATTER_FRAMES
                             std.sys.Stdio.write_out("[presentation] stopped -> idle\n") catch { _ => () }
                         }
                     } else if cmd.kind == blood_live.admin.ACTION_STOP_TIMED || cmd.kind == blood_live.admin.ACTION_STOP_MANUAL {
                         promo_paused = true
                         promo_until = if cmd.kind == blood_live.admin.ACTION_STOP_TIMED { i + cmd.minutes * 60u64 * 30u64 } else { 0u64 }
                         hold_until = i + HOLD_FRAMES
-                        next_chatter = i + 2100u64
+                        next_chatter = i + ICEMAN_CHATTER_FRAMES
                         mixer.stop()
                         app.link = ""
                         app.cohost = true
@@ -2492,7 +2522,7 @@ pub fn run_live(
                             last_owner_at = i
                             // Relax: wait ~2s after George's latest words (plus the news wire lookup)
                             // before the room answers.
-                            event_hold_until = i + 60u64
+                            event_hold_until = i + 90u64
                             }
                         }
                     } else {
@@ -2547,7 +2577,7 @@ pub fn run_live(
                 set_scene_mood(session, "")
                 app.caption = "Ask me anything in the comments, chat."
                 hold_until = i + 60u64
-                next_chatter = i + 900u64
+                next_chatter = i + CAST_CHATTER_FRAMES
                 std.sys.Stdio.write_out("[scene] done ${scene_defs[scene_cur].name} (time cap)\n") catch { _ => () }
             }
             if scene_active && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 && scene_defs.len() > 0u64 && i >= scene_next_at && i >= event_hold_until {
@@ -2559,7 +2589,7 @@ pub fn run_live(
                     std.sys.Stdio.write_out(doneline) catch { _ => () }
                     app.caption = "Ask me anything in the comments, chat."
                     hold_until = i + 60u64
-                    next_chatter = i + 900u64
+                    next_chatter = i + CAST_CHATTER_FRAMES
                 } else {
                     if scene_paused {
                         scene_paused = false
@@ -2625,7 +2655,7 @@ pub fn run_live(
                     awaiting = true
                     awaiting_kind = EV_SCENE
                     let next_same = if scene_beat_ix + 1u64 < scene_defs[scene_cur].beats.len() && scene_defs[scene_cur].beats[scene_beat_ix + 1u64] == beat_ch { true } else { false }
-                    scene_gap_frames = if next_same { 24u64 } else { 55u64 }
+                    scene_gap_frames = if next_same { 45u64 } else { 90u64 }
                     scene_beat_ix += 1u64
                     let sline = "[scene] ${sname} beat ${scene_beat_ix} -> ${spi} (mood ${beat_mood})\n"
                     std.sys.Stdio.write_out(sline) catch { _ => () }
@@ -2657,7 +2687,7 @@ pub fn run_live(
                 std.sys.Stdio.write_out("[away] owner silent ${AWAY_AFTER_FRAMES / 30u64}s — idle chatter paused, away caption shown\n") catch { _ => () }
             } else if !away_now && away_mode {
                 away_mode = false
-                next_chatter = i + 2100u64
+                next_chatter = i + ICEMAN_CHATTER_FRAMES
                 std.sys.Stdio.write_out("[away] owner back — room resumes\n") catch { _ => () }
             }
             // Whisper director: remind the owner (headphones only) when the room has been quiet.
@@ -2680,8 +2710,8 @@ pub fn run_live(
                 awaiting = true
                 awaiting_kind = EV_CHAT
                 hold_until = i + HOLD_FRAMES
-                next_chatter = i + 2100u64
-                if benji_live { next_chatter = i + 900u64 }
+                next_chatter = i + ICEMAN_CHATTER_FRAMES
+                if benji_live { next_chatter = i + CAST_CHATTER_FRAMES }
                 let cline = "[host] idle chatter\n"
                 if benji_live { cline = "[host] ${speaker_name(character_ix)} chatter\n" }
                 std.sys.Stdio.write_out(cline) catch { _ => () }
@@ -2747,8 +2777,8 @@ pub fn run_live(
                     if ev.kind == EV_OWNER {
                         last_owner_at = i
                         mixer.stop()
-                        next_chatter = i + 2100u64
-                        if benji_live { next_chatter = i + 900u64 }
+                        next_chatter = i + ICEMAN_CHATTER_FRAMES
+                        if benji_live { next_chatter = i + CAST_CHATTER_FRAMES }
                         // Radio-show directing: George addresses who should speak. "Hey Benji..."
                         // brings Benji out / lets him answer; "Hey ICEMAN..." brings ICEMAN back.
                         let addr_benji = addresses_host(ev.text, "benji", "benji brox") || wants_host(ev.text, "benji", "benji brox")
@@ -3184,7 +3214,7 @@ pub fn run_live(
                     app.brand = valid_packs[idle_ix].brand.clone()
                     app.caption = "Ask me anything in the comments, chat."
                     hold_until = i + HOLD_FRAMES
-                    next_chatter = i + 2100u64
+                    next_chatter = i + ICEMAN_CHATTER_FRAMES
                     std.sys.Stdio.write_out("[presentation] finished -> idle\n") catch { _ => () }
                 }
             }
