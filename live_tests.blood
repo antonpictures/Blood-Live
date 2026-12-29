@@ -418,6 +418,99 @@ test "split_thought_reply passes a plain legacy reply through untouched" {
     assert sp2 == ""
 }
 
+test "split_thought_reply ignores thought labels written after SAY" {
+    let raw = "THOUGHT:\nTrigger: a\nSAY: Hello chat, here is my line.\nConclusion: leaked thought?"
+    let (th, sp) = blood_live.brain.split_thought_reply(raw)
+    assert sp == "Hello chat, here is my line."
+    assert !sp.contains("Conclusion")
+    let raw2 = "THOUGHT:\nTrigger: a\nSAY: First part.\nSAY: Second part."
+    let (_, sp2) = blood_live.brain.split_thought_reply(raw2)
+    assert sp2 == "First part. Second part."
+    assert !sp2.contains("SAY")
+}
+
+test "append_thought_log_to appends lines and trims to the last 60 lines (MemFs)" {
+    provide { std.sys.MemFs } {
+        let path = "thoughts.log"
+        blood_live.live.append_thought_log_to(path, "[thought] ICEMAN (chime_chain, mood warm): Trigger: one\n")
+        blood_live.live.append_thought_log_to(path, "[thought] SUSAN (love_moment, mood love): Trigger: two\n")
+        let txt = std.sys.Fs.read_text(path)?
+        assert txt == "[thought] ICEMAN (chime_chain, mood warm): Trigger: one\n[thought] SUSAN (love_moment, mood love): Trigger: two\n"
+        let pad: Vec<str> = []
+        for _ in 0..40u64 { pad.push("xxxxxxxxxx") }
+        let big = std.text.join(pad.clone(), " ")
+        for k in 0..70u64 {
+            blood_live.live.append_thought_log_to(path, "[thought] ICEMAN (chime_chain, mood warm): Trigger: line ${k} ${big}\n")
+        }
+        let after = std.sys.Fs.read_text(path)?
+        let nonempty: Vec<str> = []
+        for l in after.split("\n") {
+            if l.len() > 0u64 { nonempty.push(l.clone()) }
+        }
+        assert nonempty.len() == 60u64
+        assert nonempty[59].contains("Trigger: line 69 ")
+        assert !nonempty[0].contains("Trigger: one")
+        assert !nonempty[0].contains("Trigger: line 0 ")
+    }
+}
+
+test "split_thought_reply keeps plain text untouched for arbitrary input (Tape)" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let words = ["hello", "chat", "suit", "warm", "line", "love", "the", "room", "|", "-", "word"]
+    let parts: Vec<str> = []
+    let n = t.uint_span(1u64, 12u64)
+    for _ in 0..n {
+        let a = words[t.uint_span(0u64, words.len() - 1u64)]
+        let b = words[t.uint_span(0u64, words.len() - 1u64)]
+        parts.push("${a} ${b}")
+    }
+    let raw = std.text.join(parts.clone(), " ")
+    let (th, sp) = blood_live.brain.split_thought_reply(raw.clone())
+    assert th == ""
+    assert sp == raw.trim()
+}
+
+test "split_thought_reply never leaks labels into SAY for arbitrary structured input (Tape)" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let tokens = ["THOUGHT:", "Trigger:", "Reflection:", "Decision:", "Re-commitment:", "Recommitment:", "Conclusion:", "**Trigger:**", "hello", "the suit", "|", " ", "word", "Trigger", "no colon"]
+    let lines: Vec<str> = []
+    let n = t.uint_span(1u64, 16u64)
+    for _ in 0..n {
+        let a = tokens[t.uint_span(0u64, tokens.len() - 1u64)]
+        let b = tokens[t.uint_span(0u64, tokens.len() - 1u64)]
+        lines.push("${a} ${b}")
+    }
+    let raw = std.text.join(lines.clone(), "\n")
+    let (th1, sp1) = blood_live.brain.split_thought_reply(raw.clone())
+    let (th2, sp2) = blood_live.brain.split_thought_reply(raw.clone())
+    assert th1 == th2
+    assert sp1 == sp2
+    assert th1.len() <= 420u64
+    assert sp1.len() <= raw.len()
+    let labels = ["thought:", "trigger:", "reflection:", "decision:", "re-commitment:", "recommitment:", "conclusion:", "say:"]
+    for ln in sp1.split("\n") {
+        let low = std.text.lower(ln.trim())
+        for lb in labels {
+            assert !std.text.starts_with(low, lb)
+        }
+    }
+    // A pure thought (all lines are thought labels) yields no leaked speech.
+    let pure = "Trigger: a\nReflection: b\nDecision: c\nRe-commitment: d\nConclusion: e"
+    let (pth, psp) = blood_live.brain.split_thought_reply(pure)
+    assert pth.len() > 0u64
+    assert psp == ""
+}
+
+test "split_thought_reply never fails on arbitrary UTF-8 input (Tape)" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let raw = t.utf8(240u64)
+    let (th, sp) = blood_live.brain.split_thought_reply(raw.clone())
+    assert th.len() <= 420u64
+    if th.len() == 0u64 {
+        assert sp == raw.trim()
+    }
+}
+
 test "split_thought_reply accepts Recommitment spelling and caps the thought" {
     let short = "THOUGHT:\nTrigger: a\nReflection: b\nDecision: c\nRecommitment: d\nConclusion: e\nSAY: hello there"
     let (th, sp) = blood_live.brain.split_thought_reply(short)

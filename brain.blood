@@ -353,13 +353,30 @@ pub fn split_thought_reply(raw: str) -> (str, str) {
     for line in raw.split("\n") {
         let l = line.trim()
         if l.len() == 0u64 { continue }
-        if in_say {
-            say.push(l.clone())
-            continue
-        }
         let clean = thought_clean_head(l)
         let low = std.text.lower(clean)
         let ns = thought_label_prefix_len(low, "say")
+        let nh = thought_label_prefix_len(low, "thought")
+        let nt = thought_label_prefix_len(low, "trigger")
+        let nr = thought_label_prefix_len(low, "reflection")
+        let nd = thought_label_prefix_len(low, "decision")
+        let nrc = thought_label_prefix_len(low, "re-commitment")
+        let nrc2 = thought_label_prefix_len(low, "recommitment")
+        let nco = thought_label_prefix_len(low, "conclusion")
+        if in_say {
+            // A repeated SAY label is a continuation of speech; a thought label after
+            // SAY means the model kept writing thought structure — stop, never leak it.
+            if ns > 0u64 {
+                let rest = thought_clean_rest(clean[ns..clean.len()]).clone()
+                if rest.len() > 0u64 { say.push(rest) }
+                continue
+            }
+            if nh > 0u64 || nt > 0u64 || nr > 0u64 || nd > 0u64 || nrc > 0u64 || nrc2 > 0u64 || nco > 0u64 {
+                break
+            }
+            say.push(l.clone())
+            continue
+        }
         if ns > 0u64 {
             in_say = true
             saw_say = true
@@ -367,43 +384,36 @@ pub fn split_thought_reply(raw: str) -> (str, str) {
             if rest.len() > 0u64 { say.push(rest) }
             continue
         }
-        let nh = thought_label_prefix_len(low, "thought")
         if nh > 0u64 {
             let rest = thought_clean_rest(clean[nh..clean.len()]).clone()
             if rest.len() > 0u64 { thought.push(rest) }
             continue
         }
-        let nt = thought_label_prefix_len(low, "trigger")
         if nt > 0u64 {
             let rest = thought_clean_rest(clean[nt..clean.len()]).clone()
             thought.push("Trigger: ${rest}")
             continue
         }
-        let nr = thought_label_prefix_len(low, "reflection")
         if nr > 0u64 {
             let rest = thought_clean_rest(clean[nr..clean.len()]).clone()
             thought.push("Reflection: ${rest}")
             continue
         }
-        let nd = thought_label_prefix_len(low, "decision")
         if nd > 0u64 {
             let rest = thought_clean_rest(clean[nd..clean.len()]).clone()
             thought.push("Decision: ${rest}")
             continue
         }
-        let nrc = thought_label_prefix_len(low, "re-commitment")
         if nrc > 0u64 {
             let rest = thought_clean_rest(clean[nrc..clean.len()]).clone()
             thought.push("Re-commitment: ${rest}")
             continue
         }
-        let nrc2 = thought_label_prefix_len(low, "recommitment")
         if nrc2 > 0u64 {
             let rest = thought_clean_rest(clean[nrc2..clean.len()]).clone()
             thought.push("Re-commitment: ${rest}")
             continue
         }
-        let nco = thought_label_prefix_len(low, "conclusion")
         if nco > 0u64 {
             let rest = thought_clean_rest(clean[nco..clean.len()]).clone()
             thought.push("Conclusion: ${rest}")

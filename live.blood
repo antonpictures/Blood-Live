@@ -159,22 +159,31 @@ fn set_last_thought(session: std.sync.Shared<std.sync.Mutex<Session>>, host: u64
 /// Runtime operator log of private scene thoughts (last ~60 lines / 16 KB).
 pub const THOUGHTS_PATH: str = "/tmp/blood-live-thoughts.log"
 
-fn append_thought_log(line: str) needs { std.sys.Fs } {
-    let old = try { std.sys.Fs.read_text(THOUGHTS_PATH)? } catch { _ => "" }
+/// Append one [thought] line to the given log file, trimming to the last 60
+/// non-empty lines once the file exceeds 16 KB. Separate path arg so tests can
+/// run it against an in-memory filesystem (`provide { std.sys.MemFs }`).
+pub fn append_thought_log_to(path: str, line: str) needs { std.sys.Fs } {
+    let old = try { std.sys.Fs.read_text(path)? } catch { _ => "" }
     let combined = "${old}${line}"
     let txt = if combined.len() > 16000u64 {
         let lines = combined.split("\n")
-        let keep: Vec<str> = []
-        let n = lines.len()
-        let start = if n > 60u64 { n - 60u64 } else { 0u64 }
-        for j in start..n {
-            if lines[j].len() > 0u64 { keep.push(lines[j].clone()) }
+        let nonempty: Vec<str> = []
+        for j in 0..lines.len() {
+            if lines[j].len() > 0u64 { nonempty.push(lines[j].clone()) }
         }
+        let n = nonempty.len()
+        let start = if n > 60u64 { n - 60u64 } else { 0u64 }
+        let keep: Vec<str> = []
+        for j in start..n { keep.push(nonempty[j].clone()) }
         "${std.text.join(keep.clone(), "\n")}\n"
     } else {
         combined
     }
-    std.sys.write_text(THOUGHTS_PATH, txt) catch { _ => () }
+    std.sys.write_text(path, txt) catch { _ => () }
+}
+
+fn append_thought_log(line: str) needs { std.sys.Fs } {
+    append_thought_log_to(THOUGHTS_PATH, line)
 }
 
 fn get_pitch_now(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
