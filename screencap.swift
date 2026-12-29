@@ -53,6 +53,16 @@ while i < argv.count {
     case "--title": i += 1; if i < argv.count { titleMatch = argv[i] }
     case "--fps": i += 1; if i < argv.count { fps = Int(argv[i]) ?? 30 }
     case "--list": listOnly = true
+    case "--screens":
+        // Display geometry in points (origin, size), main display first.
+        var out: [String] = []
+        for (i, sc) in NSScreen.screens.enumerated() {
+            let f = sc.frame
+            out.append("{\"i\":\(i),\"x\":\(Int(f.origin.x)),\"y\":\(Int(f.origin.y)),"
+                       + "\"w\":\(Int(f.width)),\"h\":\(Int(f.height))}")
+        }
+        print("[" + out.joined(separator: ",") + "]")
+        exit(0)
     case "--mode": i += 1; if i < argv.count { mode = argv[i] }
     default: break
     }

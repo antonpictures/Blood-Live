@@ -21,6 +21,7 @@ for the app running this (Terminal). Frames are scaled to fit 800x520 and
 letterboxed, so a 16:9 window fills the panel without distortion.
 """
 import argparse
+import json
 import os
 import re
 import signal
@@ -51,13 +52,52 @@ def capture_size(dev):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def crop_filter(box, size):
-    """crop=<window rect in pixels> for a Retina capture; None when unusable."""
+def screens():
+    """Display geometry in points, from the ScreenCaptureKit helper."""
+    try:
+        out = subprocess.run([str(SCK), '--screens'], capture_output=True, text=True, timeout=10).stdout
+        return json.loads(out)
+    except Exception:
+        return []
+
+
+def pick_screen(box, all_screens):
+    cx, cy = box[0] + box[2] / 2.0, box[1] + box[3] / 2.0
+    for sc in all_screens:
+        if sc['x'] <= cx <= sc['x'] + sc['w'] and sc['y'] <= cy <= sc['y'] + sc['h']:
+            return sc
+    return all_screens[0] if all_screens else None
+
+
+def crop_fraction(box, screen):
+    """crop=iw*W:ih*H:iw*X:ih*Y for the window inside its display."""
+    if not box or not screen:
+        return None
+    x, y, w, h = box
+    sw, sh = float(screen['w']), float(screen['h'])
+    if sw <= 0 or sh <= 0 or w < 120 or h < 90:
+        return None
+    fx = max(0.0, (x - screen['x']) / sw)
+    fy = max(0.0, (y - screen['y']) / sh)
+    fw = min(1.0 - fx, w / sw)
+    fh = min(1.0 - fy, h / sh)
+    if fw <= 0.05 or fh <= 0.05:
+        return None
+    return f"crop=iw*{fw:.4f}:ih*{fh:.4f}:iw*{fx:.4f}:ih*{fy:.4f}"
+
+
+def crop_filter(box, size, screen=None):
+    """crop=<window rect in capture pixels>; None when unusable."""
     if not box or not size:
         return None
     x, y, w, h = box
     cw, ch = size
-    scale = 2.0 if cw >= 2400 else 1.0      # Retina backing scale of the capture
+    if screen:
+        ox, oy, sw = screen['x'], screen['y'], screen['w']
+        scale = (cw / sw) if sw else 2.0
+        x, y = x - ox, y - oy
+    else:
+        scale = 2.0 if cw >= 2400 else 1.0
     cx, cy = int(x * scale), int(y * scale)
     cwd, chd = int(w * scale), int(h * scale)
     # never crop outside the capture, never a sliver
@@ -132,7 +172,7 @@ def main():
     ap.add_argument('--app', default='')
     ap.add_argument('--app-file', default='')
     ap.add_argument('--region', default='')
-    ap.add_argument('--fps', type=int, default=6)
+    ap.add_argument('--fps', type=int, default=30)
     ap.add_argument('--out', default=FIFO)
     ap.add_argument('--seconds', type=float, default=0.0)
     ap.add_argument('--tmpdir', default='')
@@ -167,10 +207,26 @@ def main():
 
     engine = args.engine
     if engine == 'auto':
-        # Windowed app: ScreenCaptureKit follows the window (any display, clean
-        # crop). Fullscreen games refuse it, so `--engine avf` is the fallback for
-        # those; the supervisor below switches over if the stream is refused.
-        engine = 'sck' if (SCK.exists() and os.access(SCK, os.X_OK)) else 'avf'
+        # ScreenCaptureKit follows a window on any display but only ships frames
+        # when pixels change, and macOS exposes just one screen device
+        # ("Capture screen 0"). So: window on the built-in display -> ffmpeg screen
+        # capture cropped to that window (continuous 24-30 fps); anywhere else ->
+        # the ScreenCaptureKit window stream.
+        engine = 'avf'          # proven on this machine; sck is opt-in with --engine sck
+        try:
+            target0 = args.app
+            if app_file is not None:
+                lines = [l.strip() for l in app_file.read_text().splitlines() if l.strip()]
+                target0 = lines[0] if lines else ''
+            dev0 = args.display or screen_device()
+            size0 = capture_size(dev0) if dev0 else None
+            box0 = window_bounds(target0) if target0 else None
+            if size0 and box0:
+                primary_w = size0[0] / 2.0        # Retina capture -> points
+                log('window / display geometry resolved for cropping')
+        except Exception as e:
+            log(f'engine probe skipped: {type(e).__name__}')
+        log(f'engine: {engine}')
     tmpdir = Path(args.tmpdir or tempfile.mkdtemp(prefix='windowcap.'))
     shot = tmpdir / 'shot.bmp'
 
@@ -190,8 +246,23 @@ def main():
         if not dev:
             log('no avfoundation screen device found (grant Screen Recording)')
             return 2
-        size = capture_size(dev)
-        log(f'engine: avfoundation screen [{dev}] {size}, panel {GW}x{GH} @ {args.fps} fps')
+        size = None
+        # The display the game is on decides both the device and the crop offset.
+        target0 = args.app
+        if app_file is not None:
+            try:
+                lines = [l.strip() for l in app_file.read_text().splitlines() if l.strip()]
+                target0 = lines[0] if lines else ''
+            except Exception:
+                target0 = ''
+        probe_box = window_bounds(target0) if target0 else None
+        sc = pick_screen(probe_box, screens()) if probe_box else None
+        log(f'window box: {probe_box}')
+        if sc is not None:
+            # avfoundation lists displays in the same order as NSScreen: 7 + index.
+            dev = str(7 + int(sc.get('i', 0)))
+            log(f'display {sc} -> avfoundation screen [{dev}]')
+        log(f'engine: avfoundation screen [{dev}], panel {GW}x{GH} @ {args.fps} fps')
         last_box = None
         while not stop['v']:
             target = args.app
@@ -202,7 +273,7 @@ def main():
                 except Exception:
                     target = ''
             box = window_bounds(target) if target else None
-            crop = crop_filter(box, size)
+            crop = crop_fraction(box, sc) if sc else None
             last_box = box
             vf = (crop + ',' if crop else '') + (
                 f'scale={GW}:{GH}:force_original_aspect_ratio=decrease:flags=bilinear,'

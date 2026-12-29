@@ -99,6 +99,8 @@ pub fn feed_worker(move q: std.sync.Shared<std.sync.Mutex<GameQ>>, enabled: bool
     // live marker disagrees with the source we are decoding, swap sources
     // instead of showing the prepared clip forever.
     let mode_live = live
+    let src = if mode_live { "live window" } else { "prepared clip" }
+    std.sys.Stdio.write_out("[game] source: ${src}\n") catch { _ => () }
     while again {
         let child_opt: Option<std.sys.IoChild> = try {
             Option.Some { value: std.sys.spawn_io(decoder_cmd(mode_live), std.sys.SpawnOptions.piped())? }
@@ -162,6 +164,8 @@ pub fn feed_worker(move q: std.sync.Shared<std.sync.Mutex<GameQ>>, enabled: bool
             let now_live = live_present()
             if now_live != mode_live {
                 mode_live = now_live
+                let nl = if now_live { "live window" } else { "prepared clip" }
+                std.sys.Stdio.write_out("[game] switching source: ${nl}\n") catch { _ => () }
             } else if !mode_live {
                 again = false
             }
