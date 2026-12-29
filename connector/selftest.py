@@ -61,6 +61,9 @@ def main():
         code, body = call(base + '/openapi.json')
         spec = json.loads(body)
         assert code == 200 and spec['openapi'] == '3.0.3' and '/api/send' in spec['paths']
+        code, body = call(base + '/api/public/followers')
+        fol = json.loads(body)
+        assert code == 200 and fol['ok'] is True and 'youtube' in fol and 'kick' in fol, fol
         code, body = call(base + '/api/public/station')
         pub = json.loads(body)
         assert code == 200 and any(c['name'] == 'MUSE SPARK' for c in pub['cast']) and any(c['name'] == 'MUSE GLIMMER' for c in pub['cast'])

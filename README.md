@@ -669,3 +669,26 @@ OpenCode Go returns `429 Rate limited` when the station fires model calls too fa
 - **Scenes breathe:** same-host second line waits 1.5 s; handoff to another host waits 3 s (was 0.8 s / 1.8 s).
 
 If 429s persist, the next options are switching one or two hosts to the Nebius models already configured in OpenCode (GLM-5.3-Flash / DeepSeek V4.1 Flash, a few cents per million tokens) or trimming the per-turn prompt (catalog/abilities/news are currently included in every turn).
+
+## Viewers from every network — one room, four doors
+
+Blood Live now accepts viewer events from **TikTok, YouTube, Kick and Twitch** and tells the cast which network each person came from. Event format (platform is the last field, optional):
+
+```
+<epoch_ms>|join|<handle>|<display>|<platform>
+<epoch_ms>|comment|<handle>|<text>|<platform>
+```
+
+`live.parse_event_line` reads the trailing network token (backward compatible: no token = TikTok), carries it on `ViewerEvent.platform`, marks it in the roster/transcript (`[kick]`, `[twitch]`, `[youtube]`), and the greeting prompt says *"Johnny joined from Kick"* so the host thanks the right room. Gifts name the platform too.
+
+Bridges (started by STATION, all read-only, no account needed):
+| Bridge | Network | How it reads chat | Status |
+|---|---|---|---|
+| `chat_bridge_tt.py` | TikTok | TikTokLive websocket + Studio DOM fallback | existing |
+| `twitch_chat_bridge.py` | Twitch | anonymous IRC over `wss://irc-ws.chat.twitch.tv:443` | verified live (read real messages) |
+| `kick_chat_bridge.py` | Kick | Kick's Centrifugo realtime feed (`web.kick.com` negotiation + `chatrooms.<id>.v2`) | connects and subscribes (chat flows when live) |
+| `youtube_chat_bridge.py` | YouTube | official Data API when `YOUTUBE_API_KEY` is set, else key-free pop-out live chat | built; needs a live test / key |
+
+Each bridge turns a viewer's **first message** into a `join` event (Kick/Twitch/YouTube don't publish reliable anonymous join events) and later messages into `comment` events, with a per-platform seen-handle file in `~/.config/blood-live/` so a returning viewer is not re-announced as new every stream.
+
+Follower counts (best-effort, public pages/APIs, 60 s cache): `GET /api/public/followers` returns `tiktok`, `youtube`, `kick`, `twitch`, plus `kick_viewers` when Kick is live.

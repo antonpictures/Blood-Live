@@ -1,7 +1,7 @@
 namespace blood_live.live
 
 pub struct Comment { pub handle: str, pub text: str }
-/// One viewer interaction from the TikTok activity bridge (or a scripted comment).
+/// One viewer interaction from any activity bridge (TikTok, YouTube, Kick, Twitch).
 pub struct ViewerEvent {
     pub kind: u64
     pub handle: str
@@ -10,6 +10,8 @@ pub struct ViewerEvent {
     pub label: str
     pub count: u64
     pub ts_ms: u64
+    /// Which network the viewer came from ("tiktok", "youtube", "kick", "twitch").
+    pub platform: str = "tiktok"
     /// Turn stamp: lets the render loop drop a stale reply after owner redirects the room.
     pub seq: u64 = 0u64
 }
@@ -1110,7 +1112,7 @@ fn worker(
                 let user = if c.kind == EV_SCENE || c.kind == EV_LOOK {
                     c.text.clone()
                 } else {
-                    blood_live.brain.event_turn(c.kind, c.display, c.handle, c.text, c.count)
+                    blood_live.brain.event_turn(c.kind, c.display, c.handle, c.text, c.count, c.platform.clone())
                 }
                 let show_name = get_show(session)
                 let job = if show_name.len() > 0u64 {
@@ -1281,6 +1283,17 @@ pub fn parse_script(script: str) -> Vec<Comment> {
 /// Lines: `<ms>|join|<handle>|<display>`, `<ms>|comment|<handle>|<text>`,
 /// `<ms>|like|<handle>|<display>|<count>`, `<ms>|follow|...`, `<ms>|share|...`,
 /// `<ms>|gift|<handle>|<display>|<gift name>|<count>`.
+/// Known network tokens appended by the activity bridges.
+pub fn platform_of(part: str) -> str {
+    let t = part.trim()
+    if t.len() == 0u64 { return "" }
+    let low = std.text.lower(t)
+    for p in ["tiktok", "youtube", "kick", "twitch"] {
+        if low == p { return p.clone() }
+    }
+    ""
+}
+
 pub fn parse_event_line(line: str) -> Option<ViewerEvent> {
     let trimmed = line.trim()
     if trimmed.len() == 0u64 { return Option.None }
@@ -1293,41 +1306,58 @@ pub fn parse_event_line(line: str) -> Option<ViewerEvent> {
     if kw == "musesay" {
         let text = parts[3].trim().clone()
         if text.len() == 0u64 { return Option.None }
-        return Option.Some { value: ViewerEvent { kind: EV_MUSE, handle: "muse".clone(), display: "Muse".clone(), text, label: "muse bridge", count: 0u64, ts_ms } }
+        let plat = if parts.len() > 4u64 { platform_of(parts[4].trim()) } else { "" }
+        let platform = if plat.len() > 0u64 { plat } else { "tiktok".clone() }
+        return Option.Some { value: ViewerEvent { kind: EV_MUSE, handle: "muse".clone(), display: "Muse".clone(), text, label: "muse bridge", count: 0u64, ts_ms, platform: platform.clone() } }
     }
     if kw == "comment" {
         let text = parts[3].trim().clone()
         if text.len() == 0u64 { return Option.None }
-        return Option.Some { value: ViewerEvent { kind: EV_COMMENT, handle: handle.clone(), display: handle, text, label: "", count: 0u64, ts_ms } }
+        let plat = if parts.len() > 4u64 { platform_of(parts[4].trim()) } else { "" }
+        let platform = if plat.len() > 0u64 { plat } else { "tiktok".clone() }
+        return Option.Some { value: ViewerEvent { kind: EV_COMMENT, handle: handle.clone(), display: handle, text, label: "", count: 0u64, ts_ms, platform: platform.clone() } }
     }
     if kw == "admin" || kw == "adminvoice" {
         let text = parts[3].trim().clone()
         if text.len() == 0u64 { return Option.None }
-        return Option.Some { value: ViewerEvent { kind: EV_ADMIN, handle: handle.clone(), display: handle, text, label: "admin command", count: 0u64, ts_ms } }
+        let plat = if parts.len() > 4u64 { platform_of(parts[4].trim()) } else { "" }
+        let platform = if plat.len() > 0u64 { plat } else { "tiktok".clone() }
+        return Option.Some { value: ViewerEvent { kind: EV_ADMIN, handle: handle.clone(), display: handle, text, label: "admin command", count: 0u64, ts_ms, platform: platform.clone() } }
     }
     let disp_raw = parts[3].trim().clone()
     let display = if disp_raw.len() > 0u64 { disp_raw } else { handle.clone() }
     if kw == "join" {
-        return Option.Some { value: ViewerEvent { kind: EV_JOIN, handle, display, text: "", label: "joined the LIVE", count: 0u64, ts_ms } }
+        let plat = if parts.len() > 4u64 { platform_of(parts[4].trim()) } else { "" }
+        let platform = if plat.len() > 0u64 { plat } else { "tiktok".clone() }
+        let label = if platform == "tiktok" { "joined the LIVE".clone() } else { "joined from ${platform}".clone() }
+        return Option.Some { value: ViewerEvent { kind: EV_JOIN, handle, display, text: "", label: label.clone(), count: 0u64, ts_ms, platform: platform.clone() } }
     }
     if kw == "like" {
         if parts.len() < 5u64 { return Option.None }
         let count = std.num.parse_u64(parts[4].trim()) ?? 1u64
+        let plat = if parts.len() > 5u64 { platform_of(parts[5].trim()) } else { "" }
+        let platform = if plat.len() > 0u64 { plat } else { "tiktok".clone() }
         let label = "sent ${count} likes"
-        return Option.Some { value: ViewerEvent { kind: EV_LIKE, handle, display, text: "", label: label.clone(), count, ts_ms } }
+        return Option.Some { value: ViewerEvent { kind: EV_LIKE, handle, display, text: "", label: label.clone(), count, ts_ms, platform: platform.clone() } }
     }
     if kw == "follow" {
-        return Option.Some { value: ViewerEvent { kind: EV_FOLLOW, handle, display, text: "", label: "followed you", count: 0u64, ts_ms } }
+        let plat = if parts.len() > 4u64 { platform_of(parts[4].trim()) } else { "" }
+        let platform = if plat.len() > 0u64 { plat } else { "tiktok".clone() }
+        return Option.Some { value: ViewerEvent { kind: EV_FOLLOW, handle, display, text: "", label: "followed you", count: 0u64, ts_ms, platform: platform.clone() } }
     }
     if kw == "share" {
-        return Option.Some { value: ViewerEvent { kind: EV_SHARE, handle, display, text: "", label: "shared the LIVE", count: 0u64, ts_ms } }
+        let plat = if parts.len() > 4u64 { platform_of(parts[4].trim()) } else { "" }
+        let platform = if plat.len() > 0u64 { plat } else { "tiktok".clone() }
+        return Option.Some { value: ViewerEvent { kind: EV_SHARE, handle, display, text: "", label: "shared the LIVE", count: 0u64, ts_ms, platform: platform.clone() } }
     }
     if kw == "gift" {
         if parts.len() < 6u64 { return Option.None }
         let gname = parts[4].trim().clone()
         let count = std.num.parse_u64(parts[5].trim()) ?? 1u64
-        let label = "sent ${gname} ×${count}"
-        return Option.Some { value: ViewerEvent { kind: EV_GIFT, handle, display, text: gname.clone(), label: label.clone(), count, ts_ms } }
+        let plat = if parts.len() > 6u64 { platform_of(parts[6].trim()) } else { "" }
+        let platform = if plat.len() > 0u64 { plat } else { "tiktok".clone() }
+        let label = if platform == "tiktok" { "sent ${gname} ×${count}".clone() } else { "sent ${gname} ×${count} on ${platform}".clone() }
+        return Option.Some { value: ViewerEvent { kind: EV_GIFT, handle, display, text: gname.clone(), label: label.clone(), count, ts_ms, platform: platform.clone() } }
     }
     Option.None
 }
@@ -1351,14 +1381,30 @@ fn pop_join_burst(mut pending: Vec<ViewerEvent>, start: u64) -> ViewerEvent {
     }
     let joined = std.text.join(names, ", ")
     let take = idxs.len()
+    let nets: Vec<str> = []
+    for k in 0..idxs.len() {
+        let plat = pending[idxs[k]].platform.clone()
+        let already = false
+        for n in nets { if n == plat { already = true } }
+        if !already { nets.push(plat.clone()) }
+    }
+    let first_plat = pending[idxs[0]].platform.clone()
+    let label = if nets.len() == 1u64 {
+        if nets[0] == "tiktok" { "joined the LIVE".clone() } else { "joined from ${nets[0]}".clone() }
+    } else if nets.len() > 1u64 {
+        "joined from ${std.text.join(nets.clone(), " + ")}".clone()
+    } else {
+        "joined the LIVE".clone()
+    }
     let ev = ViewerEvent {
         kind: EV_JOIN,
         handle: first.handle.clone(),
         display: joined,
         text: "",
-        label: "joined the LIVE",
+        label: label.clone(),
         count: take,
         ts_ms: first_ts,
+        platform: first_plat.clone(),
     }
     let r = idxs.len()
     while r > 0u64 {
@@ -2039,6 +2085,7 @@ pub fn run_live(
                                 if ev.kind == EV_JOIN || ev.kind == EV_COMMENT {
                                     let disp = if ev.display.len() > 0u64 { ev.display.clone() } else { ev.handle.clone() }
                                     let base = if std.text.lower(disp) == std.text.lower(ev.handle) { "@${ev.handle}" } else { "${disp} (@${ev.handle})" }
+                                    let base = if ev.platform.len() > 0u64 && ev.platform != "tiktok" { "${base} [${ev.platform}]" } else { base.clone() }
                                     let entry = if was_known { "${base} [returning viewer]" } else { base.clone() }
                                     let already = std.text.contains(roster_joined, "@${ev.handle}")
                                     if !already {
@@ -3105,7 +3152,8 @@ pub fn run_live(
                     if ev.kind == EV_OWNER {
                         add_transcript(session, "GEORGE (owner)", ev.text.clone())
                     } else if ev.kind == EV_COMMENT {
-                        add_transcript(session, "viewer @${ev.handle}", ev.text.clone())
+                        let tnet = if ev.platform.len() > 0u64 && ev.platform != "tiktok" { " [${ev.platform}]" } else { "" }
+                    add_transcript(session, "viewer @${ev.handle}${tnet}", ev.text.clone())
                     } else if ev.kind == EV_SAY {
                         add_transcript(session, "GEORGE (owner)", ev.text.clone())
                     }

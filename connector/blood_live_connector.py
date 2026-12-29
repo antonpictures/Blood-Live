@@ -389,6 +389,43 @@ def public_station():
     }
 
 
+FOLLOWER_CACHE = {'at': 0.0, 'data': {}}
+
+
+def follower_stats():
+    """Best-effort follower counts across the four networks (public pages/APIs only)."""
+    now = time.time()
+    if now - FOLLOWER_CACHE['at'] < 60.0 and FOLLOWER_CACHE['data']:
+        return FOLLOWER_CACHE['data']
+    out = {'tiktok': None, 'youtube': None, 'kick': None, 'twitch': None, 'checked_at': int(now)}
+    # YouTube: channel about page -> subscriberCountText
+    try:
+        import urllib.request
+        req = urllib.request.Request('https://www.youtube.com/@georgeanton/about',
+                                     headers={'User-Agent': 'Mozilla/5.0'})
+        html = urllib.request.urlopen(req, timeout=10).read().decode('utf-8', 'replace')
+        m = (re.search(r'"subscriberCountText":"([^"]+)"', html)
+             or re.search(r'"subscriberCountText":\{"simpleText":"([^"]+)"', html))
+        if m:
+            out['youtube'] = m.group(1)
+    except Exception:
+        pass
+    # Kick: public channel API
+    try:
+        import urllib.request, json as _json
+        req = urllib.request.Request('https://kick.com/api/v2/channels/antonpictures',
+                                     headers={'User-Agent': 'Mozilla/5.0'})
+        data = _json.loads(urllib.request.urlopen(req, timeout=10).read().decode())
+        out['kick'] = data.get('followers_count')
+        live = data.get('livestream') or {}
+        out['kick_viewers'] = live.get('viewer_count')
+    except Exception:
+        pass
+    FOLLOWER_CACHE['at'] = now
+    FOLLOWER_CACHE['data'] = out
+    return out
+
+
 def do_send(text, mode='owner'):
     text = clean_line(text, 400)
     if not text:
@@ -554,6 +591,7 @@ def openapi_spec(base):
         'paths': {
             '/health': {'get': {'summary': 'Health check', 'security': [], 'responses': {'200': {'description': 'ok'}}}},
             '/api/public/station': {'get': {'summary': 'Public station page data', 'security': [], 'responses': {'200': {'description': 'station summary'}}}},
+            '/api/public/followers': {'get': {'summary': 'Best-effort follower counts per network (public pages/APIs)', 'security': [], 'responses': {'200': {'description': 'follower counts'}}}},
             '/api/status': {'get': {'summary': 'Live station status', 'responses': {'200': {'description': 'status'}}}},
             '/api/transcript': {'get': {'summary': 'Recent on-air transcript', 'parameters': [{'name': 'limit', 'in': 'query', 'schema': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 20}}], 'responses': {'200': {'description': 'transcript lines'}}}},
             '/api/thoughts': {'get': {'summary': 'Private 5-step inner thoughts from scene beats (not spoken on air)', 'parameters': [{'name': 'limit', 'in': 'query', 'schema': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 20}}], 'responses': {'200': {'description': 'thoughts'}}}},
@@ -765,6 +803,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, openapi_spec(self._base()))
         if path == '/api/public/station':
             return self._send(200, public_station())
+        if path == '/api/public/followers':
+            return self._send(200, {'ok': True, **follower_stats()})
         if path == '/robots.txt':
             return self._send(200, 'User-agent: *\nAllow: /\n', 'text/plain')
         # authenticated API

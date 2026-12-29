@@ -643,3 +643,31 @@ test "twitch_target wraps a bare stream key and leaves a full URL alone" {
     assert blood_live.live.twitch_target("rtmp://live.twitch.tv/app/live_abc123") == "rtmp://live.twitch.tv/app/live_abc123"
     assert blood_live.live.twitch_target("  live_xyz  ") == "rtmps://live.twitch.tv:443/app/live_xyz"
 }
+
+test "parse_event_line reads the network token from every event kind" {
+    let j = blood_live.live.parse_event_line("1700000000000|join|johnny|Johnny|kick")
+    match j {
+        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_JOIN && ev.platform == "kick" && ev.label == "joined from kick" }
+        Option.None => { assert false }
+    }
+    let c = blood_live.live.parse_event_line("1700000000000|comment|maria|hello there|twitch")
+    match c {
+        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_COMMENT && ev.platform == "twitch" && ev.text == "hello there" }
+        Option.None => { assert false }
+    }
+    let l = blood_live.live.parse_event_line("1700000000000|like|sam|Sam|12|youtube")
+    match l {
+        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_LIKE && ev.platform == "youtube" && ev.count == 12u64 }
+        Option.None => { assert false }
+    }
+    let g = blood_live.live.parse_event_line("1700000000000|gift|ana|Ana|Rose|3|kick")
+    match g {
+        Option.Some(ev) => { assert ev.kind == blood_live.live.EV_GIFT && ev.platform == "kick" && ev.count == 3u64 }
+        Option.None => { assert false }
+    }
+    let old = blood_live.live.parse_event_line("1700000000000|join|bob|Bob")
+    match old {
+        Option.Some(ev) => { assert ev.platform == "tiktok" && ev.label == "joined the LIVE" }
+        Option.None => { assert false }
+    }
+}
