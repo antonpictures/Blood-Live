@@ -636,7 +636,6 @@ pub fn pick_scene_for_context(defs: Vec<SceneDef>, context: str) -> u64 {
     if std.text.contains(low, "debate") || std.text.contains(low, "what do you think") || std.text.contains(low, "agree") || std.text.contains(low, "disagree") || std.text.contains(low, "opinion") || std.text.contains(low, "argue") { keys.push("double_tap_debate".clone()) }
     if std.text.contains(low, "who is here") || std.text.contains(low, "who's here") || std.text.contains(low, "welcome") || std.text.contains(low, "hello everyone") || std.text.contains(low, "roll call") { keys.push("opening_roll_call".clone()) }
     if std.text.contains(low, "comment") || std.text.contains(low, "viewer") || std.text.contains(low, "chat") { keys.push("viewer_cascade".clone()) }
-    if std.text.contains(low, "news") || std.text.contains(low, "breaking") || std.text.contains(low, "headlines") { keys.push("tech_news".clone()) }
     if std.text.contains(low, "joke") || std.text.contains(low, "funny") || std.text.contains(low, "laugh") { keys.push("laugh_track".clone()) }
     if std.text.contains(low, "late night") || std.text.contains(low, "sleep") || std.text.contains(low, "tonight") { keys.push("late_night".clone()) }
     for want in keys {
@@ -1103,7 +1102,6 @@ fn send_wave_cmd(target: str) needs { std.sys.Fs } {
     std.sys.Fs.write("/tmp/blood-live-wave-cmd.txt", bytes) catch { _ => () }
 }
 
-/// Tell news_bridge.py to fetch on-topic headlines for what George just said.
 /// Extract text meant for Muse's context from owner phrases like
 /// "Muse, read this: <text>", "Muse, remember this: <text>", "Muse drop: <text>",
 /// "transfer to Muse: <text>". Empty when the phrase is not a transfer command.
@@ -1196,17 +1194,6 @@ fn send_muse_drop(text: str) needs { std.sys.Fs } {
         i += 1u64
     }
     std.sys.Fs.write("/Users/ioanganton/.config/blood-live/muse_drop.txt", bytes) catch { _ => () }
-}
-
-fn send_news_ask(text: str) needs { std.sys.Fs } {
-    let raw = "${text}\n"
-    let bytes: Vec<u8> = []
-    let i: u64 = 0u64
-    while i < raw.len() {
-        bytes.push_byte(raw.byte(i))
-        i += 1u64
-    }
-    std.sys.Fs.write("/tmp/blood-live-news-ask.txt", bytes) catch { _ => () }
 }
 
 fn drain_outbox(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Vec<Reply> {
@@ -1387,10 +1374,8 @@ fn worker(
                     "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}"
                 }
                 let show_model = blood_live.brain.model_for_show(show_name)
-                let news_ctx = blood_live.brain.news_block(blood_live.brain.read_news(), blood_live.brain.read_news_topic())
                 let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop())
-                let sys_ctx_final3 = if news_ctx.len() > 0u64 { "${sys_ctx_final2}${news_ctx}" } else { sys_ctx_final2 }
-                let sys_ctx_final4 = if muse_ctx.len() > 0u64 { "${sys_ctx_final3}${muse_ctx}" } else { sys_ctx_final3 }
+                let sys_ctx_final4 = if muse_ctx.len() > 0u64 { "${sys_ctx_final2}${muse_ctx}" } else { sys_ctx_final2 }
                 // Path of Exile 2 facts (poe_watch.py writes this snapshot from Client.txt).
                 let graw_ctx = try { std.sys.Fs.read_text("/tmp/blood-live-game.txt")? } catch { _ => "" }
                 let game_ctx = blood_live.poe.context_block(blood_live.poe.parse(graw_ctx))
@@ -2959,10 +2944,9 @@ pub fn run_live(
                                 let dline = "[muse] text dropped for bridge (${drop_t.len()} chars)\n"
                                 std.sys.Stdio.write_out(dline) catch { _ => () }
                             }
-                            send_news_ask(aev.text.clone())
                             pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
                             last_owner_at = i
-                            // Relax: wait ~2s after George's latest words (plus the news wire lookup)
+                            // Relax: wait ~2s after George's latest words
                             // before the room answers.
                             event_hold_until = i + 90u64
                             }

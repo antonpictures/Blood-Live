@@ -259,19 +259,6 @@ test "pick_face_for_scene prefers reply emotion, then mood, then default" {
     assert blood_live.brain.pick_face_for_scene(2u64, "The ledger is green.", "love") == 0u64
 }
 
-test "news_block includes topic, headlines and source rules" {
-    let b = blood_live.brain.news_block("updated=now\n- BBC News: Strike on Cuba\n", "query=Cuba\n- Reuters: Cuba report\n")
-    assert std.text.contains(b, "LIVE NEWS WIRE")
-    assert std.text.contains(b, "ON-TOPIC HEADLINES")
-    assert std.text.contains(b, "query=Cuba")
-    assert std.text.contains(b, "BBC News: Strike on Cuba")
-    assert std.text.contains(b, "name the source")
-    assert blood_live.brain.news_block("", "").len() == 0u64
-    let t = blood_live.brain.news_block("", "query=Suits\n- AP: Suit story\n")
-    assert std.text.contains(t, "ON-TOPIC HEADLINES")
-    assert !std.text.contains(t, "LATEST TOP HEADLINES")
-}
-
 test "scene DNA: parse, encode, stitch, reshape and mention numbers" {
     let dna = blood_live.live.parse_scene_dna("scene dna iceman two benji susan two")
     assert dna.len() == 5u64
@@ -742,7 +729,7 @@ test "is_finish_presentation_cmd recognises resume requests" {
 test "wants_host understands noisy host names" {
     assert blood_live.live.wants_host("Beni, say hi", "beni", "benny")
     assert blood_live.live.wants_host("Dari, finish up", "dari", "dary")
-    assert blood_live.live.wants_host("Suzan, what's the news", "suzan", "susanne")
+    assert blood_live.live.wants_host("Suzan, how are you", "suzan", "susanne")
     assert blood_live.live.wants_host("I just called ice man", "iceman", "ice man")
     assert !blood_live.live.wants_host("I have been busy", "beni", "benny")
 }
