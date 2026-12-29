@@ -250,6 +250,14 @@ test "extract_muse_drop reads text after transfer phrases" {
     assert blood_live.live.extract_muse_drop("Muse, read this:") == ""
 }
 
+test "is_speak_drop_command recognises transfer playback phrases" {
+    assert blood_live.live.is_speak_drop_command("muse, speak the transfer")
+    assert blood_live.live.is_speak_drop_command("muse, read the drop")
+    assert blood_live.live.is_speak_drop_command("say the transfer")
+    assert !blood_live.live.is_speak_drop_command("hey muse, what do you think?")
+    assert !blood_live.live.is_speak_drop_command("muse stop")
+}
+
 test "parse_event_line reads musesay as EV_MUSE" {
     let ev = blood_live.live.parse_event_line("1700000000900|musesay|muse|Hello from real Muse!")
     match ev {

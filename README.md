@@ -341,3 +341,26 @@ Scenes are a speaker DNA string: `ICEMAN:2,BENJI:1,SUSAN:2`. Owner commands:
 Say **"director help"** (or `help`) on air to print the full list of directing commands
 (character switches, scenes, music, presentations, viewer waves, restart) to the operator log
 and caption. File: `director_guide.txt`.
+
+## Automatic transfer from the Muse web app (`muse_tab_bridge.py`)
+
+To bring text from a conversation with Muse in the browser (muse.ai in Chrome) into Blood Live
+**with no manual clicks**, `muse_tab_bridge.py` reads the latest assistant reply from the open
+Muse tab through Chrome's AppleScript `execute javascript` (Chrome: View > Developer > Allow
+JavaScript from Apple Events) and posts it through the connector:
+
+- `mode=drop` (default, in `muse_tab.txt`): `POST /api/muse/drop` → saved to
+  `~/.config/blood-live/muse_drop.txt` and included in the live Muse bridge's system prompt
+  as "TEXT TRANSFERRED FROM THE ARCHITECT". Say **"Muse, speak the transfer"** /
+  **"read the drop"** on air and MUSE speaks the transferred text verbatim.
+- `mode=say`: `POST /api/admin {"text": ..., "host": "MUSE"}` → MUSE speaks the transferred
+  text on air immediately (cleaned, max 400 chars).
+- `mode=both`: drop + say.
+- Only **new** assistant replies after the bridge starts are transferred (the current reply is
+  baselined and never replayed); replies wait until the text stops changing (not streaming).
+- Config: `muse_tab.txt` (`mode`, `match=muse.ai`, `poll=2`, `max_chars=400`, `api`,
+  `key_file`, `state=/tmp/blood-live-muse-tab-state.json`, `log=/tmp/blood-live-muse-tab.log`).
+- Selftest: `/usr/local/bin/python3 muse_tab_bridge_selftest.py` → ALL PASS.
+- `STATION.command` starts/stops it with the other bridges.
+- From another chat: put text in `~/.config/blood-live/muse_drop.txt`, or say
+  "Muse, read this: <text>" on air, or `POST /api/muse/drop` (MCP `send_to_muse`).

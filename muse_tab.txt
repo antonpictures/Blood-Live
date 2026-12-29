@@ -1,0 +1,14 @@
+# Muse tab bridge config: reads the latest reply from the Muse web app (muse.ai) in
+# Chrome and transfers it into Blood Live automatically (no clicks).
+# mode: drop = put the text into Muse's context (muse_drop.txt) — say "Muse, speak the transfer" on air to read it
+#       say  = MUSE speaks the transferred text on air immediately (verbatim)
+#       both = drop + say
+mode=drop
+match=muse.ai
+poll=2
+max_chars=400
+append=false
+api=http://127.0.0.1:8787
+key_file=/Users/ioanganton/.config/blood-live/connector_key
+state=/tmp/blood-live-muse-tab-state.json
+log=/tmp/blood-live-muse-tab.log

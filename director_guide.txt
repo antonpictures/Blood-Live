@@ -4,6 +4,9 @@ WHO COMES OUT (character switch):
 - "Hey ICEMAN..." / "Hey Benji..." / "Hey Dario..." / "Hey Susan..." / "Hey Muse..." / "Hey Bishop..."
 - "Hey Muse, what do you think?" -> real Meta Muse bridge answers (Meta Model API key at ~/.config/blood-live/meta_api_key; otherwise real Muse Ember fallback)
 - "Muse stop" / "Muse resume" -> mute or unmute the Muse bridge
+- "Muse, read this: <text>" / "Muse, remember this: <text>" -> transfer text into Muse's context (muse_drop.txt)
+- "Muse, speak the transfer" / "Muse, read the drop" -> MUSE speaks the latest transferred text verbatim
+- Automatic transfer: the muse.ai tab in Chrome is read by muse_tab_bridge.py (new replies land in muse_drop.txt)
 SCENES (programmed speaking permutations):
 - "scene 1" ... "scene 32" — exact scene by number
 - "scene love_moment" — scene by name

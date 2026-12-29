@@ -691,6 +691,15 @@ pub fn extract_muse_drop(text: str) -> str {
     text[start..text.len()].trim().clone()
 }
 
+pub fn is_speak_drop_command(low: str) -> bool {
+    std.text.contains(low, "speak the transfer") || std.text.contains(low, "say the transfer") || std.text.contains(low, "read the transfer") || std.text.contains(low, "speak the drop") || std.text.contains(low, "say the drop") || std.text.contains(low, "read the drop") || low == "speak transfer" || low == "say transfer"
+}
+
+fn read_muse_drop() -> str needs { std.sys.Fs } {
+    let t = try { std.sys.Fs.read_text("/Users/ioanganton/.config/blood-live/muse_drop.txt")? } catch { _ => "" }
+    t.trim()
+}
+
 /// Write text into Muse's context drop file (read by muse_bridge.py into the system prompt).
 fn send_muse_drop(text: str) needs { std.sys.Fs } {
     let raw = "${text}\n"
@@ -1997,6 +2006,21 @@ pub fn run_live(
                                 let wline = "[wave] say hi -> ${wave_t}\n"
                                 std.sys.Stdio.write_out(wline) catch { _ => () }
                             }
+                            // "Muse, speak the transfer" / "say the drop": speak the latest
+                            // transferred text verbatim as MUSE (from muse_tab_bridge.py / drop file).
+                            let speak_drop_cmd = is_speak_drop_command(aev_low.clone())
+                            if speak_drop_cmd {
+                                let dtext = read_muse_drop()
+                                if dtext.len() > 0u64 {
+                                    let dcut = if dtext.len() > 420u64 { dtext[0..dtext.floor_char_boundary(420u64)].trim().clone() } else { dtext.clone() }
+                                    pending_events.push(ViewerEvent { kind: EV_MUSE, handle: "muse".clone(), display: "Muse".clone(), text: dcut.clone(), label: "muse drop", count: 0u64, ts_ms: aev.ts_ms })
+                                    std.sys.Stdio.write_out("[muse] speaking transferred text (${dcut.len()} chars)\n") catch { _ => () }
+                                } else {
+                                    let evline = "[event 8 @George] \n"
+                                    let _ = evline
+                                    std.sys.Stdio.write_out("[muse] no transferred text to speak\n") catch { _ => () }
+                                }
+                            } else {
                             // Coalesce owner speech: keep only the latest unanswered owner message
                             // so continuous talking cannot pile up and starve viewer greetings.
                             let old_owner = first_kind(pending_events, EV_OWNER)
@@ -2014,6 +2038,7 @@ pub fn run_live(
                             // Relax: wait ~2s after George's latest words (plus the news wire lookup)
                             // before the room answers.
                             event_hold_until = i + 60u64
+                            }
                         }
                     } else {
                         ability_paging = false
