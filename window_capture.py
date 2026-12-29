@@ -69,11 +69,17 @@ def pick_screen(box, all_screens):
     return all_screens[0] if all_screens else None
 
 
+# The game window's System Events frame includes ~12% dead strip below the
+# picture (the wallpaper shows there), so the crop stops a little earlier.
+CONTENT_H = 0.875
+
+
 def crop_fraction(box, screen):
     """crop=iw*W:ih*H:iw*X:ih*Y for the window inside its display."""
     if not box or not screen:
         return None
     x, y, w, h = box
+    h = int(h * CONTENT_H)
     sw, sh = float(screen['w']), float(screen['h'])
     if sw <= 0 or sh <= 0 or w < 120 or h < 90:
         return None

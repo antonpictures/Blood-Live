@@ -811,3 +811,20 @@ test "poe snapshot drives the stage pill and the host context" {
     assert blood_live.poe.status_line(blood_live.poe.parse("")) == ""
     assert blood_live.poe.context_block(blood_live.poe.parse("")).len() == 0u64
 }
+
+test "camera framing parse, clamp and defaults" {
+    let (z, x, y) = blood_live.live.cam_frame_parse("125 -100 -50")
+    assert z > 1.24 && z < 1.26
+    assert x > -100.5 && x < -99.5
+    assert y > -50.5 && y < -49.5
+    let (dz, dx, dy) = blood_live.live.cam_frame_parse("")
+    assert dz == 1.0
+    assert dx == 0.0 && dy == 0.0
+    let (cz, cx, cy) = blood_live.live.cam_frame_clamp(1.0, 500.0, -900.0)
+    assert cz == 1.0
+    assert cx == 270.0
+    assert cy == -480.0
+    let (z2, x2, y2) = blood_live.live.cam_frame_clamp(9.0, 0.0, 0.0)
+    assert z2 == 3.0
+    assert x2 == 0.0 && y2 == 0.0
+}

@@ -27,6 +27,11 @@ pub struct OnAir {
     pub cam_on: bool = false
     /// Microphone on air (independent of the camera picture).
     pub mic_on: bool = false
+    /// Camera framing, dragged in the preview: zoom (>= 1) and the picture's
+    /// top-left offset in stage pixels (0,0 = normal full-bleed; negatives crop).
+    pub cam_zoom: f32 = 1.0
+    pub cam_ox: f32 = 0.0
+    pub cam_oy: f32 = 0.0
     /// Looping gameplay panel (segment shown above the host) and Susan photo card.
     pub game: ui.ImageId = ui.ImageId.none()
     pub game_on: bool = false
@@ -436,9 +441,32 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
             pad: ui.Insets.all(64.0 * s.k)
         })
     }
+    // Gradient plate always at the back: visible where the camera is letterboxed.
+    let plate = v.style(ui.Style {
+        bg: .Some(bg1)
+        gradient: .Some(ui.Gradient { from: bg1, to: bg2, vertical: true })
+    })
     v.stack("rootstack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("bgplate", ui.Box { w: .Fill, h: .Fill, style: plate }) { mut v => }
         if cam_active {
-            v.image("cambg", ui.Size { w: 1080.0 * s.k, h: 1920.0 * s.k }, s.cam)
+            // Zoom + pan: a centered oversized picture, nudged by (ox, oy) stage
+            // pixels through the wrapper padding (all values stay non-negative).
+            let cz = if s.cam_zoom < 1.0 { 1.0 } else if s.cam_zoom > 3.0 { 3.0 } else { s.cam_zoom }
+            let cw = 1080.0 * s.k * cz
+            let ch = 1920.0 * s.k * cz
+            let dy2 = 2.0 * s.cam_oy * s.k + 1920.0 * s.k * (cz - 1.0)
+            let dx2 = 2.0 * s.cam_ox * s.k + 1080.0 * s.k * (cz - 1.0)
+            let ptop = if dy2 > 0.0 { dy2 } else { 0.0 }
+            let pbot = if dy2 < 0.0 { -dy2 } else { 0.0 }
+            let pleft = if dx2 > 0.0 { dx2 } else { 0.0 }
+            let pright = if dx2 < 0.0 { -dx2 } else { 0.0 }
+            v.col("camfit", ui.Box { w: .Fill, h: .Fill, justify: .Center,
+                pad: ui.Insets { left: 0.0, top: ptop, right: 0.0, bottom: pbot, specified: true } }) { mut v =>
+                v.row("camfitrow", ui.Box { w: .Fill, h: .Hug, justify: .Center,
+                    pad: ui.Insets { left: pleft, top: 0.0, right: pright, bottom: 0.0, specified: true } }) { mut v =>
+                    v.image("cambg", ui.Size { w: cw, h: ch }, s.cam)
+                }
+            }
         }
         v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 36.0 * s.k, style: root }) { mut v =>
         // header: name plate + LIVE pill
@@ -681,7 +709,9 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 if show_photo {
                     v.image("photo", ui.Size { w: 380.0 * s.k, h: 520.0 * s.k }, s.photo)
                 } else if show_game {
-                    v.image("game", ui.Size { w: 800.0 * s.k, h: 520.0 * s.k }, s.game)
+                    // Full content width (1080 - 2*64 pad) at the source's 800:520 ratio:
+                    // 952 x 619 — the gameplay reads big on a phone.
+                    v.image("game", ui.Size { w: 952.0 * s.k, h: 619.0 * s.k }, s.game)
                 }
                 // Yellow call-to-action on a solid black plate sits directly under the game
                 // panel so TikTok's bottom chat/title overlay never covers it on a phone.

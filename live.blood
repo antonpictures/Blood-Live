@@ -315,6 +315,44 @@ pub fn net_status_from_json(raw: str) -> (bool, bool, bool, bool) {
     (t, y, k, w)
 }
 
+/// Camera framing persisted by the preview drag: "zoom_pct ox oy" (integers).
+pub fn cam_frame_parse(raw: str) -> (f32, f32, f32) {
+    let parts = raw.trim().split(" ")
+    if parts.len() < 3u64 { return (1.0f32, 0.0f32, 0.0f32) }
+    let zp = std.num.parse_i64(parts[0].trim()) ?? 100i64
+    let ox = std.num.parse_i64(parts[1].trim()) ?? 0i64
+    let oy = std.num.parse_i64(parts[2].trim()) ?? 0i64
+    let z = zp.to_f32() / 100.0
+    let zc = if z < 1.0 { 1.0f32 } else if z > 3.0 { 3.0f32 } else { z }
+    (zc, ox.to_f32(), oy.to_f32())
+}
+
+/// Keep the camera picture covering the 1080x1920 stage when dragged.
+pub fn cam_frame_clamp(z: f32, ox: f32, oy: f32) -> (f32, f32, f32) {
+    let zc = if z < 1.0 { 1.0f32 } else if z > 3.0 { 3.0f32 } else { z }
+    // Full-bleed bounds plus a quarter-screen of slack so the camera can be
+    // composed freely (a letterbox area shows the stage background).
+    let slack_x = 270.0
+    let slack_y = 480.0
+    let minx = -(1080.0 * (zc - 1.0)) - slack_x
+    let miny = -(1920.0 * (zc - 1.0)) - slack_y
+    let x = if ox < minx { minx } else if ox > slack_x { slack_x } else { ox }
+    let y = if oy < miny { miny } else if oy > slack_y { slack_y } else { oy }
+    (zc, x, y)
+}
+
+/// Persist camera framing so the next start remembers where the camera sits.
+pub fn save_cam_frame(z: f32, ox: f32, oy: f32) needs { std.sys.Fs } {
+    let raw = "${(z * 100.0).to_i64()} ${ox.to_i64()} ${oy.to_i64()}\n"
+    let bytes: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < raw.len() {
+        bytes.push_byte(raw.byte(i))
+        i += 1u64
+    }
+    std.sys.Fs.write("cam_frame.txt", bytes) catch { _ => () }
+}
+
 /// Twitch target from stream_url_twitch.txt: a full RTMP/RTMPS URL is used as-is;
 /// a bare stream key (what Twitch's Copy button gives) is wrapped in Twitch's
 /// canonical RTMPS ingest URL so the file can contain either.
@@ -2009,6 +2047,18 @@ pub fn run_live(
         // Defaults: webcam picture ON, microphone ON so the creator is heard live.
         let cam_on = true
         let mic_on = true
+        // Camera framing (drag in the preview to pan, scroll to zoom); saved in cam_frame.txt.
+        let cam_raw = try { std.sys.Fs.read_text("cam_frame.txt")? } catch { _ => "" }
+        let cam_loaded = cam_frame_parse(cam_raw)
+        let cam_zoom: f32 = cam_loaded.0
+        let cam_ox: f32 = cam_loaded.1
+        let cam_oy: f32 = cam_loaded.2
+        let cam_press = false
+        let cam_dragging = false
+        let cam_press_x: f32 = 0.0
+        let cam_press_y: f32 = 0.0
+        let cam_last_x: f32 = 0.0
+        let cam_last_y: f32 = 0.0
         let mic_flag: Vec<u8> = []
         mic_flag.push_byte(49u8)
         std.sys.Fs.write("/tmp/iceman-mic-on", mic_flag) catch { _ => () }
@@ -3688,6 +3738,9 @@ pub fn run_live(
             app.k = 1.0
             app.cam_on = cam_on
             app.mic_on = mic_on
+            app.cam_zoom = cam_zoom
+            app.cam_ox = cam_ox
+            app.cam_oy = cam_oy
             app.cam = sh_cam
             app.game = sh_game
             app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting)
@@ -3726,6 +3779,9 @@ pub fn run_live(
                 app.k = 0.375
                 app.cam_on = cam_on
                 app.mic_on = mic_on
+                app.cam_zoom = cam_zoom
+                app.cam_ox = cam_ox
+                app.cam_oy = cam_oy
                 app.cam = pv_cam
                 app.game = pv_game
                 app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting)
@@ -3763,6 +3819,8 @@ pub fn run_live(
                 while ei < npv && ei < 32u64 {
                     let ev = pv_events[ei]
                     if ev.kind == 4u32 {
+                        // Pointer down. Header controls act at once; anywhere else
+                        // starts a possible camera drag (a click cycles the face on release).
                         let cx: f32 = ev.a.to_f32() / 16.0
                         let cy: f32 = ev.b.to_f32() / 16.0
                         if cy > 58.0 && cy < 136.0 && cx > 265.0 {
@@ -3778,12 +3836,69 @@ pub fn run_live(
                             let mb: Vec<u8> = []
                             if mic_on { mb.push_byte(49u8) } else { mb.push_byte(48u8) }
                             std.sys.Fs.write("/tmp/iceman-mic-on", mb) catch { _ => () }
-                        } else if cy > 140.0 && cy < 660.0 && cx < 85.0 {
-                            let nf = blood_live.stage.face_count(character_ix)
-                            current_face = if current_face == 0u64 { nf - 1u64 } else { current_face - 1u64 }
-                        } else if cy > 140.0 && cy < 660.0 && cx > 320.0 {
-                            let nf = blood_live.stage.face_count(character_ix)
-                            current_face = (current_face + 1u64) % nf
+                        } else {
+                            cam_press = true
+                            cam_dragging = false
+                            cam_press_x = cx
+                            cam_press_y = cy
+                            cam_last_x = cx
+                            cam_last_y = cy
+                        }
+                    } else if ev.kind == 3u32 {
+                        // Pointer moved: while pressed, drag the camera picture.
+                        if cam_press {
+                            let cx: f32 = ev.a.to_f32() / 16.0
+                            let cy: f32 = ev.b.to_f32() / 16.0
+                            if !cam_dragging {
+                                let ddx = cx - cam_press_x
+                                let ddy = cy - cam_press_y
+                                if ddx * ddx + ddy * ddy > 16.0 { cam_dragging = true }
+                            }
+                            if cam_dragging {
+                                // preview pt -> stage px (preview is 0.375 of the stage)
+                                let sx = (cx - cam_last_x) / 0.375
+                                let sy = (cy - cam_last_y) / 0.375
+                                let nc = cam_frame_clamp(cam_zoom, cam_ox + sx, cam_oy + sy)
+                                cam_zoom = nc.0
+                                cam_ox = nc.1
+                                cam_oy = nc.2
+                                cam_last_x = cx
+                                cam_last_y = cy
+                                save_cam_frame(cam_zoom, cam_ox, cam_oy)
+                            }
+                        }
+                    } else if ev.kind == 5u32 {
+                        // Pointer up: a press that did not drag is a tap (face cycling).
+                        if cam_press {
+                            if !cam_dragging {
+                                let cx: f32 = ev.a.to_f32() / 16.0
+                                let cy: f32 = ev.b.to_f32() / 16.0
+                                if cy > 140.0 && cy < 660.0 && cx < 85.0 {
+                                    let nf = blood_live.stage.face_count(character_ix)
+                                    current_face = if current_face == 0u64 { nf - 1u64 } else { current_face - 1u64 }
+                                } else if cy > 140.0 && cy < 660.0 && cx > 320.0 {
+                                    let nf = blood_live.stage.face_count(character_ix)
+                                    current_face = (current_face + 1u64) % nf
+                                }
+                            }
+                            cam_press = false
+                            cam_dragging = false
+                        }
+                    } else if ev.kind == 6u32 {
+                        // Scroll wheel zooms about the centre of the frame: the point
+                        // the camera is showing stays put while the picture scales.
+                        let dyv: f32 = ev.b.to_f32()
+                        if dyv != 0.0 {
+                            let nz = if dyv > 0.0 { cam_zoom + 0.04 } else { cam_zoom - 0.04 }
+                            let nzc = if nz < 1.0 { 1.0f32 } else if nz > 3.0 { 3.0f32 } else { nz }
+                            let f = nzc / cam_zoom
+                            let ox2 = 540.0 * (1.0 - f) + f * cam_ox
+                            let oy2 = 960.0 * (1.0 - f) + f * cam_oy
+                            let nc = cam_frame_clamp(nzc, ox2, oy2)
+                            cam_zoom = nc.0
+                            cam_ox = nc.1
+                            cam_oy = nc.2
+                            save_cam_frame(cam_zoom, cam_ox, cam_oy)
                         }
                     }
                     ei += 1u64

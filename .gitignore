@@ -75,3 +75,4 @@ stream_url_kick.txt
 stream_url_twitch.txt
 # compiled ScreenCaptureKit helper (build: swiftc ... see README)
 bin/screencap
+cam_frame.txt
