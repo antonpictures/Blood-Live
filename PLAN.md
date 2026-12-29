@@ -75,15 +75,15 @@ Goal: let Muse (consumer assistant) read/talk to the station; submit it as a con
 - [ ] Auto-publish show summaries/highlights to connected Facebook Pages via Muse (needs Muse/Page permissions; Blood Live exposes station data via connector).
 - [ ] Creator profile / page editor (name, bio, cast, links shown on the public station page).
 
-## P1 — Multistreaming: TikTok + YouTube at the same time (requested 12/28)
+## P1 — Multistreaming: TikTok + YouTube at the same time (BUILT 12/28 evening)
 Goal: push the same live show to TikTok AND YouTube Live simultaneously (vertical 1080x1920).
-- [ ] Add YouTube target: new local file `stream_url_youtube.txt` (gitignored; YouTube Studio → Go Live → Stream key) or `stream_targets.txt` with one RTMP URL per line; keep `stream_url.txt` for TikTok.
-- [ ] Extend `stream.blood` `encoder_cmd` to accept multiple targets: one H.264/AAC encode (VideoToolbox 1080x1920@30, 3500k video / 128k audio) duplicated to both RTMP outputs in the same ffmpeg call (`-f flv <tiktok> -f flv <youtube>` or ffmpeg `tee` muxer). Secondary target failure must not stall the main stream (drop frames instead).
-- [ ] Read target list in `live.blood` at launch; log `[stream] targets=2 (TikTok, YouTube)`; expose targets in `GET /api/status` and the station page; print in STATION terminal.
-- [ ] Optional owner/admin toggles: "stream to YouTube" / "YouTube off" (live add/remove target) if ffmpeg supports reconnecting outputs; default = both when `stream_url_youtube.txt` exists.
-- [ ] YouTube requirements: enable Live in YouTube Studio (first-time activation can take 24h), create a live stream, copy the stream key, set audience/latency; vertical live is supported. Test on an unlisted live first.
-- [ ] Tests: unit test for encoder command builder with 1 vs 2 targets; offline live render to FLV; then a short real dual-RTMP test.
-- [ ] Fallback if direct dual-RTMP is fragile: restreaming service (Restream/OBS) or a local ffmpeg relay that fans out one ingest to both platforms.
+- [x] YouTube target: `stream_url_youtube.txt` (one line: full RTMP URL incl. stream key; gitignored, chmod 600). Extracted from the open YouTube Studio tab; kept secret (never printed/logged).
+- [x] `stream.blood`: `tee_outputs()` + `encoder_cmd_multi()` — one H.264/AAC encode (VideoToolbox 1080x1920@30, 3500k/128k) fanned out with ffmpeg `tee` muxer (`[f=flv:onfail=ignore]<target>|...`). `onfail=ignore` verified: a dead secondary target logs and keeps the main output alive.
+- [x] `live.blood`: loads `stream_url_youtube.txt` at launch, logs `live: multistream ON — TikTok + YouTube (2 targets)`, uses `encoder_cmd_multi`. Without the file it stays TikTok-only.
+- [ ] Optional owner/admin toggles "stream to YouTube"/"YouTube off" (not needed yet; both automatic when file exists).
+- [x] YouTube setup done: vertical LIVE, public, stream health **Excellent**, status **LIVE** in YouTube Studio, while TikTok is also live (verified 21:06–21:08).
+- [x] Tests: `tee_outputs` unit test (Blood); ffmpeg tee multi-output smoke test; live dual-RTMP run 21:05.
+- [ ] Fallback if direct dual-RTMP is fragile: restreaming service (Restream/OBS) or local ffmpeg relay.
 
 ## P1 — Radio craft / responsiveness
 - [ ] Stale TTS after owner preemption: skip synthesis for replies dropped by `preempt_owner`/stale-seq check (check seq before TTS, or third worker, or short filler).

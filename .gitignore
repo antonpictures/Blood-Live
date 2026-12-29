@@ -67,3 +67,4 @@ __pycache__/
 
 # runtime green room (off-stage hosts)
 /green_room.txt
+stream_url_youtube.txt

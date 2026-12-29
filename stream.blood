@@ -26,24 +26,52 @@ pub fn remove_fifo(path: str) needs { Posix } {
     }
 }
 
+/// Tee muxer output spec for several targets in one ffmpeg process:
+/// `[f=flv:onfail=ignore]rtmp://tiktok|[f=flv:onfail=ignore]rtmp://youtube`.
+pub fn tee_outputs(targets: Vec<str>) -> str {
+    let parts: Vec<str> = []
+    for t in targets {
+        let fmt = if t.ends_with(".mp4") { "mp4" } else { "flv" }
+        parts.push("[f=${fmt}:onfail=ignore]${t.clone()}")
+    }
+    std.text.join(parts, "|")
+}
+
 /// Build the ffmpeg encoder/pusher command. ffmpeg only encodes and muxes:
 /// video frames arrive as raw BGRA on stdin (pipe:0), mixed mono s16le PCM on the audio FIFO.
 pub fn encoder_cmd(px_w: u64, px_h: u64, audio_fifo: str, target: str) -> std.sys.Command {
+    let targets: Vec<str> = []
+    targets.push(target.clone())
+    encoder_cmd_multi(px_w, px_h, audio_fifo, targets)
+}
+
+/// Build the ffmpeg encoder/pusher command for one or more outputs (TikTok + YouTube).
+/// One H.264/AAC encode; the ffmpeg `tee` muxer fans out to every target and
+/// `onfail=ignore` means a dead secondary target never kills the main stream.
+pub fn encoder_cmd_multi(px_w: u64, px_h: u64, audio_fifo: str, targets: Vec<str>) -> std.sys.Command {
     let cmd = std.sys.command("ffmpeg")
     let args = [
         "-hide_banner", "-nostats", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${px_w}x${px_h}", "-r", "30", "-i", "pipe:0",
         "-f", "s16le", "-ar", "48000", "-ac", "1", "-i", audio_fifo.clone(),
+        "-map", "0:v", "-map", "1:a",
         "-c:v", "h264_videotoolbox", "-b:v", "3500k", "-maxrate", "4000k", "-bufsize", "7000k",
         "-g", "60", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
     ]
-    let fmt = if target.ends_with(".mp4") { "mp4" } else { "flv" }
     for a in args {
         std.sys.arg(mut cmd, a)
     }
-    std.sys.arg(mut cmd, "-f")
-    std.sys.arg(mut cmd, fmt)
-    std.sys.arg(mut cmd, target.clone())
+    if targets.len() <= 1u64 {
+        let target = if targets.len() == 1u64 { targets[0].clone() } else { "out.flv".clone() }
+        let fmt = if target.ends_with(".mp4") { "mp4" } else { "flv" }
+        std.sys.arg(mut cmd, "-f")
+        std.sys.arg(mut cmd, fmt)
+        std.sys.arg(mut cmd, target.clone())
+    } else {
+        std.sys.arg(mut cmd, "-f")
+        std.sys.arg(mut cmd, "tee")
+        std.sys.arg(mut cmd, tee_outputs(targets.clone()))
+    }
     cmd
 }

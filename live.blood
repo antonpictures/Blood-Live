@@ -1350,7 +1350,17 @@ pub fn run_live(
     let show_link = valid_packs[idle_ix].link.clone()
     let show_brand = valid_packs[idle_ix].brand.clone()
     std.sys.Stdio.write_out("live: ${valid_packs.len()} presentation(s) available, idle host '${valid_packs[idle_ix].name}', first presentation '${valid_packs[initial_ix].name}' with ${clips_list[initial_ix].len()} pitch segments, opening character ${initial_char}, brand '${show_brand}', link '${show_link}'\n") catch { _ => () }
-    let child = std.sys.spawn_io(blood_live.stream.encoder_cmd(px_w, px_h, fifo_path, target), std.sys.SpawnOptions.piped())?
+    // Multistreaming: TikTok (target) + YouTube (stream_url_youtube.txt, full RTMP URL with
+    // stream key, gitignored). Both go through one encode with ffmpeg's tee muxer.
+    let yt_raw = try { std.sys.Fs.read_text("stream_url_youtube.txt")? } catch { _ => "" }
+    let yt_url = yt_raw.trim().clone()
+    let stream_targets: Vec<str> = []
+    stream_targets.push(target.clone())
+    if yt_url.len() > 0u64 && yt_url != target {
+        stream_targets.push(yt_url.clone())
+        std.sys.Stdio.write_out("live: multistream ON — TikTok + YouTube (${stream_targets.len()} targets)\n") catch { _ => () }
+    }
+    let child = std.sys.spawn_io(blood_live.stream.encoder_cmd_multi(px_w, px_h, fifo_path, stream_targets.clone()), std.sys.SpawnOptions.piped())?
     let session = std.sync.Shared.new_mutex<Session>(Session {
         inbox: [], ready: [], outbox: [],
         character: initial_char,

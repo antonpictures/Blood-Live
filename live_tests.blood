@@ -290,6 +290,17 @@ test "is_speak_drop_command recognises transfer playback phrases" {
     assert !blood_live.live.is_speak_drop_command("muse stop")
 }
 
+test "tee_outputs builds the ffmpeg tee spec for multiple targets" {
+    let t: Vec<str> = []
+    t.push("rtmps://tiktok/live")
+    t.push("rtmp://a.rtmp.youtube.com/live2/key")
+    let spec = blood_live.stream.tee_outputs(t.clone())
+    assert spec == "[f=flv:onfail=ignore]rtmps://tiktok/live|[f=flv:onfail=ignore]rtmp://a.rtmp.youtube.com/live2/key"
+    let m: Vec<str> = []
+    m.push("out.mp4")
+    assert blood_live.stream.tee_outputs(m.clone()) == "[f=mp4:onfail=ignore]out.mp4"
+}
+
 test "parse_event_line reads musesay as EV_MUSE" {
     let ev = blood_live.live.parse_event_line("1700000000900|musesay|muse|Hello from real Muse!")
     match ev {

@@ -365,15 +365,16 @@ JavaScript from Apple Events) and posts it through the connector:
 - From another chat: put text in `~/.config/blood-live/muse_drop.txt`, or say
   "Muse, read this: <text>" on air, or `POST /api/muse/drop` (MCP `send_to_muse`).
 
-## Multistreaming — TikTok + YouTube at the same time (planned)
+## Multistreaming — TikTok + YouTube at the same time
 
-Not built yet (on the plan): Blood Live will push the same encoded show to TikTok and YouTube
-Live simultaneously. Planned shape: optional `stream_url_youtube.txt` (YouTube Studio stream key,
-gitignored) next to `stream_url.txt`; `stream.blood` `encoder_cmd` takes a list of targets and
-ffmpeg duplicates the single H.264/AAC encode to both RTMP outputs (`-f flv <tiktok> -f flv
-<youtube>` or the `tee` muxer); a secondary target failure must not stall the main stream.
-`GET /api/status` / the station page will report the active targets. See `PLAN.md` for the
-checklist and YouTube setup notes.
+Built: Blood Live pushes the same encoded show to TikTok and YouTube Live simultaneously.
+Put the full YouTube RTMP URL (server + stream key) in `stream_url_youtube.txt`
+(gitignored, chmod 600; YouTube Studio → Go Live → Stream key). If the file exists at launch,
+`live.blood` logs `live: multistream ON — TikTok + YouTube (2 targets)` and uses
+`stream.blood` `encoder_cmd_multi()`: one H.264/AAC encode fanned out with ffmpeg's `tee`
+muxer (`[f=flv:onfail=ignore]<target>|...`), so a failing secondary target never kills the
+TikTok stream. Remove the file (or empty it) for TikTok-only. Verified live: TikTok stream +
+YouTube Studio showing LIVE / Excellent health (21:06).
 
 ## Receipts — which model powers which host (as of 2026-12-28)
 
