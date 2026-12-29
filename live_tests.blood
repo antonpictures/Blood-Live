@@ -671,3 +671,53 @@ test "parse_event_line reads the network token from every event kind" {
         Option.None => { assert false }
     }
 }
+
+test "join burst greets a repeated joiner only once" {
+    let pending: Vec<blood_live.live.ViewerEvent> = []
+    pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_JOIN, handle: "alex", display: "Alexandru", text: "", label: "joined the LIVE", count: 0u64, ts_ms: 1000u64 })
+    pending.push(blood_live.live.ViewerEvent { kind: blood_live.live.EV_JOIN, handle: "alex", display: "Alexandru", text: "", label: "joined the LIVE", count: 0u64, ts_ms: 1200u64 })
+    let ev = blood_live.live.next_pending_event(mut pending, true)
+    match ev {
+        Option.Some(e) => { assert e.kind == blood_live.live.EV_JOIN && e.display == "Alexandru" && e.count == 1u64 }
+        Option.None => { assert false }
+    }
+    assert pending.len() == 0u64
+}
+
+test "wants_sfx and pick_for_request choose a drop for generic requests" {
+    assert blood_live.bits.wants_sfx("play a sound effect please")
+    assert blood_live.bits.wants_sfx("drop it")
+    assert blood_live.bits.wants_sfx("more drops bro")
+    assert !blood_live.bits.wants_sfx("what is the price of the suit")
+    let defs: Vec<blood_live.bits.Bit> = []
+    defs.push(blood_live.bits.Bit { words: ["airhorn"].clone(), path: "bits/airhorn.wav".clone(), label: "Airhorn".clone() })
+    defs.push(blood_live.bits.Bit { words: ["rimshot"].clone(), path: "bits/rimshot.wav".clone(), label: "Rimshot".clone() })
+    let named = blood_live.bits.pick_for_request(defs.clone(), "play the airhorn", 0u64)
+    match named {
+        Option.Some(b) => { assert b.label == "Airhorn" }
+        Option.None => { assert false }
+    }
+    let generic = blood_live.bits.pick_for_request(defs.clone(), "play a sound effect", 1u64)
+    match generic {
+        Option.Some(b) => { assert b.label == "Rimshot" }
+        Option.None => { assert false }
+    }
+}
+
+test "parse_sfx_cfg reads enabled and interval with defaults" {
+    let (on0, s0) = blood_live.live.parse_sfx_cfg("")
+    assert on0 && s0 == 60u64
+    let (on1, s1) = blood_live.live.parse_sfx_cfg("# pack\nauto_every_seconds=30\nenabled=1\n")
+    assert on1 && s1 == 30u64
+    let (on2, _) = blood_live.live.parse_sfx_cfg("enabled=0\n")
+    assert !on2
+}
+
+test "extract_wave_target handles tap/press say hi and filler words" {
+    assert blood_live.live.extract_wave_target("tap say hi on Taz") == "Taz"
+    assert blood_live.live.extract_wave_target("press say hi on Tazz please") == "Tazz"
+    assert blood_live.live.extract_wave_target("hit say hi for Taz!") == "Taz"
+    assert blood_live.live.extract_wave_target("click say hi on @Tazz") == "Tazz"
+    assert blood_live.live.extract_wave_target("say hi to the user Taz") == "Taz"
+    assert blood_live.live.extract_wave_target("what is the price of the suit") == ""
+}

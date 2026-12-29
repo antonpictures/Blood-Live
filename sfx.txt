@@ -1,0 +1,4 @@
+# Sound effects: manual drops on trigger words / "play a sound effect", plus automatic drops while the room is quiet.
+# enabled=1|0
+auto_every_seconds=60
+enabled=1

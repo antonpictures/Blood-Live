@@ -120,6 +120,22 @@ pub fn parse_whisper_cfg(raw: str) -> (bool, str) {
     (enabled, voice.clone())
 }
 
+/// sfx.txt: `enabled=1`, `auto_every_seconds=60`. Defaults: on, 60 s.
+pub fn parse_sfx_cfg(raw: str) -> (bool, u64) {
+    let enabled = true
+    let secs: u64 = 60u64
+    for line in raw.split("\n") {
+        let l = line.trim()
+        if l.len() == 0u64 || l.byte(0u64) == 35u8 { continue }
+        if std.text.starts_with(l, "enabled=") { enabled = l[8u64..l.len()].trim() != "0" }
+        if std.text.starts_with(l, "auto_every_seconds=") {
+            let n = (std.num.parse_u64(l[19u64..l.len()].trim()) ?? 60u64)
+            if n >= 15u64 { secs = n }
+        }
+    }
+    (enabled, secs)
+}
+
 /// Mix one program chunk with the whisper at `pos` (whisper at 75%). Pure, for tests.
 pub fn whisper_mix(program: Vec<i16>, whisper: Vec<i16>, pos: u64) -> Vec<i16> {
     let out: Vec<i16> = []
@@ -898,7 +914,10 @@ pub fn addresses_host(text: str, name: str, alias: str) -> bool {
 /// "Hey ICEMAN, say hi to thug shaker" / "wave to Masonp14".
 pub fn extract_wave_target(text: str) -> str {
     let low = std.text.lower(text)
-    let markers = ["say hi to ", "say hello to ", "wave to ", "wave at ", "wave hi to ", "say hi ", "say hello "]
+    let markers = ["tap say hi on ", "tap say hi to ", "tap say hi ", "hit say hi on ", "hit say hi to ",
+                   "press say hi on ", "press say hi to ", "click say hi on ", "click say hi ",
+                   "say hi on ", "say hi to ", "say hello to ", "say hi for ", "say hello for ",
+                   "wave at ", "wave to ", "wave hi to ", "say hi ", "say hello "]
     let rest = ""
     for m in markers {
         let pos = try { std.text.find(low, m)? } catch { _ => u64.MAX }
@@ -911,6 +930,21 @@ pub fn extract_wave_target(text: str) -> str {
         }
     }
     if rest.len() == 0u64 { return "" }
+    // "say hi on Taz" -> "Taz": strip leading filler words from the target.
+    let stripped = rest.clone()
+    let changed = true
+    while changed {
+        changed = false
+        for f in ["on ", "to ", "for ", "at ", "with ", "user ", "the ", "button "] {
+            if std.text.starts_with(std.text.lower(stripped.clone()), f) {
+                stripped = stripped[f.len()..stripped.len()].trim()
+                changed = true
+                break
+            }
+        }
+    }
+    if stripped.len() == 0u64 { return "" }
+    let rest = stripped
     let cut = rest.len()
     let i: u64 = 0u64
     while i < rest.len() {
@@ -1368,13 +1402,24 @@ fn pop_join_burst(mut pending: Vec<ViewerEvent>, start: u64) -> ViewerEvent {
     let first_ts = first.ts_ms
     let names: Vec<str> = []
     let idxs: Vec<u64> = []
+    let all_idxs: Vec<u64> = []
+    let seen_handles: Vec<str> = []
     let k = start
-    while k < pending.len() && idxs.len() < MAX_JOIN_NAMES {
+    while k < pending.len() {
         if pending[k].kind == EV_JOIN {
             let dt = pending[k].ts_ms - first_ts
             if idxs.len() == 0u64 || dt <= JOIN_BURST_MS {
-                names.push(pending[k].display.clone())
-                idxs.push(k)
+                all_idxs.push(k)
+                let h = std.text.lower(pending[k].handle.clone())
+                let dup = false
+                for sh in seen_handles { if sh == h { dup = true } }
+                if !dup {
+                    seen_handles.push(h.clone())
+                    if names.len() < MAX_JOIN_NAMES {
+                        names.push(pending[k].display.clone())
+                        idxs.push(k)
+                    }
+                }
             }
         }
         k += 1u64
@@ -1406,10 +1451,10 @@ fn pop_join_burst(mut pending: Vec<ViewerEvent>, start: u64) -> ViewerEvent {
         ts_ms: first_ts,
         platform: first_plat.clone(),
     }
-    let r = idxs.len()
+    let r = all_idxs.len()
     while r > 0u64 {
         r -= 1u64
-        let _ = pending.try_remove(idxs[r])
+        let _ = pending.try_remove(all_idxs[r])
     }
     let _ = take
     ev
@@ -1728,6 +1773,10 @@ pub fn run_live(
     // Whisper director: private cues -> speech mixed only into the monitor stream.
     let whisper_cfg_raw = try { std.sys.Fs.read_text("whisper.txt")? } catch { _ => "" }
     let (whisper_on, whisper_voice) = parse_whisper_cfg(whisper_cfg_raw)
+    let sfx_raw = try { std.sys.Fs.read_text("sfx.txt")? } catch { _ => "" }
+    let (sfx_on, sfx_secs) = parse_sfx_cfg(sfx_raw)
+    let bit_auto_at: u64 = 0u64
+    let bit_auto_ix: u64 = 0u64
     let cue_q = std.sync.Shared.new_mutex<CueQ>(CueQ { items: [] })
     let whisper_q = std.sync.Shared.new_mutex<WhisperBuf>(WhisperBuf { queue: [] })
     let tts_path = "/tmp/blood-live-tts.wav"
@@ -2072,6 +2121,7 @@ pub fn run_live(
                             if pending_events.len() >= MAX_PENDING_EVENTS {
                                 make_room(mut pending_events)
                             }
+                            let dup_join = false
                             let is_viewer = (ev.kind == EV_JOIN || ev.kind == EV_COMMENT || ev.kind == EV_LIKE || ev.kind == EV_FOLLOW || ev.kind == EV_SHARE || ev.kind == EV_GIFT) && ev.handle.len() > 0u64 && !blood_live.admin.is_admin(ev.handle)
                             if is_viewer {
                                 quiet_next = i + 7200u64
@@ -2088,6 +2138,7 @@ pub fn run_live(
                                     let base = if ev.platform.len() > 0u64 && ev.platform != "tiktok" { "${base} [${ev.platform}]" } else { base.clone() }
                                     let entry = if was_known { "${base} [returning viewer]" } else { base.clone() }
                                     let already = std.text.contains(roster_joined, "@${ev.handle}")
+                                    if ev.kind == EV_JOIN && already { dup_join = true }
                                     if !already {
                                         roster.push(entry.clone())
                                         if roster.len() > 24u64 { let _ = roster.try_remove(0u64) }
@@ -2120,7 +2171,9 @@ pub fn run_live(
                                     }
                                 }
                             }
-                            pending_events.push(ViewerEvent { kind: k, handle: ev.handle.clone(), display: ev.display.clone(), text: ev.text.clone(), label: ev.label.clone(), count: ev.count, ts_ms: ev.ts_ms })
+                            if !dup_join {
+                                pending_events.push(ViewerEvent { kind: k, handle: ev.handle.clone(), display: ev.display.clone(), text: ev.text.clone(), label: ev.label.clone(), count: ev.count, ts_ms: ev.ts_ms })
+                            }
                         }
                     }
                 }
@@ -2511,9 +2564,11 @@ pub fn run_live(
                             pending_events.push(ViewerEvent { kind: EV_SAY, handle: aev.handle.clone(), display: "George", text: txt.clone(), label: "abilities", count: 0u64, ts_ms: aev.ts_ms })
                         } else {
                             ability_paging = false
-                            // Fred-style drop when the owner talks about a trigger topic too.
+                            // Fred-style drop when the owner talks about a trigger topic, or asks
+                            // for a sound effect without naming one (rotating through the pack).
                             if i >= bit_cd {
-                                let ohit = blood_live.bits.match_text(bit_defs.clone(), aev.text)
+                                let sfx_req = blood_live.bits.wants_sfx(aev.text.clone())
+                                let ohit = if sfx_req { blood_live.bits.pick_for_request(bit_defs.clone(), aev.text.clone(), i) } else { blood_live.bits.match_text(bit_defs.clone(), aev.text.clone()) }
                                 if ohit is .Some(b) {
                                     let opcm = blood_live.bits.load_pcm(b.path)
                                     if opcm.len() > 0u64 {
@@ -2736,6 +2791,28 @@ pub fn run_live(
                 away_mode = false
                 next_chatter = i + ICEMAN_CHATTER_FRAMES
                 std.sys.Stdio.write_out("[away] owner back — room resumes\n") catch { _ => () }
+            }
+            // Say-hi feedback: the Studio bridge writes the click result; tell George privately.
+            if (i % 30u64) == 0u64 {
+                let wr = try { std.sys.Fs.read_text("/tmp/blood-live-wave-result.txt")? } catch { _ => "" }
+                if wr.len() > 0u64 {
+                    std.sys.Fs.remove("/tmp/blood-live-wave-result.txt") catch { _ => () }
+                    let wp = wr.trim().split("|")
+                    if wp.len() >= 2u64 {
+                        let wt = wp[0].trim()
+                        let wrr = wp[1].trim()
+                        let msg = if std.text.starts_with(wrr, "clicked:") {
+                            "Say hi to ${wt}: button tapped."
+                        } else if std.text.starts_with(wrr, "no-button") {
+                            "Say hi to ${wt}: no Say hi button on that row."
+                        } else {
+                            "Say hi to ${wt}: joiner not found."
+                        }
+                        push_cue_line(cue_q, msg)
+                        let wlog = "[wave] ${wt} -> ${wrr}\n"
+                        std.sys.Stdio.write_out(wlog) catch { _ => () }
+                    }
+                }
             }
             // Whisper director: remind the owner (headphones only) when the room has been quiet.
             if whisper_on && !presenting && !away_mode && intro_stage >= 3u64 && i >= quiet_next && pending_events.len() == 0u64 {
@@ -3298,6 +3375,23 @@ pub fn run_live(
                 if intro_music_pos >= intro_music.len() {
                     intro_stage = 3u64
                     std.sys.Stdio.write_out("[golive] music bed done\n") catch { _ => () }
+                }
+            }
+            // Automatic Fred-style drops: a rotating sound effect every `auto_every_seconds`
+            // while the room is quiet, plus immediate drops when George asks for one.
+            if sfx_on && bit_pos >= bit_pcm.len() && bit_defs.len() > 0u64 && !presenting && !away_mode && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 && i >= bit_auto_at {
+                let ab = bit_defs[bit_auto_ix % bit_defs.len()]
+                let apcm = blood_live.bits.load_pcm(ab.path.clone())
+                if apcm.len() > 0u64 {
+                    bit_pcm = apcm
+                    bit_pos = 0u64
+                    bit_cd = i + blood_live.bits.BIT_COOLDOWN_FRAMES
+                    bit_auto_at = i + sfx_secs * 30u64
+                    bit_auto_ix += 1u64
+                    let abline = "[bit] auto ${ab.label} <- ${ab.path}\n"
+                    std.sys.Stdio.write_out(abline) catch { _ => () }
+                } else {
+                    bit_auto_at = i + 300u64
                 }
             }
             if bit_pos < bit_pcm.len() {

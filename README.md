@@ -692,3 +692,9 @@ Bridges (started by STATION, all read-only, no account needed):
 Each bridge turns a viewer's **first message** into a `join` event (Kick/Twitch/YouTube don't publish reliable anonymous join events) and later messages into `comment` events, with a per-platform seen-handle file in `~/.config/blood-live/` so a returning viewer is not re-announced as new every stream.
 
 Follower counts (best-effort, public pages/APIs, 60 s cache): `GET /api/public/followers` returns `tiktok`, `youtube`, `kick`, `twitch`, plus `kick_viewers` when Kick is live.
+
+## Sound effects and "Say hi" taps
+
+- **Immediate drops:** the cast/owner triggers bits from `bits.txt` on trigger words, and now **any request** like *"play a sound effect"*, *"drop it"* or *"more drops"* plays a rotating drop even when no trigger word is named. George can name one directly: airhorn, rimshot, crickets, applause, cha-ching, buzzer, drumroll, ding, boing, sad trombone, price-is-right fail horn.
+- **Automatic drops:** `sfx.txt` (`enabled=1`, `auto_every_seconds=60`) plays a rotating sound effect whenever the room is quiet, at most once per interval.
+- **Say-hi taps:** `extract_wave_target()` now understands *"tap say hi on Taz"*, *"press say hi on Tazz"*, *"hit say hi for Taz"* and strips filler words (`on`, `to`, `for`, `the`, `user`), while `studio_chat_bridge.py` matches names tolerantly ("Taz" finds "Tazz"). The bridge writes the click result to `/tmp/blood-live-wave-result.txt`, and Blood Live whispers *"Say hi to Taz: button tapped."* (or *"joiner not found"*) into George's headphones — so the host can't claim a tap that didn't happen.

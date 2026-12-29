@@ -75,3 +75,28 @@ pub fn overlay(mut out: [i16], clip: [i16], start: u64) -> u64 {
     }
     p
 }
+
+/// True when George or a viewer asks for a sound effect/drop without naming one.
+pub fn wants_sfx(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    if low.len() == 0u64 { return false }
+    let phrases = [
+        "play a sound", "play sound", "sound effect", "sound effects", "sound drop",
+        "play a drop", "play the drop", "play the drops", "drop it", "play a bit",
+        "more drops", "more sound", "play effects", "some effects", "sfx",
+    ]
+    for p in phrases {
+        if std.text.contains(low, p) { return true }
+    }
+    false
+}
+
+/// Bit for a request: a named trigger/label wins, otherwise a rotating pick so
+/// "play a sound effect" always produces one of the configured drops.
+pub fn pick_for_request(defs: Vec<Bit>, text: str, seed: u64) -> Option<Bit> {
+    let hit = match_text(defs.clone(), text)
+    if hit is .Some(b) { return Option.Some { value: b } }
+    if defs.len() == 0u64 { return Option.None }
+    let b = defs[seed % defs.len()]
+    Option.Some { value: Bit { words: b.words.clone(), path: b.path.clone(), label: b.label.clone() } }
+}
