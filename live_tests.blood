@@ -610,3 +610,10 @@ test "look_request_json builds an OpenAI-style body with a JPEG data URL" {
     assert body.contains("data:image/jpeg;base64,QUJD")
     assert body.contains("\"max_tokens\":200")
 }
+
+test "twitch_target wraps a bare stream key and leaves a full URL alone" {
+    assert blood_live.live.twitch_target("") == ""
+    assert blood_live.live.twitch_target("live_abc123") == "rtmps://live.twitch.tv:443/app/live_abc123"
+    assert blood_live.live.twitch_target("rtmp://live.twitch.tv/app/live_abc123") == "rtmp://live.twitch.tv/app/live_abc123"
+    assert blood_live.live.twitch_target("  live_xyz  ") == "rtmps://live.twitch.tv:443/app/live_xyz"
+}

@@ -2,7 +2,7 @@
 
 **GEORGE ANTON LIVE** — a live TV/radio station run by a cast of clearly labelled AI hosts, with the human on camera at the centre. Built and rendered in **100% Blood**.
 
-The cast today: **ICEMAN** (station administrator and idle co-host), **DARIO** (Anton Suits), **BENJI** (Dell Datacenter Evasion), **SUSAN** (heart, conscience and news lady), **MUSE SPARK** and **MUSE GLIMMER** (guest hosts), and **BISHOP** (the SIFTA oracle). They answer comments and greetings, run scripted-but-live scenes with a private 5-step inner thought before every spoken line, read the news wire, play their own Suno music, remember people, and stream to TikTok, YouTube and Kick from one encode — with on-screen **LIVE ON** badges showing which networks are actually connected. A local connector exposes the station over REST and MCP so other agents and tools can read it and call the show.
+The cast today: **ICEMAN** (station administrator and idle co-host), **DARIO** (Anton Suits), **BENJI** (Dell Datacenter Evasion), **SUSAN** (heart, conscience and news lady), **MUSE SPARK** and **MUSE GLIMMER** (guest hosts), and **BISHOP** (the SIFTA oracle). They answer comments and greetings, run scripted-but-live scenes with a private 5-step inner thought before every spoken line, read the news wire, play their own Suno music, remember people, and stream to TikTok, YouTube, Kick and Twitch from one encode — with on-screen **LIVE ON** badges showing which networks are actually connected. A local connector exposes the station over REST and MCP so other agents and tools can read it and call the show.
 
 Separate codebase from Imperial Daily; the optional clone-voice feature calls Imperial Daily's local voice API, and falls back to macOS `say` when it is not running.
 
@@ -18,7 +18,7 @@ Four doors into the station: the desktop launcher, your voice and admin chat on 
 ~/Desktop/STATION.command        # press once to start everything; press again to stop
 ```
 
-There is no auto-go-live: the station starts only when a human launches it. `STATION.command` brings up `blood-live live`, TikTok LIVE Studio, the Kokoro TTS server, the connector (`127.0.0.1:8787`) and the helper bridges (`muse_tab_bridge.py`, `news_bridge.py`, chat bridges). Stream targets live in `stream_url.txt` (TikTok, written by STATION), `stream_url_youtube.txt` (YouTube full RTMP URL) and `stream_url_kick.txt` (Kick full RTMPS URL, e.g. `rtmps://<ingest>.global-contribute.live-video.net:443/app/<stream_key>`). Omit a file to skip that network. All three are gitignored chmod 600; local secrets live under `~/.config/blood-live/`.
+There is no auto-go-live: the station starts only when a human launches it. `STATION.command` brings up `blood-live live`, TikTok LIVE Studio, the Kokoro TTS server, the connector (`127.0.0.1:8787`) and the helper bridges (`muse_tab_bridge.py`, `news_bridge.py`, chat bridges). Stream targets live in `stream_url.txt` (TikTok, written by STATION), `stream_url_youtube.txt` (YouTube full RTMP URL) and `stream_url_kick.txt` (Kick full RTMPS URL, e.g. `rtmps://<ingest>.global-contribute.live-video.net:443/app/<stream_key>`) and `stream_url_twitch.txt` (Twitch full RTMPS URL **or just the stream key** — a bare key is wrapped as `rtmps://live.twitch.tv:443/app/<key>`). Omit a file to skip that network. All three are gitignored chmod 600; local secrets live under `~/.config/blood-live/`.
 
 Runtime knobs worth knowing:
 
@@ -134,7 +134,7 @@ Most "AI media" removes the human and generates everything. We think that is bac
 - **Seven AI hosts**, each a separate model call with its own voice, face expressions, persona and memory file — and each clearly labelled as an AI host on screen.
 - **Scenes that feel alive:** 34 speaking permutations (`scenes.txt`), each beat generated live. Before every line the host privately completes a 5-step thought — **Trigger → Reflection → Decision → Re-commitment → Conclusion** — and only the `SAY:` line is spoken. The next host's Trigger is the previous *spoken* line (never the previous host's private thought).
 - **People first:** returning viewers are remembered (`people_memory.txt`), hosts greet by name, news comes from a live RSS wire (Susan is the news lady), music is the creator's own Suno catalogue.
-- **One encode, three platforms:** ffmpeg `tee` fans the same H.264/AAC stream to TikTok, YouTube and Kick; a failing secondary target never kills the main stream, and the stage shows `LIVE ON` badges only for the networks actually connected.
+- **One encode, four platforms:** ffmpeg `tee` fans the same H.264/AAC stream to TikTok, YouTube, Kick and Twitch; a failing secondary target never kills the main stream, and the stage shows `LIVE ON` badges only for the networks actually connected.
 - **The connector:** an authenticated local REST + MCP server with a public station page, a live transcript, and read-only access to the hosts' private inner thoughts — the station's mind, inspectable by the operator.
 - **Built in Blood:** typed effects (`needs`/`provide`) bounds on every external touch (files, network, clock, processes); in-memory filesystem tests (`std.sys.MemFs`); property tests (`std.Tape`); `blood check` / `blood test` / `blood build` in seconds, with `blood test` currently at 97/97.
 
@@ -547,22 +547,23 @@ JavaScript from Apple Events) and posts it through the connector:
 - From another chat: put text in `~/.config/blood-live/muse_drop.txt`, or say
   "Muse, read this: <text>" on air, or `POST /api/muse/drop` (MCP `send_to_muse`).
 
-## Multistreaming — TikTok + YouTube + Kick, with LIVE ON badges
+## Multistreaming — TikTok + YouTube + Kick + Twitch, with LIVE ON badges
 
-Built (updated 2026-12-29): Blood Live pushes the same encoded show to **TikTok, YouTube and Kick simultaneously**.
+Built (updated 2026-12-29): Blood Live pushes the same encoded show to **TikTok, YouTube, Kick and Twitch simultaneously**.
 
 | Network | File (gitignored, chmod 600) | Where the value comes from |
 |---|---|---|
 | TikTok | `stream_url.txt` (STATION writes it) | TikTok LIVE Studio "StartStream" URL, captured by `hijack_live.py` |
 | YouTube | `stream_url_youtube.txt` | YouTube Studio → Go Live → full RTMP URL + stream key |
 | Kick | `stream_url_kick.txt` | Kick dashboard → Stream URL & Key → `rtmps://<ingest>.global-contribute.live-video.net:443/app/<stream_key>` (full URL with key; canonical form uses `:443/app/`) |
+| Twitch | `stream_url_twitch.txt` | Twitch dashboard → Settings → Stream → Primary Stream key (paste the key alone; it is wrapped as `rtmps://live.twitch.tv:443/app/<key>`) |
 
 At launch `live.blood` reads whichever files exist and logs
 `live: multistream ON — TikTok + YouTube + Kick (3 targets)` (names vary with what is configured). `stream.blood` `encoder_cmd_multi()` uses **one** H.264/AAC encode fanned out with ffmpeg's `tee` muxer (`[f=flv:onfail=ignore]<target>|...`), so a failing secondary target never kills the TikTok stream. Remove/empty a file to drop that network.
 
-**On-screen graphic:** under the header the stage draws a `LIVE ON` row with pills — `TikTok LIVE` (dark/cyan), `YouTube LIVE` (red), `Kick LIVE` (green) — for the networks actually pushing right now. YouTube/Kick start visible when configured, and are hidden within ~1s if ffmpeg's tee reports that slave failed (e.g. an expired stream key); the connector station page shows the same `LIVE ON` badges and `GET /api/status` / `/api/public/station` include `networks`.
+**On-screen graphic:** under the header the stage draws a `LIVE ON` row with pills — `TikTok LIVE` (dark/cyan), `YouTube LIVE` (red), `Kick LIVE` (green), `Twitch LIVE` (purple) — for the networks actually pushing right now. YouTube/Kick start visible when configured, and are hidden within ~1s if ffmpeg's tee reports that slave failed (e.g. an expired stream key); the connector station page shows the same `LIVE ON` badges and `GET /api/status` / `/api/public/station` include `networks`.
 
-**Diagnosis when a network silently fails:** ffmpeg stderr now goes to `/tmp/blood-live-ffmpeg.log` (chmod 600 — it contains stream keys, never copied to the connector or printed). `tee` logs e.g. `Slave muxer #1 failed: <reason>, continuing with 1/2 slaves.` The operator log prints `[net] YouTube not connected — badge hidden` or `[net] Kick not connected — badge hidden` and the badge disappears. If YouTube/Kick shows no badge, check that file for the reason (usually stream key reset/expired, missing `:443/app` on Kick, or the platform-side event ended) and paste the current URL from the platform's dashboard.
+**Diagnosis when a network silently fails:** ffmpeg stderr now goes to `/tmp/blood-live-ffmpeg.log` (chmod 600 — it contains stream keys, never copied to the connector or printed). `tee` logs e.g. `Slave muxer #1 failed: <reason>, continuing with 1/2 slaves.` The operator log prints `[net] YouTube not connected — badge hidden` / `[net] Kick not connected — badge hidden` / `[net] Twitch not connected — badge hidden` and the badge disappears. If YouTube/Kick shows no badge, check that file for the reason (usually stream key reset/expired, missing `:443/app` on Kick, or the platform-side event ended) and paste the current URL from the platform's dashboard.
 
 Note on YouTube: a stream key is tied to a broadcast; if the previous YouTube stream ended (e.g. the 21:06 event), YouTube can reject the old key until you open YouTube Studio → Go Live and copy the active stream URL/key again into `stream_url_youtube.txt`.
 

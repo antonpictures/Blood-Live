@@ -47,6 +47,7 @@ pub struct OnAir {
     pub net_tiktok: bool = false
     pub net_youtube: bool = false
     pub net_kick: bool = false
+    pub net_twitch: bool = false
     /// Two-host mode (ICEMAN left + BENJI right) while co-hosting / not in a solo presentation.
     pub left_face: ui.ImageId = ui.ImageId.none()
     pub left_mouth: ui.ImageId = ui.ImageId.none()
@@ -456,7 +457,7 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
         }
         // Where we are live: network badges under the header (TikTok / YouTube).
         // Only networks the encoder is actually pushing to are shown.
-        if s.live && (s.net_tiktok || s.net_youtube || s.net_kick) {
+        if s.live && (s.net_tiktok || s.net_youtube || s.net_kick || s.net_twitch) {
             let netlblp = v.style(ui.Style {
                 font: ui.Font.sized(26.0 * s.k, ui.FACE_BOLD)
                 color: .Some(soft)
@@ -484,11 +485,19 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
                 color: .Some(col(10u8, 10u8, 12u8))
             })
+            let twitchp = v.style(ui.Style {
+                bg: .Some(col(145u8, 70u8, 255u8))
+                radius: 999.0
+                pad: ui.Insets.xy(18.0 * s.k, 8.0 * s.k)
+                font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                color: .Some(col(255u8, 255u8, 255u8))
+            })
             v.row("nets", ui.Box { w: .Fill, h: .Hug, gap: 12.0 * s.k, align: .Center }) { mut v =>
                 v.text("netslbl", "LIVE ON", netlblp)
                 if s.net_tiktok { v.text("nettiktok", "TikTok LIVE", tiktokp) }
                 if s.net_youtube { v.text("netyoutube", "YouTube LIVE", youtubep) }
                 if s.net_kick { v.text("netkick", "Kick LIVE", kickp) }
+                if s.net_twitch { v.text("nettwitch", "Twitch LIVE", twitchp) }
             }
         }
         // Bright flashing name banner when a viewer joins / their comment is answered.
