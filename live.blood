@@ -1745,6 +1745,7 @@ pub fn run_live(
     let (sh_puny4, pv_puny4) = upload_card(mut sh, mut pv, "assets/punisher4.rgba")?
     // Looping gameplay panel (decoded by the game feed task, one frame per video frame).
     let sh_game: ui.ImageId = ui.ImageId.none()
+    let game_frames: u64 = 0u64
     let pv_game: ui.ImageId = ui.ImageId.none()
     // Camera/mic bridge flags are owned by STATION.command: it reserves the MacBook
     // camera before opening Studio so Studio cannot lock it, and the CAM toggle only
@@ -1919,7 +1920,9 @@ pub fn run_live(
     let frames_sent: u64 = 0u64
     let start = std.perf.now_ns()
     let game_q = blood_live.game.new_queue()
-    let game_available = blood_live.game.clip_present()
+    // Panel source: the prepared clip, or a live window capture (window_capture.py).
+    let game_live_now = blood_live.game.live_present()
+    let game_available = blood_live.game.clip_present() || game_live_now
 
     scope {
         let worker_task = fork {
@@ -1940,7 +1943,7 @@ pub fn run_live(
             whisper_worker(cue_q.share(), whisper_q.share(), monitor_active && whisper_on, whisper_voice.clone())
         }
         let game_task = fork {
-            blood_live.game.feed_worker(game_q.share(), game_available)
+            blood_live.game.feed_worker(game_q.share(), game_available, game_live_now)
         }
         // Badges start dark and only light when net_status_bridge.py verifies the platform.
         let app = blood_live.stage.OnAir { live: true, tick: 0u64, link: "", brand: show_brand.clone(), cohost: true }
@@ -2074,6 +2077,14 @@ pub fn run_live(
                     app.game_note = note
                     app.game_patch = gs.patching
                 }
+                // Re-check the live capture each second: the bridge can start or stop.
+                let gl_now = blood_live.game.live_present()
+                if gl_now != app.game_live {
+                    let gl = if gl_now { "window capture ON" } else { "window capture OFF" }
+                    std.sys.Stdio.write_out("[game] ${gl}\n") catch { _ => () }
+                }
+                app.game_live = gl_now
+                game_available = blood_live.game.clip_present() || gl_now
             }
             if (app.net_youtube || app.net_kick || app.net_twitch) && (i % 30u64) == 0u64 {
                 let enc_log = try { std.sys.Fs.read_text(ENCODER_LOG_PATH)? } catch { _ => "" }
@@ -2117,6 +2128,10 @@ pub fn run_live(
             // 0. pull the next gameplay frame and upload it to the stream + preview.
             let gopt = blood_live.game.next_frame(game_q)
             if gopt is .Some(gb) {
+                game_frames += 1u64
+                if game_frames == 1u64 {
+                    std.sys.Stdio.write_out("[game] panel frames arriving\n") catch { _ => () }
+                }
                 let g1 = gb.clone()
                 if sh_game.is_none() {
                     sh_game = sh.upload_image(g1, blood_live.game.GAME_W, blood_live.game.GAME_H)
@@ -3675,12 +3690,13 @@ pub fn run_live(
             app.mic_on = mic_on
             app.cam = sh_cam
             app.game = sh_game
-            app.game_on = presenting && game_available && panel_on
+            app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting)
+            if app.game_on { app.cohost = false }
             app.photo = if photo_kind == 2u64 { sh_bitcoin } else if photo_kind == 3u64 { sh_sbf } else if photo_kind == 4u64 { sh_cashapp } else if photo_kind == 5u64 { sh_puny } else if photo_kind == 6u64 { sh_puny2 } else if photo_kind == 7u64 { sh_puny3 } else if photo_kind == 8u64 { sh_puny4 } else { sh_photo }
             app.photo_on = presenting && photo_kind != 0u64
             app.show_ui = false
             app.character = character_ix
-            app.cohost = !presenting
+            app.cohost = !presenting && !app.game_on
             let faces = if character_ix == 2u64 { faces_i } else if character_ix == 1u64 { faces_d } else if character_ix == 3u64 { faces_s } else if character_ix == 4u64 { faces_m } else if character_ix == 5u64 { faces_b } else if character_ix == 6u64 { faces_gl } else { faces_g }
             app.face = blood_live.stage.face_at(faces, current_face)
             app.mouth = if character_ix == 2u64 {
@@ -3712,12 +3728,13 @@ pub fn run_live(
                 app.mic_on = mic_on
                 app.cam = pv_cam
                 app.game = pv_game
-                app.game_on = presenting && game_available && panel_on
+                app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting)
+            if app.game_on { app.cohost = false }
                 app.photo = if photo_kind == 2u64 { pv_bitcoin } else if photo_kind == 3u64 { pv_sbf } else if photo_kind == 4u64 { pv_cashapp } else if photo_kind == 5u64 { pv_puny } else if photo_kind == 6u64 { pv_puny2 } else if photo_kind == 7u64 { pv_puny3 } else if photo_kind == 8u64 { pv_puny4 } else { pv_photo }
                 app.photo_on = presenting && photo_kind != 0u64
                 app.show_ui = true
                 app.character = character_ix
-                app.cohost = !presenting
+                app.cohost = !presenting && !app.game_on
                 let pv_faces = if character_ix == 2u64 { pv_faces_i } else if character_ix == 1u64 { pv_faces_d } else if character_ix == 3u64 { pv_faces_s } else if character_ix == 4u64 { pv_faces_m } else if character_ix == 5u64 { pv_faces_b } else if character_ix == 6u64 { pv_faces_gl } else { pv_faces_g }
                 app.face = blood_live.stage.face_at(pv_faces, current_face)
                 app.mouth = if character_ix == 2u64 {

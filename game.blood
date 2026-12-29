@@ -8,6 +8,10 @@ pub const GAME_W: u64 = 800u64
 pub const GAME_H: u64 = 520u64
 pub const GAME_BYTES: u64 = 800u64 * 520u64 * 4u64
 pub const GAME_CLIP: str = "assets/game/gameplay.mp4"
+/// Live window capture (window_capture.py) writes raw 800x520 RGBA here.
+pub const LIVE_FIFO: str = "/tmp/blood-live-game.fifo"
+/// Marker the bridge writes while it is alive (a FIFO cannot be lstat'ed here).
+pub const LIVE_FLAG: str = "/tmp/blood-live-game-live.txt"
 pub const GAME_EXT: str = "mp4"
 /// How far the decoder may run ahead of the render loop (frames).
 pub const MAX_QUEUED: u64 = 3u64
@@ -53,12 +57,24 @@ pub fn next_frame(q: std.sync.Shared<std.sync.Mutex<GameQ>>) -> Option<Vec<u8>> 
     })
 }
 
+/// True when a live capture producer is running (window_capture.py writes the flag).
+pub fn live_present() -> bool needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text(LIVE_FLAG)? } catch { _ => "" }
+    std.text.contains(std.text.lower(raw.clone()), "live")
+}
+
 /// True when the prepared gameplay clip exists on disk.
 pub fn clip_present() -> bool needs { std.sys.Fs } {
     try { let _ = std.sys.Fs.lstat(GAME_CLIP)?; true } catch { _ => false }
 }
 
-pub fn decoder_cmd() -> std.sys.Command {
+pub fn decoder_cmd(live: bool) -> std.sys.Command {
+    if live {
+        // The bridge already scaled to 800x520 RGBA; `cat` is a pure pipe.
+        let cc = std.sys.command("cat")
+        std.sys.arg(mut cc, LIVE_FIFO)
+        return cc
+    }
     let cmd = std.sys.command("ffmpeg")
     let args = [
         "-hide_banner", "-nostats", "-loglevel", "error",
@@ -74,12 +90,15 @@ pub fn decoder_cmd() -> std.sys.Command {
 
 /// Decoder task: owns the ffmpeg child, reads one full RGBA frame at a time and
 /// queues it, waiting for the render loop whenever the queue is full.
-pub fn feed_worker(move q: std.sync.Shared<std.sync.Mutex<GameQ>>, enabled: bool) needs { std.sys.Process, std.tasks.Tasks } {
+pub fn feed_worker(move q: std.sync.Shared<std.sync.Mutex<GameQ>>, enabled: bool, live: bool) needs { std.sys.Process, std.tasks.Tasks, std.sys.Stdio } {
     defer std.sync.Shared.release_mutex<GameQ>(move q)
     if !enabled { return }
-    let child_opt: Option<std.sys.IoChild> = try {
-        Option.Some { value: std.sys.spawn_io(decoder_cmd(), std.sys.SpawnOptions.piped())? }
-    } catch { _ => Option.None }
+    // A live source can restart (bridge killed, window closed): reopen the pipe.
+    let again = true
+    while again {
+        let child_opt: Option<std.sys.IoChild> = try {
+            Option.Some { value: std.sys.spawn_io(decoder_cmd(live), std.sys.SpawnOptions.piped())? }
+        } catch { _ => Option.None }
     match child_opt {
         Option.Some(child) => {
             let scratch = std.bytes.Bytes.with_capacity(262144u64)
@@ -128,5 +147,10 @@ pub fn feed_worker(move q: std.sync.Shared<std.sync.Mutex<GameQ>>, enabled: bool
             child.abort()
         },
         Option.None => {},
+    }
+        if !live || q_closed(q) { again = false } else {
+            let slept = try { std.tasks.sleep(std.time.millis(400))?; true } catch { _ => false }
+            if !slept { again = false }
+        }
     }
 }

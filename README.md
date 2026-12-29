@@ -739,6 +739,19 @@ Verified live: 12% of 146.91 GB at 70.6 MB/s, ETA 1830 s, state folded into the 
 
 Game video/audio capture is the next step (window capture + BlackHole loopback), because it needs the game running and Screen Recording permission.
 
+## Window capture — the game (or a browser window) on the stage
+
+`window_capture.py` grabs one window with `screencapture -R` (Screen Recording permission), scales it to 800x520 with letterboxing, and writes raw RGBA frames into `/tmp/blood-live-game.fifo`. Blood Live reads that pipe through `game.blood` exactly like the prepared gameplay clip, so the 16:9 stage panel shows the real window — Path of Exile 2, its launcher, or a browser tab.
+
+- Which window: one line in `game_window.txt` (app name, e.g. `Path of Exile 2` or `Google Chrome`). Empty file = capture off. It is re-read every loop, so switching apps does not need a restart.
+- Alive marker: `/tmp/blood-live-game-live.txt`; Blood Live shows the panel only while the marker exists, and removes it when the bridge stops.
+- The bridge survives a station restart: when Blood Live closes the pipe it reopens the FIFO and restarts its encoder.
+- STATION starts/stops it with the station; log: `/tmp/blood-live-wincap.log`.
+
+Verified: with `Google Chrome` in `game_window.txt`, the rendered frame showed the browser window in the stage panel above ICEMAN, with the PoE2 patch pill (`INSTALLING PoE2 PATCH 42% · 61 MB/s`) and both live badges.
+
+Audio note: game sound needs a loopback device (BlackHole, already installed) before it can be mixed into the show.
+
 ## Pacing and rate limits — ICEMAN thinks before he talks
 
 OpenCode Go returns `429 Rate limited` when the station fires model calls too fast. The room now has a shared throttle:

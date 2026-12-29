@@ -45,6 +45,8 @@ pub struct OnAir {
     pub brb: bool = false
     /// Live gameplay pill ("PoE2 · The Mud Burrow · LVL 12"); empty hides it.
     pub game_note: str = ""
+    /// A live window capture is driving the game panel (bypasses the co-host layout).
+    pub game_live: bool = false
     /// The pill is a patch/install progress note rather than a gameplay note.
     pub game_patch: bool = false
     /// Networks actually live right now (drives the "LIVE ON TikTok / YouTube" badges).
@@ -675,7 +677,7 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
             let stage_align = if s.cohost { ui.Align.Start } else { ui.Align.Center }
             v.col("center", ui.Box { w: .Fill, h: .Fill, align: stage_align, justify: stage_justify, gap: 18.0 * s.k }) { mut v =>
                 let show_photo = !s.cohost && s.photo_on && !s.photo.is_none()
-                let show_game = !s.cohost && !show_photo && s.game_on && !s.game.is_none()
+                let show_game = !show_photo && s.game_on && !s.game.is_none() && (!s.cohost || s.game_live)
                 if show_photo {
                     v.image("photo", ui.Size { w: 380.0 * s.k, h: 520.0 * s.k }, s.photo)
                 } else if show_game {
