@@ -746,3 +746,11 @@ test "wants_host understands noisy host names" {
     assert blood_live.live.wants_host("I just called ice man", "iceman", "ice man")
     assert !blood_live.live.wants_host("I have been busy", "beni", "benny")
 }
+
+test "net_status_from_json reads verified platform flags only" {
+    let j = "{\"checked_at\":1,\"station_live\":true,\"live\":{\"tiktok\":true,\"youtube\":false,\"kick\":true,\"twitch\":false}}"
+    let (t, y, k, w) = blood_live.live.net_status_from_json(j)
+    assert t && !y && k && !w
+    let (t2, y2, k2, w2) = blood_live.live.net_status_from_json("{}")
+    assert !t2 && !y2 && !k2 && !w2
+}

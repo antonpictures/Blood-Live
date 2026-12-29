@@ -668,6 +668,19 @@ When George speaks during a presentation, the show **pauses instead of dying**:
 - When the conversation goes quiet, the presentation **resumes from the exact next pitch line** (`[presentation] resume`), or immediately when George says **"finish your presentation" / "continue your show" / "finish it"**.
 - Noisy speech-to-text names still work: **Beni/Benny**, **Dari/Dary**, **Suzan/Susanne**, "I just called ice man", and the earlier short-name/switch-verb rules.
 
+## Verified LIVE badges + clickable connect links
+
+The `LIVE ON` pills are no longer configuration flags. `net_status_bridge.py` polls the public platform status every 15 s and writes `/tmp/blood-live-platform-status.json`; Blood Live reads it every second and only lights a badge when that platform **confirms** it is live:
+
+- TikTok: live page says LIVE now, and Blood Live's own TikTok slave has not failed.
+- YouTube: the channel `/live` page resolves to a watch page that reports live.
+- Kick: `api/v2/channels/antonpictures` returns a livestream.
+- Twitch: decapi uptime (or the channel page) reports live.
+
+If the station isn't running, or a tee slave failed, the badge stays dark. Changes are logged as `[net] <platform> verified=true/false`.
+
+The **station page** (`http://127.0.0.1:8787/`) shows the same verified state, with every network as a **clickable badge**: a live one opens the platform, an offline one becomes **Connect TikTok / Connect YouTube / Connect Kick / Connect Twitch** and opens that platform's login / stream-settings page. `GET /api/public/networks` returns the verified flags, labels and links; `GET /api/public/followers` returns follower counts.
+
 ## Pacing and rate limits — ICEMAN thinks before he talks
 
 OpenCode Go returns `429 Rate limited` when the station fires model calls too fast. The room now has a shared throttle:

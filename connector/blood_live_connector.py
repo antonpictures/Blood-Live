@@ -47,6 +47,13 @@ KEY_PATH = Path.home() / '.config' / 'blood-live' / 'connector_key'
 MUSE_DROP_PATH = Path(os.environ.get('BLOOD_LIVE_MUSE_DROP', str(Path.home() / '.config' / 'blood-live' / 'muse_drop.txt')))
 # Private 5-step scene thoughts written by live.blood (never spoken on air, never people memory).
 THOUGHTS_PATH = Path(os.environ.get('BLOOD_LIVE_THOUGHTS', '/tmp/blood-live-thoughts.log'))
+NET_STATUS_PATH = Path(os.environ.get('BLOOD_LIVE_NET_STATUS', '/tmp/blood-live-platform-status.json'))
+NETWORK_LINKS = {
+    'tiktok': ('TikTok', 'https://www.tiktok.com/login'),
+    'youtube': ('YouTube', 'https://studio.youtube.com'),
+    'kick': ('Kick', 'https://dashboard.kick.com/channel/stream'),
+    'twitch': ('Twitch', 'https://dashboard.twitch.tv/settings/stream'),
+}
 # CORS is opt-in: empty by default (server-to-server clients + curl need no CORS,
 # and a wildcard on a localhost connector lets any web page call it). Set
 # BLOOD_LIVE_CORS_ORIGIN=https://your.ui.example if a browser UI needs it.
@@ -368,6 +375,21 @@ def current_activity():
     }
 
 
+def verified_networks():
+    """Platform-confirmed LIVE status from net_status_bridge.py (max 45 s old)."""
+    try:
+        if not NET_STATUS_PATH.exists():
+            return {}
+        if time.time() - NET_STATUS_PATH.stat().st_mtime > 45:
+            return {}
+        import json as _json
+        data = _json.loads(NET_STATUS_PATH.read_text())
+        live = data.get('live') or {}
+        return {k: bool(live.get(k)) for k in NETWORK_LINKS}
+    except Exception:
+        return {}
+
+
 def public_station():
     shows = parse_shows()
     schedule = parse_schedule()
@@ -380,7 +402,8 @@ def public_station():
         'station_live': activity['station_live'],
         'current_host': activity['current_host'],
         'current_presentation': activity['current_presentation'],
-        'networks': activity['networks'],
+        'networks': [NETWORK_LINKS[k][0] for k, v in verified_networks().items() if v],
+        'networks_verified': verified_networks(),
         'cast': cast,
         'shows': [{'name': s['name'], 'title': s['title'], 'host': s['host'], 'summary': s['summary']} for s in shows],
         'schedule': schedule,
@@ -592,6 +615,7 @@ def openapi_spec(base):
             '/health': {'get': {'summary': 'Health check', 'security': [], 'responses': {'200': {'description': 'ok'}}}},
             '/api/public/station': {'get': {'summary': 'Public station page data', 'security': [], 'responses': {'200': {'description': 'station summary'}}}},
             '/api/public/followers': {'get': {'summary': 'Best-effort follower counts per network (public pages/APIs)', 'security': [], 'responses': {'200': {'description': 'follower counts'}}}},
+            '/api/public/networks': {'get': {'summary': 'Platform-confirmed LIVE status and login/connect links', 'security': [], 'responses': {'200': {'description': 'verified networks'}}}},
             '/api/status': {'get': {'summary': 'Live station status', 'responses': {'200': {'description': 'status'}}}},
             '/api/transcript': {'get': {'summary': 'Recent on-air transcript', 'parameters': [{'name': 'limit', 'in': 'query', 'schema': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 20}}], 'responses': {'200': {'description': 'transcript lines'}}}},
             '/api/thoughts': {'get': {'summary': 'Private 5-step inner thoughts from scene beats (not spoken on air)', 'parameters': [{'name': 'limit', 'in': 'query', 'schema': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 20}}], 'responses': {'200': {'description': 'thoughts'}}}},
@@ -644,8 +668,14 @@ def page_html():
     )
     badge = '<span class="live">● LIVE NOW</span>' if live else '<span class="off">OFFLINE</span>'
     host_line = f'On air now: <strong>{e(st["current_host"])}</strong>' if live else 'Station offline — come back soon.'
-    net_badges = ''.join(f'<span class="net">{e(n)} LIVE</span>' for n in st.get('networks', []))
-    net_line = f'<div class="netrow"><span class="netlbl">LIVE ON</span>{net_badges}</div>' if net_badges else ''
+    vn = st.get('networks_verified') or {}
+    net_badges = ''
+    for key, (label, url) in NETWORK_LINKS.items():
+        if vn.get(key):
+            net_badges += f'<a class="net on" href="{e(url)}" target="_blank" rel="noopener">{e(label)} LIVE</a>'
+        else:
+            net_badges += f'<a class="net off" href="{e(url)}" target="_blank" rel="noopener">Connect {e(label)}</a>'
+    net_line = f'<div class="netrow"><span class="netlbl">NETWORKS</span>{net_badges}</div>'
     thoughts = parse_thoughts(8)
     thought_rows = ''
     for th in reversed(thoughts):
@@ -692,7 +722,10 @@ footer {{ margin-top:26px; color:#94a3b8; font-size:13px; text-align:center; }}
 .pill {{ display:inline-block; background:rgba(124,58,237,.35); border:1px solid rgba(196,181,253,.4); border-radius:999px; padding:2px 10px; font-size:12px; margin-left:6px; }}
 .netrow {{ margin-top:8px; display:flex; gap:8px; align-items:center; }}
 .netlbl {{ color:#94a3b8; font-size:12px; letter-spacing:1px; }}
-.net {{ background:#dc2626; color:#fff; border-radius:999px; padding:3px 12px; font-size:13px; font-weight:700; }}
+.net {{ border-radius:999px; padding:3px 12px; font-size:13px; font-weight:700; text-decoration:none; display:inline-block; }}
+.net.on {{ background:#dc2626; color:#fff; }}
+.net.off {{ background:#1e293b; color:#cbd5e1; border:1px solid #475569; }}
+.net:hover {{ filter:brightness(1.15); }}
 .thought {{ background:rgba(255,255,255,.04); border:1px solid rgba(165,180,252,.16); border-radius:12px; padding:10px 12px; margin-bottom:10px; font-size:14px; line-height:1.45; }}
 .thought .meta {{ color:#94a3b8; font-size:12px; margin-left:6px; }}
 .thought .step {{ margin-top:4px; color:#e2e8f0; }}
@@ -803,6 +836,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, openapi_spec(self._base()))
         if path == '/api/public/station':
             return self._send(200, public_station())
+        if path == '/api/public/networks':
+            vn = verified_networks()
+            return self._send(200, {'ok': True, 'verified': vn,
+                                    'networks': [NETWORK_LINKS[k][0] for k, v in vn.items() if v],
+                                    'detail': {k: {'label': NETWORK_LINKS[k][0], 'url': NETWORK_LINKS[k][1], 'live': bool(v)} for k, v in vn.items()}})
         if path == '/api/public/followers':
             return self._send(200, {'ok': True, **follower_stats()})
         if path == '/robots.txt':

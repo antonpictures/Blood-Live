@@ -32,6 +32,8 @@ def main():
     C.EVENTS = Path(tmp.name)
     C.MUSE_DROP_PATH = Path(tmp.name + '.drop')
     C.THOUGHTS_PATH = Path(tmp.name + '.thoughts')
+    C.NET_STATUS_PATH = Path(tmp.name + '.netstatus')
+    C.NET_STATUS_PATH.write_text('{"station_live":true,"live":{"tiktok":true,"youtube":false,"kick":true,"twitch":false}}')
     C.THOUGHTS_PATH.write_text(
         '[thought] SUSAN (love_moment, mood love): Trigger: ICEMAN said it softly. | Reflection: The room needs warmth. | Decision: Add one kind line. | Re-commitment: Lean in and smile. | Conclusion: Make chat feel seen.\n'
         '[thought] MUSE SPARK (spotlight_glimmer, mood curious): Trigger: Dario winked at the camera. | Reflection: That is a good opening. | Decision: Riff on it. | Re-commitment: Jump in fast. | Conclusion: Get one honest laugh.\n'
@@ -61,6 +63,12 @@ def main():
         code, body = call(base + '/openapi.json')
         spec = json.loads(body)
         assert code == 200 and spec['openapi'] == '3.0.3' and '/api/send' in spec['paths']
+        code, body = call(base + '/api/public/networks')
+        nn = json.loads(body)
+        assert code == 200 and nn['verified']['tiktok'] is True and nn['verified']['youtube'] is False, nn
+        assert 'TikTok' in nn['networks'] and 'YouTube' not in nn['networks'], nn
+        code, body = call(base + '/page')
+        assert 'TikTok LIVE' in body and 'Connect YouTube' in body, body[:200]
         code, body = call(base + '/api/public/followers')
         fol = json.loads(body)
         assert code == 200 and fol['ok'] is True and 'youtube' in fol and 'kick' in fol, fol
@@ -189,7 +197,7 @@ def main():
     finally:
         srv.shutdown()
         srv.server_close()
-        for p in (tmp.name, tmp.name + '.drop', tmp.name + '.thoughts'):
+        for p in (tmp.name, tmp.name + '.drop', tmp.name + '.thoughts', tmp.name + '.netstatus'):
             try:
                 os.unlink(p)
             except Exception:
