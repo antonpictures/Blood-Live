@@ -505,7 +505,7 @@ Blood Live plays George's own songs (made with his Suno account) instead of thir
 copyrighted audio:
 
 - `music.txt` — `name|source file|clip seconds|start seconds` (start `0` = auto-pick the
-  loudest section). Current entries: `listening to you` and `one last scroll` from `MUSIC/`.
+  loudest section). Only entry: `original theme` (`bits/golive_theme_original.wav`).
 - `music_prep.py` (stdlib + ffmpeg + numpy) converts each song to a 48 kHz mono s16 WAV in
   `music_clips/<slug>.wav` and writes `music_clips/playlist.txt` (`name|wav path`). Runs
   automatically from `STATION.command` after `blood-live prep`. Source `MUSIC/` and generated
@@ -513,8 +513,8 @@ copyrighted audio:
 - Go-live intro (`golive.txt`): `music=music_clips/listening_to_you.wav` — ICEMAN announces
   "We are live! ..." then the 30s bed plays (starts loud 0.94, fades to 0.18 over 12s, keeps
   playing under speech).
-- On demand (owner/admin): `play the intro`, `play music`, `play listening to you`,
-  `play one last scroll`, `song 2`, `next song`, `stop music`, `list music`.
+- On demand (owner/admin): `play the intro`, `play music`, `play original theme`,
+  `next song`, `stop music`, `list music`.
 - To add more songs later: drop the mp3 in `MUSIC/`, add a line to `music.txt`, restart STATION
   (or run `/usr/local/bin/python3 music_prep.py`).
 

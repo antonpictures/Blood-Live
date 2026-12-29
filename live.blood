@@ -677,7 +677,7 @@ pub fn pick_unseen_scene(defs: Vec<SceneDef>, cur: u64, history: Vec<str>) -> u6
     (cur + 1u64) % n
 }
 
-/// Find a playlist track by name inside a spoken line ("play one last scroll").
+/// Find a playlist track by name inside a spoken line ("play original theme").
 /// Returns the track index or u64.MAX.
 pub fn find_music_track(tracks: Vec<MusicTrack>, text_low: str) -> u64 {
     let i: u64 = 0u64

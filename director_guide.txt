@@ -25,7 +25,7 @@ GREEN ROOM (off-stage rest without deleting a character):
 - Calling a host by name also brings them out of the green room.
 MUSIC (George's own Suno songs, see music.txt):
 - "play the intro" — ICEMAN announces we are live + go-live music bed
-- "play music" / "play listening to you" / "play one last scroll" / "song 2" / "next song"
+- "play music" / "play original theme" / "next song"
 - "stop music" / "list music"
 PRESENTATIONS / PRODUCTS:
 - "start the game" / "start selling suits" / "start the presentation with the bitcoin" / "start the youtube punisher"
