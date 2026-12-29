@@ -402,3 +402,13 @@ secret phrase, answer that exact text **VERBATIM**; otherwise treat it as contex
 George asks Susan "did Muse tell you the secret?", Susan says the phrase. On start, the tab
 bridge syncs the current latest Muse reply into the drop file (context only, never spoken
 unprompted).
+
+### Deterministic verbatim secret answers
+When George asks "what's the phrase?", "did Muse tell you the secret?", "identify yourself" or asks for the
+same identification text, Blood Live does not ask an LLM to paraphrase: `brain.blood is_secret_question()`
+matches the phrase, `secret_from_drop()` reads the `SECRET PHRASE (exact words from Muse):` section of
+`muse_drop.txt`, and `live.blood` speaks that exact text as a verbatim `EV_SAY` turn (host switched by
+address first, own voice/card, no shortening). `muse_tab_bridge.py` extracts the full Muse message starting
+`I am Muse, official agent...` when present. Hosts are also instructed (STATION_NOTE, muse_drop_block,
+`muse_memory.md`) to stay honest: each host is its own awareness; the bridge transfers text only and hosts
+never claim to be Muse.

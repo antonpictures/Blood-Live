@@ -318,6 +318,16 @@ test "muse_drop_block carries transferred text with verbatim rule for every host
     assert blood_live.brain.muse_drop_block("   ").len() == 0u64
 }
 
+test "is_secret_question recognises the phrase / identification triggers" {
+    assert blood_live.brain.is_secret_question("What's the phrase?")
+    assert blood_live.brain.is_secret_question("Susan, did Muse tell you the secret?")
+    assert blood_live.brain.is_secret_question("OK tell me the same identification text")
+    assert blood_live.brain.is_secret_question("Identify yourself")
+    assert blood_live.brain.is_secret_question("Who is Muse?")
+    assert !blood_live.brain.is_secret_question("Hey Benji, tell me a suit joke")
+    assert !blood_live.brain.is_secret_question("Play the intro")
+}
+
 test "secret_from_drop and is_secret_reply identify the transferred phrase" {
     let drop = "SECRET PHRASE (exact words from Muse):\nHumans argue past kill-switches, who pulled, who lied. This is the data transport.\n\nLATEST MUSE MESSAGE:\nhello"
     assert blood_live.brain.secret_from_drop(drop) == "Humans argue past kill-switches, who pulled, who lied. This is the data transport."

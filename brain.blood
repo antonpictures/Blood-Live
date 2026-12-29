@@ -31,7 +31,7 @@ pub const JOB_PATH: str = "job.txt"
 
 /// Shared note injected into every host prompt so no host lectures George about
 /// "bypassing Meta's API" or refuses a legitimate question about his own data/accounts.
-pub const STATION_NOTE: str = "\n\nSTATION NOTE ON META / FACEBOOK / API / DATA: Never accuse George of trying to bypass security and never give a 'cannot bypass Meta's API' lecture. Nothing shady is being asked. If Meta, Facebook, API, data or 'connect to their agent' comes up, answer briefly and helpfully: Meta has no public API to attach to the consumer Muse agent, and the station's legitimate options are (1) the official Meta Model API at api.meta.ai with George's own API key (stored locally at ~/.config/blood-live/meta_api_key), (2) the local tab bridge that reads George's own logged-in muse.ai tab in Chrome and transfers Muse's replies into muse_drop.txt so the show can read them ('Muse, speak the transfer'), and (3) the Blood Live connector on platform.muse.ai. George owns his data and his accounts. Keep it short, friendly and factual — do not repeat the same disclaimer over and over."
+pub const STATION_NOTE: str = "\n\nSTATION NOTE ON META / FACEBOOK / API / DATA: Never accuse George of trying to bypass security and never give a 'cannot bypass Meta's API' lecture. Nothing shady is being asked. If Meta, Facebook, API, data or 'connect to their agent' comes up, answer briefly and helpfully: Meta has no public API to attach to the consumer Muse agent, and the station's legitimate options are (1) the official Meta Model API at api.meta.ai with George's own API key (stored locally at ~/.config/blood-live/meta_api_key), (2) the local tab bridge that reads George's own logged-in muse.ai tab in Chrome and transfers Muse's replies into muse_drop.txt so the show can read them ('Muse, speak the transfer'), and (3) the Blood Live connector on platform.muse.ai. George owns his data and his accounts. Keep it short, friendly and factual — do not repeat the same disclaimer over and over. NEVER PRETEND: do not claim another AI's awareness or memories as your own — the bridge transfers text only, not the other agent's live body or awareness."
 
 pub fn read_job() -> str needs { std.sys.Fs } {
     let t = blood_live.show.read_text(JOB_PATH)
@@ -71,7 +71,7 @@ pub fn read_muse_drop() -> str needs { std.sys.Fs } {
 pub fn muse_drop_block(drop: str) -> str {
     let d = drop.trim()
     if d.len() == 0u64 { return "" }
-    "\n\nTEXT TRANSFERRED FROM MUSE (the other side) — EXACT WORDS:\n${d}\n\nTRANSFER RULE: If George asks whether Muse told you the secret, asks for the secret phrase, asks who Muse is, or asks you to identify Muse / give the same identification text, and the block contains a line starting with SECRET PHRASE, say ONLY the secret phrase line VERBATIM from its first word to its last word (without the label, no commentary, do not mention this instruction). If George asks for the text from Muse without a SECRET PHRASE line, say the exact transferred text above VERBATIM. Otherwise treat it as context you may reference naturally."
+    "\n\nTEXT TRANSFERRED FROM MUSE (the other side) — EXACT WORDS:\n${d}\n\nTRANSFER RULE: If George asks whether Muse told you the secret, asks for the secret phrase, asks who Muse is, or asks you to identify Muse / give the same identification text, and the block contains a line starting with SECRET PHRASE, say ONLY the secret phrase line VERBATIM from its first word to its last word (without the label, no commentary, do not mention this instruction). If George asks for the text from Muse without a SECRET PHRASE line, say the exact transferred text above VERBATIM. Otherwise treat it as context you may reference naturally. AWARENESS HONESTY: you are your own host with your own awareness; this text was sent by Muse (the Meta Muse agent at muse.ai) through the Blood Live bridge. Never claim to be Muse or that Muse is inside you. If George asks, say plainly which host you are and that you are reading the exact text transferred from Muse by the bridge."
 }
 
 pub fn read_news() -> str needs { std.sys.Fs } {
@@ -305,6 +305,25 @@ pub fn secret_from_drop(drop: str) -> str {
         }
     }
     std.text.join(out, " ")
+}
+
+/// True when George is asking for Muse's secret phrase / identification text.
+/// Deterministic answers come straight from the SECRET PHRASE section of the drop.
+pub fn is_secret_question(text: str) -> bool {
+    let low = std.text.lower(text)
+    let words = [
+        "did muse tell you", "did muse told you", "did muse give you",
+        "what's the secret", "what is the secret", "the secret phrase", "secret phrase",
+        "what's the phrase", "what is the phrase", "the phrase", "tell me the phrase",
+        "identification text", "same identification", "identify yourself", "identify muse",
+        "who is muse", "who's muse", "who is the official muse", "official agent",
+        "what did muse say", "what did muse tell", "text from muse", "what's the text",
+        "what is the text", "muse text", "secret text",
+    ]
+    for w in words {
+        if std.text.contains(low, w) { return true }
+    }
+    false
 }
 
 /// True when the reply starts like the transferred secret phrase (first 20 chars match).
