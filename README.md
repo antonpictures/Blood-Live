@@ -690,6 +690,17 @@ Two layers:
 
 This is how the dream stays on: platform badges may go dark while Blood Live is down, but the BRB standby keeps the configured networks showing the board instead of a dead stream (TikTok depends on the captured URL still being valid).
 
+## YouTube auto-live watchdog
+
+`youtube_auto_live.py` runs while Blood Live is live. It watches the YouTube Studio tab and:
+- if Studio is closed, opens the Live dashboard tab itself;
+- waits while Studio says “No data” / “Preparing stream”;
+- clicks **Go live** only when the button is enabled, visible and the **Stream** tab is active (never the Webcam tab);
+- never clicks **End Stream** or **Continue LIVE**;
+- writes its state to `/tmp/blood-live-youtube-auto.json` and a log to `/tmp/blood-live-youtube-auto.log`.
+
+STATION starts and stops it automatically. `python3 youtube_auto_live.py --once` prints one inspection. Verified live: the watchdog opened Studio, saw YouTube was live, and the YouTube frame carried the Blood Live stage with all four badges.
+
 ## Pacing and rate limits — ICEMAN thinks before he talks
 
 OpenCode Go returns `429 Rate limited` when the station fires model calls too fast. The room now has a shared throttle:

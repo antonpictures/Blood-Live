@@ -371,7 +371,7 @@ def current_activity():
         'current_presentation': showing if live else '',
         'flags': flags,
         'active_show': read_text(ROOT / 'active_show.txt').strip(),
-        'networks': live_networks(),
+        'networks': [NETWORK_LINKS[k][0] for k, v in verified_networks().items() if v],
     }
 
 

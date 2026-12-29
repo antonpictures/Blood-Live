@@ -84,14 +84,11 @@ def check_youtube():
         return False, 'youtube slave failed'
     try:
         html, final = http_text(YOUTUBE_LIVE)
-        if 'watch?v=' not in final:
-            return False, 'channel /live is not redirecting to a stream'
+        # The /live page can serve the live watch page directly (no redirect), so
+        # parse the body for the live flags instead of requiring a redirect URL.
         if '"isLiveNow":true' in html or '"isLive":true' in html:
-            return True, 'watch page reports live'
-        # Some layouts only expose the live badge text.
-        if 'LIVE' in html and 'liveStreamability' in html:
-            return True, 'watch page has a live stream'
-        return False, 'watch page does not report live'
+            return True, 'live page reports live'
+        return False, 'live page does not report a live stream'
     except Exception as e:
         return False, f'youtube check failed: {type(e).__name__}'
 
