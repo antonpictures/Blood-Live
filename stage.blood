@@ -41,6 +41,8 @@ pub struct OnAir {
     pub link: str = ""
     /// Header brand plate override (from brand.txt); empty falls back to the character default.
     pub brand: str = ""
+    /// BRB board: full-screen "will be right back" card over everything.
+    pub brb: bool = false
     /// Networks actually live right now (drives the "LIVE ON TikTok / YouTube" badges).
     /// Set from the stream targets at start; YouTube is switched off if ffmpeg's tee
     /// reports its slave failed.
@@ -817,6 +819,24 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 }
             }
         }
+        }
+        // BRB board: opaque, full-screen, covers the whole stage. Drawn last.
+        if s.brb {
+            let brb_bg = v.style(ui.Style {
+                bg: .Some(col(8u8, 6u8, 20u8))
+                gradient: .Some(ui.Gradient { from: col(8u8, 6u8, 20u8), to: col(36u8, 12u8, 64u8), vertical: true })
+            })
+            let brb_small = v.style(ui.Style { font: ui.Font.sized(34.0 * s.k, ui.FACE_BOLD), color: .Some(col(232u8, 184u8, 64u8)), text_align: .Some(ui.TextAlign.Center) })
+            let brb_big = v.style(ui.Style { font: ui.Font.sized(104.0 * s.k, ui.FACE_BOLD), color: .Some(col(255u8, 255u8, 255u8)), text_align: .Some(ui.TextAlign.Center) })
+            let brb_soft = v.style(ui.Style { font: ui.Font.sized(46.0 * s.k, ui.FACE_REGULAR), color: .Some(col(196u8, 181u8, 253u8)), text_align: .Some(ui.TextAlign.Center) })
+            let dots = if (s.tick / 20u64) % 3u64 == 0u64 { "." } else if (s.tick / 20u64) % 3u64 == 1u64 { ".." } else { "..." }
+            v.stack("brb", ui.Box { w: .Fill, h: .Fill, style: brb_bg, align: .Center, justify: .Center }) { mut v =>
+                v.col("brbc", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 28.0 * s.k }) { mut v =>
+                    v.text("brbbrand", "GEORGE ANTON LIVE", brb_small)
+                    v.text("brbtitle", "BLOOD LIVE", brb_big)
+                    v.text("brbmsg", "WILL BE RIGHT BACK${dots}", brb_soft)
+                }
+            }
         }
     }
 }

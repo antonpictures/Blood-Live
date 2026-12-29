@@ -754,3 +754,14 @@ test "net_status_from_json reads verified platform flags only" {
     let (t2, y2, k2, w2) = blood_live.live.net_status_from_json("{}")
     assert !t2 && !y2 && !k2 && !w2
 }
+
+test "BRB commands put the board up and bring the show back" {
+    assert blood_live.live.is_brb_command("brb")
+    assert blood_live.live.is_brb_command("put the BRB board up")
+    assert blood_live.live.is_brb_command("be right back")
+    assert !blood_live.live.is_brb_command("play the intro")
+    assert blood_live.live.is_back_command("we're back")
+    assert blood_live.live.is_back_command("back live")
+    assert blood_live.live.is_back_command("resume the show")
+    assert !blood_live.live.is_back_command("brb")
+}

@@ -681,6 +681,15 @@ If the station isn't running, or a tee slave failed, the badge stays dark. Chang
 
 The **station page** (`http://127.0.0.1:8787/`) shows the same verified state, with every network as a **clickable badge**: a live one opens the platform, an offline one becomes **Connect TikTok / Connect YouTube / Connect Kick / Connect Twitch** and opens that platform's login / stream-settings page. `GET /api/public/networks` returns the verified flags, labels and links; `GET /api/public/followers` returns follower counts.
 
+## BRB board — the stream stays alive
+
+Two layers:
+
+1. **In-show BRB** (Blood Live stays connected): say **"brb" / "be right back" / "put the BRB board up"** and the stage switches to a full-screen `BLOOD LIVE — WILL BE RIGHT BACK` board, pauses chatter/scenes/presentations and keeps every live network connected. Say **"we're back" / "back live" / "resume the show"** to return to the exact scene/presentation.
+2. **Standby BRB** (Blood Live is stopped/restarting): **`~/Desktop/BRB.command`** starts `brb_stream.py`, which pushes a static 1080×1920 BRB board (`assets/brb_board.png`) plus silent audio to whichever `stream_url*.txt` targets are configured, as one ffmpeg tee encode. Click it again to stop. It refuses to run while Blood Live is live (two publishers would fight); STATION kills it on launch. Local check: `python3 brb_stream.py --test out.flv 3`.
+
+This is how the dream stays on: platform badges may go dark while Blood Live is down, but the BRB standby keeps the configured networks showing the board instead of a dead stream (TikTok depends on the captured URL still being valid).
+
 ## Pacing and rate limits — ICEMAN thinks before he talks
 
 OpenCode Go returns `429 Rate limited` when the station fires model calls too fast. The room now has a shared throttle:

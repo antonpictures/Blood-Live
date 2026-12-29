@@ -1028,6 +1028,25 @@ pub fn is_finish_presentation_cmd(text: str) -> bool {
     false
 }
 
+/// BRB board commands: hold the stream on a "will be right back" card.
+pub fn is_brb_command(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    if low == "brb" { return true }
+    for p in ["be right back", "will be right back", "hold the stream", "brb board", "standby board", "put the brb", "show the brb"] {
+        if std.text.contains(low, p) { return true }
+    }
+    false
+}
+
+/// Leave the BRB board and resume the show.
+pub fn is_back_command(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    for p in ["we're back", "we are back", "back live", "back on air", "resume the show", "resume the stream", "back to the show", "we are live again", "we're live again"] {
+        if std.text.contains(low, p) { return true }
+    }
+    false
+}
+
 pub fn is_speak_drop_command(low: str) -> bool {
     std.text.contains(low, "speak the transfer") || std.text.contains(low, "say the transfer") || std.text.contains(low, "read the transfer") || std.text.contains(low, "speak the drop") || std.text.contains(low, "say the drop") || std.text.contains(low, "read the drop") || low == "speak transfer" || low == "say transfer"
 }
@@ -1880,6 +1899,7 @@ pub fn run_live(
         let event_hold_until: u64 = 0u64
         let last_owner_at: u64 = 0u64
         let away_mode = false
+        let brb_mode = false
         // Whisper director: quiet-room reminder timing (4 min without viewer activity).
         let quiet_next: u64 = 7200u64
         let quiet_count: u64 = 0u64
@@ -2256,7 +2276,27 @@ pub fn run_live(
                     let scene_reshape_cmd = std.text.contains(aev_low, "reshape") || std.text.contains(aev_low, "remix scene") || std.text.contains(aev_low, "shuffle scene") || std.text.contains(aev_low, "reorder scene")
                     let scene_start = scene_dna_cmd || scene_babel_cmd || scene_stitch_cmd || scene_reshape_cmd || scene_list_cmd || auto_toggle_on || auto_toggle_off || scene_auto_cmd || std.text.contains(aev_low, "start scene") || std.text.contains(aev_low, "next scene") || std.text.contains(aev_low, "random scene") || std.text.contains(aev_low, "another scene") || std.text.contains(aev_low, "new scene") || std.text.contains(aev_low, "do a scene") || std.text.contains(aev_low, "roll call") || std.text.contains(aev_low, "opening scene") || std.text.contains(aev_low, "scene ")
                     let scene_cmd = scene_stop || scene_start
-                    if guide_cmd {
+                    let brb_cmd = is_brb_command(aev.text.clone())
+                    let back_cmd = is_back_command(aev.text.clone())
+                    if brb_cmd {
+                        brb_mode = true
+                        mixer.stop()
+                        awaiting = false
+                        reply_playing = false
+                        if scene_active { scene_paused = true }
+                        if presenting { presenting = false; present_paused = true }
+                        pending_events.clear()
+                        cap_chunks = []
+                        cap_total = 0u64
+                        hold_until = i
+                        app.caption = "BRB"
+                        std.sys.Stdio.write_out("[brb] board on\n") catch { _ => () }
+                    } else if back_cmd {
+                        brb_mode = false
+                        next_chatter = i + 180u64
+                        std.sys.Stdio.write_out("[brb] back live\n") catch { _ => () }
+                        app.caption = "WE ARE BACK"
+                    } else if guide_cmd {
                         let guide = try { std.sys.Fs.read_text("director_guide.txt")? } catch { _ => "" }
                         for gl in guide.split("\n") {
                             let glt = gl.trim()
@@ -2691,7 +2731,7 @@ pub fn run_live(
             }
             // Auto scenes: when the station is quiet and "auto scenes" is on, pick the scene
             // that fits the conversation so far (context -> scene), never repeating the last 3.
-            if auto_scenes && !away_mode && !scene_active && !presenting && !present_paused && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && scene_defs.len() > 0u64 {
+            if auto_scenes && !brb_mode && !away_mode && !scene_active && !presenting && !present_paused && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && scene_defs.len() > 0u64 {
                 let tr = get_transcript(session)
                 let pick = pick_scene_for_context(scene_defs.clone(), tr)
                 if pick != u64.MAX {
@@ -2729,7 +2769,7 @@ pub fn run_live(
                 next_chatter = i + CAST_CHATTER_FRAMES
                 std.sys.Stdio.write_out("[scene] done ${scene_defs[scene_cur].name} (time cap)\n") catch { _ => () }
             }
-            if scene_active && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 && scene_defs.len() > 0u64 && i >= scene_next_at && i >= event_hold_until {
+            if scene_active && !brb_mode && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 && scene_defs.len() > 0u64 && i >= scene_next_at && i >= event_hold_until {
                 if scene_beat_ix >= scene_defs[scene_cur].beats.len() {
                     scene_active = false
                     scene_paused = false
@@ -2871,7 +2911,7 @@ pub fn run_live(
             // In "just us" idle mode (no presentation running) and while chat is quiet,
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE
             // stays alive and active.
-            if !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 {
+            if !brb_mode && !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 {
                 turn_seq += 1u64
                 active_seq = turn_seq
                 let chat_seq = turn_seq
@@ -3348,7 +3388,7 @@ pub fn run_live(
             //    "just us" mode. Nothing automatic starts in idle mode. Talking to the
             //    owner pauses a presentation and brings ICEMAN back; it resumes after
             //    the conversation goes quiet.
-            if present_paused && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until {
+            if present_paused && !brb_mode && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until {
                 present_paused = false
                 presenting = true
                 app.cohost = false
@@ -3401,7 +3441,7 @@ pub fn run_live(
                     std.sys.Stdio.write_out("[presentation] finished -> idle\n") catch { _ => () }
                 }
             }
-            if presenting && !mixer.is_speaking() && !awaiting && i >= hold_until {
+            if presenting && !brb_mode && !mixer.is_speaking() && !awaiting && i >= hold_until {
                 let ci = pitch_ix
                 let pc = clips_list[present_ix][ci].pcm.clone()
                 let pt = clips_list[present_ix][ci].text.clone()
@@ -3478,6 +3518,7 @@ pub fn run_live(
             if current_face >= blood_live.stage.face_count(character_ix) { current_face = 0u64 }
             app.speaking = mixer.is_speaking()
             app.tick = i
+            app.brb = brb_mode
             app.k = 1.0
             app.cam_on = cam_on
             app.mic_on = mic_on

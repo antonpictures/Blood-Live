@@ -102,3 +102,13 @@ test "event_turn names the network for non-TikTok joins and gifts" {
     let gift = blood_live.brain.event_turn(5u64, "Maria", "maria", "Rose", 2u64, "twitch")
     assert gift.contains("The gift came in on twitch.")
 }
+
+test "HUMAN_NOTE tells every host George is human and the cast is AI" {
+    let h = blood_live.brain.HUMAN_NOTE
+    assert h.contains("George, the creator, is a real human being")
+    assert h.contains("never call him a robot")
+    assert h.contains("the hosts are AI")
+    let prompt = blood_live.brain.system_prompt_for(2u64, "")
+    assert prompt.contains("real human being")
+    assert prompt.contains("hosts are AI")
+}
