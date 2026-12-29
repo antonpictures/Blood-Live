@@ -11,7 +11,10 @@
     "header": "Authorization: Bearer <key>",
     "alternate_header": "X-API-Key: <key>",
     "test_account": "A dedicated test key can be generated per review request; local key lives at ~/.config/blood-live/connector_key (chmod 600).",
-    "scopes": ["read:station", "write:onair_message"]
+    "scopes": [
+      "read:station",
+      "write:onair_message"
+    ]
   },
   "tools": [
     {
@@ -48,7 +51,20 @@
       "sensitive": true,
       "description": "Send a short owner message/question to the live show. The active host hears it as if George spoke it and answers live on air. Broadcast live; cannot be unsaid.",
       "endpoint": "POST /api/send",
-      "body": {"text": "string (1-280 chars)"}
+      "body": {
+        "text": "string (1-280 chars)"
+      }
+    },
+    {
+      "name": "send_to_muse",
+      "classification": "write",
+      "sensitive": false,
+      "description": "Transfer text (code, notes, context from another conversation) to the live Muse bridge so Muse knows it on air. Context material, not spoken verbatim.",
+      "endpoint": "POST /api/muse/drop",
+      "body": {
+        "text": "string",
+        "append": "boolean (default false)"
+      }
     }
   ],
   "not_exposed": [

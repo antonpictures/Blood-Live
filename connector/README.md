@@ -24,6 +24,13 @@ Authenticated (`Authorization: Bearer <key>` or `X-API-Key: <key>`):
 - `POST /api/admin` `{"text": "start the game"}` — **write**: queues an admin/owner chat command
   (`comment|igeorgeanton|...`). With `"host": "MUSE"` it queues a verbatim Muse guest line
   (`musesay|muse|...`) that Blood Live speaks as MUSE (TTS, caption, Muse card, flash banner).
+- `POST /api/muse/drop` `{"text": "...", "append": false}` — **write**: transfers text (code, notes,
+  context from another conversation) into `~/.config/blood-live/muse_drop.txt`; `muse_bridge.py`
+  includes it in Muse's system prompt as "TEXT TRANSFERRED FROM THE ARCHITECT".
+  `GET /api/muse/drop` reads it.
+- MCP tool `send_to_muse` does the same as `POST /api/muse/drop`.
+- Owner on-air command: "Muse, read this: <text>" (also "Muse, remember this: <text>",
+  "Muse drop: <text>", "transfer to Muse: <text>") writes the drop from Blood Live itself.
 - `POST /mcp` — MCP JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`), same tools.
 
 The API key is read from `--api-key`, `BLOOD_LIVE_CONNECTOR_KEY`, or

@@ -30,6 +30,7 @@ def main():
     tmp = tempfile.NamedTemporaryFile('w+', delete=False)
     tmp.close()
     C.EVENTS = Path(tmp.name)
+    C.MUSE_DROP_PATH = Path(tmp.name + '.drop')
     key = 'test-key-123'
     srv = C.make_server('127.0.0.1', 0, key)
     port = srv.server_address[1]
@@ -98,6 +99,22 @@ def main():
         assert code == 200 and json.loads(body)['mode'] == 'musesay'
         lines = Path(tmp.name).read_text().strip().splitlines()
         assert lines[-1].endswith('|musesay|muse|Hi, real Muse here!'), lines[-1]
+        # Muse context drop (text transferred from another conversation)
+        code, _ = call(base + '/api/muse/drop', 'POST', {'text': 'nope'})
+        assert code == 401, code
+        code, body = call(base + '/api/muse/drop', 'POST', {'text': 'Memory Transport code: ABC123'}, auth)
+        assert code == 200 and json.loads(body)['ok']
+        code, body = call(base + '/api/muse/drop', headers=auth)
+        assert code == 200 and json.loads(body)['text'].strip() == 'Memory Transport code: ABC123'
+        code, body = call(base + '/api/muse/drop', 'POST', {'text': 'second line', 'append': True}, auth)
+        assert code == 200
+        code, body = call(base + '/api/muse/drop', headers=auth)
+        assert 'ABC123' in json.loads(body)['text'] and 'second line' in json.loads(body)['text']
+        assert 'send_to_muse' in names
+        code, body = call(base + '/mcp', 'POST', {'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call', 'params': {'name': 'send_to_muse', 'arguments': {'text': 'via mcp'}}}, auth)
+        assert code == 200 and not json.loads(body)['result']['isError']
+        code, body = call(base + '/api/muse/drop', headers=auth)
+        assert json.loads(body)['text'].strip() == 'via mcp'
         # unknown tool
         code, body = call(base + '/mcp', 'POST', {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'nope'}}, auth)
         assert json.loads(body)['error']['code'] == -32602

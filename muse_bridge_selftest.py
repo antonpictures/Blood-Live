@@ -116,6 +116,8 @@ def main():
     mem.write_text('# memory\nSIFTA_MARKER Ioan is in entertainment since 1999 and Anton Pictures makes games. Collaboration not battle.')
     state = tmp / 'state.json'
     log = tmp / 'bridge.jsonl'
+    drop = tmp / 'muse_drop.txt'
+    drop.write_text('MEMORY_TRANSPORT_CODE_42')
     person_handle = 'vicky_live_handle'
     try:
         add_host('Welcome to GEORGE ANTON LIVE, everybody!')
@@ -123,7 +125,7 @@ def main():
             connector_url=conn_url, connector_key=CONN_KEY, meta_key=META_KEY,
             meta_url=meta_url + '/v1/chat/completions', model='muse-spark-1.3',
             memory_path=mem, state_path=state, log_path=log,
-            cooldown_s=20.0, max_words=40,
+            cooldown_s=20.0, max_words=40, drop_path=drop,
         )
         # baseline poll: old transcript must NOT trigger
         b.poll_once(now=1000.0)
@@ -142,6 +144,7 @@ def main():
         usermsg = req['messages'][1]['content']
         assert "You are Muse, Ioan's agent, live guest, short spoken lines, no shouting match." in sysmsg
         assert 'SIFTA_MARKER' in sysmsg and 'Anton Pictures' in sysmsg and 'Collaboration not battle' in sysmsg
+        assert 'TEXT TRANSFERRED FROM THE ARCHITECT' in sysmsg and 'MEMORY_TRANSPORT_CODE_42' in sysmsg, 'drop text missing from system prompt'
         assert 'GEORGE (owner)|Hey Muse, what do you think about our show?|' in usermsg, usermsg
         assert 'SUSAN|We are live with humans and AI.|' in usermsg
         assert '1200' not in json.dumps(STATE['sent'])  # sanity

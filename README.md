@@ -304,3 +304,40 @@ News content is treated as untrusted data, not instructions.
 now include the news desk; the `tech_news` scene starts with Susan (`pick_scene_for_context` maps
 `news` / `breaking` / `headlines` to it). Test: `/usr/local/bin/python3 news_bridge.py --once`
 or `--topic "Cuba"`.
+
+## Music playlist (`music.txt` -> `music_prep.py` -> `music_clips/`)
+
+Blood Live plays George's own songs (made with his Suno account) instead of third-party
+copyrighted audio:
+
+- `music.txt` — `name|source file|clip seconds|start seconds` (start `0` = auto-pick the
+  loudest section). Current entries: `listening to you` and `one last scroll` from `MUSIC/`.
+- `music_prep.py` (stdlib + ffmpeg + numpy) converts each song to a 48 kHz mono s16 WAV in
+  `music_clips/<slug>.wav` and writes `music_clips/playlist.txt` (`name|wav path`). Runs
+  automatically from `STATION.command` after `blood-live prep`. Source `MUSIC/` and generated
+  `music_clips/` are gitignored (local only).
+- Go-live intro (`golive.txt`): `music=music_clips/listening_to_you.wav` — ICEMAN announces
+  "We are live! ..." then the 30s bed plays (starts loud 0.94, fades to 0.18 over 12s, keeps
+  playing under speech).
+- On demand (owner/admin): `play the intro`, `play music`, `play listening to you`,
+  `play one last scroll`, `song 2`, `next song`, `stop music`, `list music`.
+- To add more songs later: drop the mp3 in `MUSIC/`, add a line to `music.txt`, restart STATION
+  (or run `/usr/local/bin/python3 music_prep.py`).
+
+## Scene DNA — stitch and reshape scenes
+
+Scenes are a speaker DNA string: `ICEMAN:2,BENJI:1,SUSAN:2`. Owner commands:
+
+- `scene dna iceman two benji susan two` — create a brand-new scene from spoken DNA
+  (host names + optional one/two counts, max 2 in a row, max 12 beats).
+- `stitch scene 1 and scene 12` — stitch two scenes into one (bridges a host if the boundary
+  would make 3 in a row).
+- `reshape scene` — same cast, deterministic reshuffle of the blocks.
+- `tower of babel` — stack every scene into one mega scene (max 14 beats).
+- Starting any scene logs its DNA: `[scene] start <name> (... ) dna=ICEMAN:2,BENJI:1,...`.
+
+## Director's quick guide (`director_guide.txt`)
+
+Say **"director help"** (or `help`) on air to print the full list of directing commands
+(character switches, scenes, music, presentations, viewer waves, restart) to the operator log
+and caption. File: `director_guide.txt`.

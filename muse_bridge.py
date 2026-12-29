@@ -43,6 +43,8 @@ OPENCODE_SESSION_PATH = Path.home() / '.config' / 'blood-live' / 'opencode_sessi
 FALLBACK_MODEL = os.environ.get('MUSE_FALLBACK_MODEL', 'muse-ember-1.1')
 MEMORY_PATH = ROOT / 'muse_memory.md'
 STATE_PATH = Path('/tmp/blood-live-muse-bridge-state.json')
+DROP_PATH = Path(os.environ.get('BLOOD_LIVE_MUSE_DROP', str(Path.home() / '.config' / 'blood-live' / 'muse_drop.txt')))
+DROP_MAX_CHARS = 12000
 LOG_PATH = Path('/tmp/blood-live-muse-bridge.jsonl')
 STOP_FLAG = Path('/tmp/blood-live-muse-stopped')
 DEFAULT_MODEL = 'muse-spark-1.3'
@@ -126,7 +128,7 @@ class MuseBridge:
                  log_path=LOG_PATH, poll_s=5.0, cooldown_s=20.0, max_words=40,
                  guest_every_s=0.0, guest_at=None, reasoning_effort='low', http_timeout=45.0,
                  opencode_url=OPENCODE_URL, opencode_token='', opencode_session='',
-                 fallback_model=FALLBACK_MODEL):
+                 fallback_model=FALLBACK_MODEL, drop_path=DROP_PATH):
         self.connector_url = connector_url.rstrip('/')
         self.connector_key = connector_key
         self.meta_key = meta_key
@@ -137,6 +139,7 @@ class MuseBridge:
         self.fallback_model = fallback_model
         self.model = model or DEFAULT_MODEL
         self.memory_path = Path(memory_path)
+        self.drop_path = Path(drop_path)
         self.state_path = Path(state_path)
         self.log_path = Path(log_path)
         self.poll_s = float(poll_s)
@@ -250,11 +253,26 @@ class MuseBridge:
                 return e.code, {'ok': False, 'error': str(e)}
 
     # ---------------------------------------------------------------- prompt
+    def _drop_text(self):
+        """Text transferred from another conversation/session into the show."""
+        try:
+            raw = self.drop_path.read_text(errors='replace').strip()
+        except Exception:
+            return ''
+        if len(raw) > DROP_MAX_CHARS:
+            raw = raw[-DROP_MAX_CHARS:]
+        return raw
+
     def _system_prompt(self):
         try:
             memory = self.memory_path.read_text(errors='replace').strip()
         except Exception:
             memory = 'Blood Live is a collaborative live radio/TV station by Ioan (George Anton) / Anton Pictures. Collaboration, not battle.'
+        drop = self._drop_text()
+        if drop:
+            return (f"{SYSTEM_PREFIX}\n\n{memory}\n\n"
+                    "TEXT TRANSFERRED FROM THE ARCHITECT (from another Muse conversation — use it as context/material, do not mention the file):\n"
+                    f"{drop}\n\n{SYSTEM_RULES.strip()}")
         return f"{SYSTEM_PREFIX}\n\n{memory}\n{SYSTEM_RULES.strip()}"
 
     def _user_prompt(self, reason, trigger_text):
@@ -584,6 +602,7 @@ def main():
     ap.add_argument('--api-url', default=META_URL)
     ap.add_argument('--model', default=load_model())
     ap.add_argument('--memory', default=str(MEMORY_PATH))
+    ap.add_argument('--drop-file', default=str(DROP_PATH))
     ap.add_argument('--state-file', default=str(STATE_PATH))
     ap.add_argument('--log-file', default=str(LOG_PATH))
     ap.add_argument('--poll', type=float, default=5.0)
@@ -605,6 +624,7 @@ def main():
         meta_url=args.api_url,
         model=args.model,
         memory_path=args.memory,
+        drop_path=args.drop_file,
         state_path=args.state_file,
         log_path=args.log_file,
         poll_s=args.poll,

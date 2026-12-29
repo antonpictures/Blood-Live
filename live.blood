@@ -667,6 +667,42 @@ fn send_wave_cmd(target: str) needs { std.sys.Fs } {
 }
 
 /// Tell news_bridge.py to fetch on-topic headlines for what George just said.
+/// Extract text meant for Muse's context from owner phrases like
+/// "Muse, read this: <text>", "Muse, remember this: <text>", "Muse drop: <text>",
+/// "transfer to Muse: <text>". Empty when the phrase is not a transfer command.
+pub fn extract_muse_drop(text: str) -> str {
+    let low = std.text.lower(text)
+    let has = std.text.contains(low, "read this") || std.text.contains(low, "remember this") || std.text.contains(low, "muse drop") || std.text.contains(low, "transfer to muse") || std.text.contains(low, "this is the text")
+    if !has { return "" }
+    let colon = try { std.text.find(text, ":")? } catch { _ => u64.MAX }
+    if colon != u64.MAX {
+        if colon + 1u64 >= text.len() { return "" }
+        return text[colon + 1u64..text.len()].trim().clone()
+    }
+    let p1 = try { std.text.find(low, "read this")? } catch { _ => u64.MAX }
+    let p2 = try { std.text.find(low, "remember this")? } catch { _ => u64.MAX }
+    let p3 = try { std.text.find(low, "muse drop")? } catch { _ => u64.MAX }
+    let p4 = try { std.text.find(low, "transfer to muse")? } catch { _ => u64.MAX }
+    let pos = if p1 != u64.MAX { p1 } else if p2 != u64.MAX { p2 } else if p3 != u64.MAX { p3 } else if p4 != u64.MAX { p4 } else { u64.MAX }
+    if pos == u64.MAX { return "" }
+    let skip = if pos == p1 && p1 != u64.MAX { 9u64 } else if pos == p2 && p2 != u64.MAX { 13u64 } else if pos == p3 && p3 != u64.MAX { 9u64 } else if pos == p4 && p4 != u64.MAX { 16u64 } else { 0u64 }
+    let start = pos + skip
+    if start >= text.len() { return "" }
+    text[start..text.len()].trim().clone()
+}
+
+/// Write text into Muse's context drop file (read by muse_bridge.py into the system prompt).
+fn send_muse_drop(text: str) needs { std.sys.Fs } {
+    let raw = "${text}\n"
+    let bytes: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < raw.len() {
+        bytes.push_byte(raw.byte(i))
+        i += 1u64
+    }
+    std.sys.Fs.write("/Users/ioanganton/.config/blood-live/muse_drop.txt", bytes) catch { _ => () }
+}
+
 fn send_news_ask(text: str) needs { std.sys.Fs } {
     let raw = "${text}\n"
     let bytes: Vec<u8> = []
@@ -1967,6 +2003,12 @@ pub fn run_live(
                             if old_owner < pending_events.len() {
                                 let _ = pending_events.try_remove(old_owner)
                             }
+                            let drop_t = extract_muse_drop(aev.text.clone())
+                            if drop_t.len() > 0u64 {
+                                send_muse_drop(drop_t.clone())
+                                let dline = "[muse] text dropped for bridge (${drop_t.len()} chars)\n"
+                                std.sys.Stdio.write_out(dline) catch { _ => () }
+                            }
                             send_news_ask(aev.text.clone())
                             pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
                             // Relax: wait ~2s after George's latest words (plus the news wire lookup)
@@ -2439,7 +2481,8 @@ pub fn run_live(
                     } else if ev.kind == EV_SAY {
                         add_transcript(session, "GEORGE (owner)", ev.text.clone())
                     }
-                    let owner_calls_muse = ev.kind == EV_OWNER && addresses_host(ev.text, "muse", "muse ai")
+                    let muse_bridge_off = try { std.sys.Fs.exists("/tmp/blood-live-muse-stopped")? } catch { _ => false }
+                    let owner_calls_muse = ev.kind == EV_OWNER && !muse_bridge_off && (addresses_host(ev.text, "muse", "muse ai") || character_ix == 4u64)
                     if owner_calls_muse {
                         // Real Muse answers through muse_bridge.py (Meta Model API), not the local brain.
                         app.caption = "MUSE IS THINKING..."

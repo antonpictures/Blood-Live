@@ -43,6 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 EVENTS = Path(os.environ.get('BLOOD_LIVE_EVENTS', '/tmp/blood-live-events.txt'))
 SCHEDULE_TXT = ROOT / 'schedule.txt'
 KEY_PATH = Path.home() / '.config' / 'blood-live' / 'connector_key'
+MUSE_DROP_PATH = Path(os.environ.get('BLOOD_LIVE_MUSE_DROP', str(Path.home() / '.config' / 'blood-live' / 'muse_drop.txt')))
 
 # Map show folders to the on-screen host name (kept in sync with Blood Live).
 SHOW_HOSTS = {
@@ -312,6 +313,30 @@ def do_send(text, mode='owner'):
     return {'ok': True, 'queued': text, 'mode': mode, 'station_live': station_live()}
 
 
+def muse_drop_save(text, append=False):
+    """Save text transferred from another conversation into Muse's context file."""
+    text = str(text or '')
+    if not text.strip():
+        return {'ok': False, 'error': 'empty text'}
+    try:
+        MUSE_DROP_PATH.parent.mkdir(parents=True, exist_ok=True)
+        if append:
+            old = MUSE_DROP_PATH.read_text(errors='replace') if MUSE_DROP_PATH.exists() else ''
+            MUSE_DROP_PATH.write_text((old.rstrip('\n') + '\n' + text + '\n') if old.strip() else (text + '\n'))
+        else:
+            MUSE_DROP_PATH.write_text(text + '\n')
+        return {'ok': True, 'path': str(MUSE_DROP_PATH), 'chars': len(text), 'appended': bool(append)}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+
+
+def muse_drop_read():
+    try:
+        return MUSE_DROP_PATH.read_text(errors='replace') if MUSE_DROP_PATH.exists() else ''
+    except Exception:
+        return ''
+
+
 def tool_defs():
     return [
         {
@@ -341,6 +366,17 @@ def tool_defs():
             'description': 'Get the programmed shows and the current on-air schedule order.',
             'inputSchema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
             'classification': 'read',
+        },
+        {
+            'name': 'send_to_muse',
+            'description': 'Transfer text (code, notes, a message, context from another conversation) to the live Muse bridge so Muse knows it on air. This is context material, not spoken verbatim.',
+            'inputSchema': {
+                'type': 'object',
+                'properties': {'text': {'type': 'string', 'minLength': 1}, 'append': {'type': 'boolean', 'default': False}},
+                'required': ['text'],
+                'additionalProperties': False,
+            },
+            'classification': 'write',
         },
         {
             'name': 'send_to_show',
@@ -380,6 +416,8 @@ def call_tool(name, args):
         return parse_catalog()
     if name == 'get_schedule':
         return parse_schedule()
+    if name == 'send_to_muse':
+        return muse_drop_save(args.get('text', ''), bool(args.get('append', False)))
     if name == 'send_to_show':
         return do_send(args.get('text', ''), 'adminvoice')
     raise KeyError(name)
@@ -409,6 +447,10 @@ def openapi_spec(base):
             '/api/catalog': {'get': {'summary': 'Station product catalog', 'responses': {'200': {'description': 'catalog'}}}},
             '/api/schedule': {'get': {'summary': 'Programming and schedule', 'responses': {'200': {'description': 'schedule'}}}},
             '/api/shows': {'get': {'summary': 'Show packs and cast', 'responses': {'200': {'description': 'shows'}}}},
+            '/api/muse/drop': {
+                'get': {'summary': 'Read text currently transferred to Muse', 'responses': {'200': {'description': 'text'}}},
+                'post': {'summary': 'Transfer text to Muse (context for on-air replies)', 'requestBody': {'required': True, 'content': {'application/json': {'schema': {'type': 'object', 'properties': {'text': {'type': 'string'}, 'append': {'type': 'boolean'}}, 'required': ['text']}}}}, 'responses': {'200': {'description': 'saved'}, '401': {'description': 'unauthorized'}}},
+            },
             '/api/send': {
                 'post': {
                     'x-tool-classification': 'write',
@@ -594,6 +636,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, d)
             if path == '/api/shows':
                 return self._send(200, {'ok': True, 'shows': parse_shows()})
+            if path == '/api/muse/drop':
+                return self._send(200, {'ok': True, 'text': muse_drop_read(), 'path': str(MUSE_DROP_PATH)})
             return self._send(404, {'ok': False, 'error': 'not found'})
         return self._send(404, {'ok': False, 'error': 'not found'})
 
@@ -603,6 +647,11 @@ class Handler(BaseHTTPRequestHandler):
         body = self._json_body()
         if body is None:
             return self._send(400, {'ok': False, 'error': 'invalid json'})
+        if path == '/api/muse/drop':
+            if not self._authed():
+                return self._send(401, {'ok': False, 'error': 'unauthorized'})
+            res = muse_drop_save(body.get('text', ''), bool(body.get('append', False)))
+            return self._send(200 if res.get('ok') else 400, res)
         if path == '/mcp':
             if not self._authed():
                 return self._send(401, {'ok': False, 'error': 'unauthorized'})
