@@ -22,6 +22,7 @@ letterboxed, so a 16:9 window fills the panel without distortion.
 """
 import argparse
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -34,6 +35,19 @@ FIFO = '/tmp/blood-live-game.fifo'
 GW, GH = 800, 520
 HERE = Path(__file__).resolve().parent
 SCK = HERE / 'bin' / 'screencap'
+FFMPEG = '/opt/homebrew/bin/ffmpeg' if Path('/opt/homebrew/bin/ffmpeg').exists() else 'ffmpeg'
+
+
+def screen_device():
+    """avfoundation index of the first display ("Capture screen 0")."""
+    try:
+        out = subprocess.run([FFMPEG, '-hide_banner', '-f', 'avfoundation',
+                              '-list_devices', 'true', '-i', ''], capture_output=True,
+                             text=True, timeout=15).stderr
+    except Exception:
+        return None
+    m = re.search(r'\[(\d+)\]\s+Capture screen 0', out)
+    return m.group(1) if m else None
 
 
 def log(msg):
@@ -88,7 +102,8 @@ def main():
     ap.add_argument('--out', default=FIFO)
     ap.add_argument('--seconds', type=float, default=0.0)
     ap.add_argument('--tmpdir', default='')
-    ap.add_argument('--engine', choices=['auto', 'sck', 'shot'], default='auto')
+    ap.add_argument('--engine', choices=['auto', 'avf', 'sck', 'shot'], default='auto')
+    ap.add_argument('--display', default='')
     args = ap.parse_args()
 
     app_file = Path(args.app_file) if args.app_file else None
@@ -118,7 +133,9 @@ def main():
 
     engine = args.engine
     if engine == 'auto':
-        engine = 'sck' if (SCK.exists() and os.access(SCK, os.X_OK)) else 'shot'
+        # A game in fullscreen is the common case: the screen engine handles it,
+        # and ScreenCaptureKit's window stream does not.
+        engine = 'avf'
     tmpdir = Path(args.tmpdir or tempfile.mkdtemp(prefix='windowcap.'))
     shot = tmpdir / 'shot.bmp'
 
@@ -128,6 +145,47 @@ def main():
         stop['v'] = True
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
+
+    if engine == 'avf':
+        # ffmpeg's screen input still captures what ScreenCaptureKit refuses:
+        # a game in fullscreen with exclusive/scanout presentation. Whole display,
+        # scaled and letterboxed into the panel — for a fullscreen game that is
+        # exactly the game, HUD included.
+        dev = args.display or screen_device()
+        if not dev:
+            log('no avfoundation screen device found (grant Screen Recording)')
+            return 2
+        log(f'engine: avfoundation screen [{dev}], {GW}x{GH} @ {args.fps} fps')
+        while not stop['v']:
+            cmd = [FFMPEG, '-hide_banner', '-nostats', '-loglevel', 'error',
+                   '-f', 'avfoundation', '-framerate', str(args.fps),
+                   '-capture_cursor', '0', '-i', dev,
+                   '-vf', (f'scale={GW}:{GH}:force_original_aspect_ratio=decrease:flags=bilinear,'
+                           f'pad={GW}:{GH}:(ow-iw)/2:(oh-ih)/2:color=0x0a0a12'),
+                   '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1']
+            child = subprocess.Popen(cmd, stdout=sink, stderr=subprocess.PIPE)
+            while child.poll() is None and not stop['v']:
+                time.sleep(1)
+            if stop['v']:
+                child.terminate()
+                break
+            try:
+                err = (child.stderr.read() or b'').decode('utf-8', 'replace').strip().splitlines()[-1]
+            except Exception:
+                err = ''
+            log(f'screen capture exited ({child.returncode}): {err[:120]}')
+            try:
+                sink.close()
+            except Exception:
+                pass
+            time.sleep(0.5)
+            if str(out) == FIFO:
+                try:
+                    sink = open(out, 'wb', buffering=0)
+                except Exception:
+                    time.sleep(1)
+                    continue
+        return 0
 
     if engine == 'sck':
         # ScreenCaptureKit: continuous window stream straight into the pipe, and

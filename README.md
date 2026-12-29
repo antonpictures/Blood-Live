@@ -751,6 +751,8 @@ swiftc -O screencap.swift -o bin/screencap \
   -framework Accelerate -framework AppKit -framework Foundation
 ```
 
+**`avf` (default now)** — ffmpeg's avfoundation screen input. ScreenCaptureKit refuses this game's fullscreen stream (`application connection interrupted`, even as a display crop), while `Capture screen 0` captures it at 30 fps. Whole display, scaled and letterboxed into the panel: for a fullscreen game that is exactly the game, HUD included. Trade-off: the panel shows whatever is in front, so keep the game focused; `--engine shot` still does window-rectangle capture for other apps.
+
 **`shot` (fallback)** — `screencapture -R` per frame; no Swift build, ~5 fps, captures whatever is on screen in that rectangle.
 
 Picking the window: one line in `game_window.txt` (`Path of Exile 2`, `Google Chrome`, …), re-read every loop, so switching apps does not need a restart. Empty file = capture off. `/tmp/blood-live-game-live.txt` is the alive marker; Blood Live shows the panel only while it exists. The bridge survives a station restart (reopens the pipe, restarts its capture), STATION starts/stops it, log: `/tmp/blood-live-wincap.log`.
