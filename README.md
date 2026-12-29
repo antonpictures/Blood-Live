@@ -741,16 +741,23 @@ Game video/audio capture is the next step (window capture + BlackHole loopback),
 
 ## Window capture — the game (or a browser window) on the stage
 
-`window_capture.py` grabs one window with `screencapture -R` (Screen Recording permission), scales it to 800x520 with letterboxing, and writes raw RGBA frames into `/tmp/blood-live-game.fifo`. Blood Live reads that pipe through `game.blood` exactly like the prepared gameplay clip, so the 16:9 stage panel shows the real window — Path of Exile 2, its launcher, or a browser tab.
+Two engines, one pipe. Both write raw 800x520 RGBA frames into `/tmp/blood-live-game.fifo`, which `game.blood` reads exactly like the prepared gameplay clip.
 
-- Which window: one line in `game_window.txt` (app name, e.g. `Path of Exile 2` or `Google Chrome`). Empty file = capture off. It is re-read every loop, so switching apps does not need a restart.
-- Alive marker: `/tmp/blood-live-game-live.txt`; Blood Live shows the panel only while the marker exists, and removes it when the bridge stops.
-- The bridge survives a station restart: when Blood Live closes the pipe it reopens the FIFO and restarts its encoder.
-- STATION starts/stops it with the station; log: `/tmp/blood-live-wincap.log`.
+**`screencap` (default, ScreenCaptureKit)** — `screencap.swift` is the same recipe Imperial Daily uses for window capture: `SCContentFilter(desktopIndependentWindow:)`, `pointPixelScale`, `scalesToFit`, `ignoreShadowsSingleWindow`, and a `CGPreflightScreenCaptureAccess` guard — but as a continuous stream instead of one screenshot per turn, because Blood Live needs 30 fps while the video is the show. `scalesToFit` letterboxes into 800x520 so the window is never distorted, and ScreenCaptureKit only sends frames that changed, so a static launcher costs almost nothing. The process also needs a window-server connection (`NSApplication.shared` + `CGMainDisplayID`), or it asserts `CGS_REQUIRE_INIT`.
 
-Verified: with `Google Chrome` in `game_window.txt`, the rendered frame showed the browser window in the stage panel above ICEMAN, with the PoE2 patch pill (`INSTALLING PoE2 PATCH 42% · 61 MB/s`) and both live badges.
+```sh
+swiftc -O screencap.swift -o bin/screencap \
+  -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo \
+  -framework Accelerate -framework AppKit -framework Foundation
+```
 
-Audio note: game sound needs a loopback device (BlackHole, already installed) before it can be mixed into the show.
+**`shot` (fallback)** — `screencapture -R` per frame; no Swift build, ~5 fps, captures whatever is on screen in that rectangle.
+
+Picking the window: one line in `game_window.txt` (`Path of Exile 2`, `Google Chrome`, …), re-read every loop, so switching apps does not need a restart. Empty file = capture off. `/tmp/blood-live-game-live.txt` is the alive marker; Blood Live shows the panel only while it exists. The bridge survives a station restart (reopens the pipe, restarts its capture), STATION starts/stops it, log: `/tmp/blood-live-wincap.log`.
+
+Verified: `screencap` streamed the Path of Exile 2 launcher to the stage panel above ICEMAN, with the patch pill (`INSTALLING PoE2 PATCH 42% · 61 MB/s`) and both live badges.
+
+Audio note: game sound still needs the loopback device (BlackHole, installed) before it can be mixed into the show.
 
 ## Pacing and rate limits — ICEMAN thinks before he talks
 

@@ -32,6 +32,8 @@ from pathlib import Path
 
 FIFO = '/tmp/blood-live-game.fifo'
 GW, GH = 800, 520
+HERE = Path(__file__).resolve().parent
+SCK = HERE / 'bin' / 'screencap'
 
 
 def log(msg):
@@ -86,6 +88,7 @@ def main():
     ap.add_argument('--out', default=FIFO)
     ap.add_argument('--seconds', type=float, default=0.0)
     ap.add_argument('--tmpdir', default='')
+    ap.add_argument('--engine', choices=['auto', 'sck', 'shot'], default='auto')
     args = ap.parse_args()
 
     app_file = Path(args.app_file) if args.app_file else None
@@ -113,6 +116,9 @@ def main():
     else:
         sink = open(out, 'wb', buffering=0)
 
+    engine = args.engine
+    if engine == 'auto':
+        engine = 'sck' if (SCK.exists() and os.access(SCK, os.X_OK)) else 'shot'
     tmpdir = Path(args.tmpdir or tempfile.mkdtemp(prefix='windowcap.'))
     shot = tmpdir / 'shot.bmp'
     enc = subprocess.Popen(ffmpeg_cmd(args.fps), stdin=subprocess.PIPE,
@@ -125,6 +131,52 @@ def main():
         stop['v'] = True
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
+
+    if engine == 'sck':
+        # ScreenCaptureKit: continuous window stream straight into the pipe, and
+        # only frames that changed are sent — a static window costs nothing.
+        log(f'engine: screencap (ScreenCaptureKit), {GW}x{GH}')
+        last_app = None
+        while not stop['v']:
+            target = args.app
+            if app_file is not None:
+                try:
+                    lines = [l.strip() for l in app_file.read_text().splitlines() if l.strip()]
+                    target = lines[0] if lines else ''
+                except Exception:
+                    target = ''
+            if not target:
+                log('no window configured in game_window.txt — waiting')
+                time.sleep(2)
+                continue
+            if target != last_app:
+                log(f'capturing app: {target}')
+                last_app = target
+            child = subprocess.Popen([str(SCK), '--app', target, '--fps', str(args.fps)],
+                                     stdout=sink, stderr=subprocess.PIPE)
+            while child.poll() is None and not stop['v']:
+                time.sleep(1)
+            if stop['v']:
+                child.terminate()
+                break
+            err = ''
+            try:
+                err = (child.stderr.read() or b'').decode('utf-8', 'replace').strip().splitlines()[-1]
+            except Exception:
+                pass
+            log(f'screencap exited ({child.returncode}): {err[:120]}')
+            try:
+                sink.close()
+            except Exception:
+                pass
+            time.sleep(0.5)
+            if str(out) == FIFO:
+                try:
+                    sink = open(out, 'wb', buffering=0)
+                except Exception:
+                    time.sleep(1)
+                    continue
+        return 0
 
     fixed = None
     if args.region:
