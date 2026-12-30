@@ -158,6 +158,52 @@ def screen_device():
 SHARE_CMD = Path('/tmp/blood-live-share-cmd')
 
 
+def cg_load():
+    """Quartz (PyObjC) for occlusion-independent window capture. None if absent."""
+    try:
+        import Quartz
+        return Quartz
+    except Exception:
+        return None
+
+
+def cg_window_id(Q, app):
+    """CGWindowID of `app`'s biggest real on-screen window (front window's tab)."""
+    try:
+        ws = Q.CGWindowListCopyWindowInfo(
+            Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements,
+            Q.kCGNullWindowID)
+    except Exception:
+        return None
+    best = None
+    for w in ws:
+        if str(w.get('kCGWindowOwnerName', '')) != app:
+            continue
+        if int(w.get('kCGWindowLayer', 0)) != 0:
+            continue
+        b = w.get('kCGWindowBounds') or {}
+        ww = int(b.get('Width', 0))
+        hh = int(b.get('Height', 0))
+        if ww < 160 or hh < 120:
+            continue
+        area = ww * hh
+        if best is None or area > best[0]:
+            best = (area, int(w.get('kCGWindowNumber', 0)))
+    if best is None or best[1] <= 0:
+        return None
+    return best[1]
+
+
+def cg_ffmpeg_cmd(pxw, w, h, fps):
+    """Raw BGRA rows (padded to pxw) -> 800x520 RGBA panel frames."""
+    vf = (f'crop={w}:{h}:0:0,'
+          f'scale={GW}:{GH}:force_original_aspect_ratio=decrease:flags=bilinear,'
+          f'pad={GW}:{GH}:(ow-iw)/2:(oh-ih)/2:color=0x0a0a12')
+    return [FFMPEG, '-hide_banner', '-nostats', '-loglevel', 'error',
+            '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', f'{pxw}x{h}', '-i', 'pipe:0',
+            '-vf', vf, '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1']
+
+
 def _share_watcher(stop):
     """Click SHARE in preview -> bring Chrome's front window forward for capture."""
     last = None
@@ -238,7 +284,7 @@ def main():
     ap.add_argument('--out', default=FIFO)
     ap.add_argument('--seconds', type=float, default=0.0)
     ap.add_argument('--tmpdir', default='')
-    ap.add_argument('--engine', choices=['auto', 'avf', 'sck', 'shot'], default='auto')
+    ap.add_argument('--engine', choices=['auto', 'cg', 'avf', 'sck', 'shot'], default='auto')
     ap.add_argument('--display', default='')
     args = ap.parse_args()
 
@@ -274,23 +320,36 @@ def main():
         # ("Capture screen 0"). So: window on the built-in display -> ffmpeg screen
         # capture cropped to that window (continuous 24-30 fps); anywhere else ->
         # the ScreenCaptureKit window stream.
-        # Use screen-display capture cropped to the window; SCK window streams stop
-        # on Chrome/YouTube with 'application connection interrupted'.
-        engine = 'avf'
-        try:
-            target0 = args.app
-            if app_file is not None:
-                lines = [l.strip() for l in app_file.read_text().splitlines() if l.strip()]
-                target0 = lines[0] if lines else ''
-            dev0 = args.display or screen_device()
-            size0 = capture_size(dev0) if dev0 else None
-            box0 = window_bounds(target0) if target0 else None
-            if size0 and box0:
-                primary_w = size0[0] / 2.0        # Retina capture -> points
-                log('window / display geometry resolved for cropping')
-        except Exception as e:
-            log(f'engine probe skipped: {type(e).__name__}')
+        # Browsers: Quartz window-image capture of the exact Chrome window, so
+        # the YouTube video in Chrome shows in the panel even when Chrome sits
+        # behind TikTok Studio / the preview (avf crops a screen rectangle and
+        # would capture whatever is covering it). ScreenCaptureKit's Chrome
+        # window stream drops on YouTube with 'application connection interrupted';
+        # fullscreen games still need avf's display crop.
+        _tgt = args.app
+        if app_file is not None:
+            try:
+                _lines = [l.strip() for l in app_file.read_text().splitlines() if l.strip()]
+                _tgt = _lines[0] if _lines else ''
+            except Exception:
+                _tgt = ''
+        is_browser = any(k in _tgt.lower() for k in ('chrome', 'safari', 'firefox', 'edge', 'arc', 'browser'))
+        engine = 'cg' if is_browser and cg_load() is not None else 'avf'
         log(f'engine: {engine}')
+        if engine == 'avf':
+            try:
+                target0 = args.app
+                if app_file is not None:
+                    lines = [l.strip() for l in app_file.read_text().splitlines() if l.strip()]
+                    target0 = lines[0] if lines else ''
+                dev0 = args.display or screen_device()
+                size0 = capture_size(dev0) if dev0 else None
+                box0 = window_bounds(target0) if target0 else None
+                if size0 and box0:
+                    primary_w = size0[0] / 2.0        # Retina capture -> points
+                    log('window / display geometry resolved for cropping')
+            except Exception as e:
+                log(f'engine probe skipped: {type(e).__name__}')
     tmpdir = Path(args.tmpdir or tempfile.mkdtemp(prefix='windowcap.'))
     shot = tmpdir / 'shot.bmp'
 
@@ -301,6 +360,163 @@ def main():
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
     threading.Thread(target=_share_watcher, args=(stop,), daemon=True).start()
+
+    if engine == 'cg':
+        # Quartz window-image capture: one exact window's surface, at panel size.
+        # (avf crops a screen rectangle and captures whatever covers the window;
+        # ScreenCaptureKit drops Chrome/YouTube with connection interrupted.)
+        Q = cg_load()
+        if Q is None:
+            log('cg engine needs Quartz — falling back to avfoundation screen crop')
+            cmd = [sys.executable, os.path.abspath(__file__), '--engine', 'avf',
+                   '--fps', str(args.fps), '--out', str(out)]
+            if app_file is not None:
+                cmd += ['--app-file', str(app_file)]
+            elif args.app:
+                cmd += ['--app', args.app]
+            os.execv(sys.executable, cmd)
+        log(f'engine: Quartz window image, panel {GW}x{GH} @ {args.fps} fps')
+        enc = None
+        enc_key = None
+        wid = 0
+        last_resolve = 0.0
+        frames = 0
+        started = time.monotonic()
+        period = 1.0 / max(1, args.fps)
+        next_at = time.monotonic()
+        while not stop['v']:
+            if args.seconds and time.monotonic() - started >= args.seconds:
+                break
+            target = args.app
+            if app_file is not None:
+                try:
+                    lines = [l.strip() for l in app_file.read_text().splitlines() if l.strip()]
+                    target = lines[0] if lines else ''
+                except Exception:
+                    target = ''
+            if not target:
+                if enc is not None:
+                    try:
+                        enc.stdin.close()
+                    except Exception:
+                        pass
+                    try:
+                        enc.terminate()
+                        enc.wait(timeout=2)
+                    except Exception:
+                        try:
+                            enc.kill()
+                        except Exception:
+                            pass
+                    enc = None
+                    enc_key = None
+                log('no window configured in game_window.txt — waiting')
+                time.sleep(2)
+                continue
+            now = time.monotonic()
+            if wid == 0 or now - last_resolve >= 1.0:
+                last_resolve = now
+                nid = cg_window_id(Q, target)
+                if nid is not None and nid != wid:
+                    wid = nid
+                    log(f'capturing window {wid} ({target})')
+                elif nid is None:
+                    wid = 0
+            if wid == 0:
+                log(f'window not found ({target}) — waiting')
+                time.sleep(0.5)
+                continue
+            im = None
+            try:
+                im = Q.CGWindowListCreateImage(
+                    Q.CGRectNull, Q.kCGWindowListOptionIncludingWindow, wid,
+                    Q.kCGWindowImageBoundsIgnoreFraming)
+            except Exception:
+                im = None
+            if im is None:
+                wid = 0
+                time.sleep(0.2)
+                continue
+            w = Q.CGImageGetWidth(im)
+            h = Q.CGImageGetHeight(im)
+            bpr = Q.CGImageGetBytesPerRow(im)
+            pxw = bpr // 4
+            if w <= 0 or h <= 0 or pxw * 4 != bpr:
+                time.sleep(0.1)
+                continue
+            key = (wid, w, h, bpr)
+            if enc is None or enc.poll() is not None or key != enc_key:
+                if enc is not None:
+                    try:
+                        enc.stdin.close()
+                    except Exception:
+                        pass
+                    try:
+                        enc.terminate()
+                        enc.wait(timeout=2)
+                    except Exception:
+                        try:
+                            enc.kill()
+                        except Exception:
+                            pass
+                enc = subprocess.Popen(cg_ffmpeg_cmd(pxw, w, h, args.fps),
+                                       stdin=subprocess.PIPE, stdout=sink,
+                                       stderr=subprocess.PIPE)
+                enc_key = key
+            try:
+                data = Q.CGDataProviderCopyData(Q.CGImageGetDataProvider(im))
+                enc.stdin.write(bytes(data))
+                enc.stdin.flush()
+                frames += 1
+                if frames % 120 == 0:
+                    log(f'{frames} frames, {frames / max(0.001, time.monotonic() - started):.1f} fps')
+            except (BrokenPipeError, ValueError, OSError):
+                # The stage closed its end (station restart). Reopen the FIFO and
+                # restart the encoder instead of dying — the operator keeps playing.
+                log(f'reader went away after {frames} frames — reopening the panel pipe')
+                try:
+                    enc.terminate()
+                    enc.wait(timeout=3)
+                except Exception:
+                    pass
+                try:
+                    sink.close()
+                except Exception:
+                    pass
+                time.sleep(0.5)
+                try:
+                    if str(out) == FIFO:
+                        flag.write_text(f'live {os.getpid()} {int(time.time())}\n')
+                    sink = open(out, 'wb', buffering=0)
+                except Exception:
+                    time.sleep(1)
+                    continue
+                enc = None
+                enc_key = None
+            next_at += period
+            slp = next_at - time.monotonic()
+            if slp > 0:
+                time.sleep(slp)
+            else:
+                next_at = time.monotonic()
+        if enc is not None:
+            try:
+                enc.stdin.close()
+            except Exception:
+                pass
+            try:
+                enc.wait(timeout=5)
+            except Exception:
+                try:
+                    enc.terminate()
+                    enc.wait(timeout=2)
+                except Exception:
+                    pass
+        try:
+            sink.close()
+        except Exception:
+            pass
+        return 0
 
     if engine == 'avf':
         # ffmpeg's screen input still captures what ScreenCaptureKit refuses:

@@ -763,9 +763,9 @@ Game video/audio capture is the next step (window capture + BlackHole loopback),
 
 ## Window capture — the game (or a browser window) on the stage
 
-Two engines, one pipe. Both write raw 800x520 RGBA frames into `/tmp/blood-live-game.fifo`, which `game.blood` reads exactly like the prepared gameplay clip.
+Three engines, one pipe. All write raw 800x520 RGBA frames into `/tmp/blood-live-game.fifo`, which `game.blood` reads exactly like the prepared gameplay clip.
 
-**`screencap` (default, ScreenCaptureKit)** — `screencap.swift` is the same recipe Imperial Daily uses for window capture: `SCContentFilter(desktopIndependentWindow:)`, `pointPixelScale`, `scalesToFit`, `ignoreShadowsSingleWindow`, and a `CGPreflightScreenCaptureAccess` guard — but as a continuous stream instead of one screenshot per turn, because Blood Live needs 30 fps while the video is the show. `scalesToFit` letterboxes into 800x520 so the window is never distorted, and ScreenCaptureKit only sends frames that changed, so a static launcher costs almost nothing. The process also needs a window-server connection (`NSApplication.shared` + `CGMainDisplayID`), or it asserts `CGS_REQUIRE_INIT`.
+**`screencap` (ScreenCaptureKit)** — `screencap.swift` is the same recipe Imperial Daily uses for window capture: `SCContentFilter(desktopIndependentWindow:)`, `pointPixelScale`, `scalesToFit`, `ignoreShadowsSingleWindow`, and a `CGPreflightScreenCaptureAccess` guard — but as a continuous stream instead of one screenshot per turn, because Blood Live needs 30 fps while the video is the show. `scalesToFit` letterboxes into 800x520 so the window is never distorted, and ScreenCaptureKit only sends frames that changed, so a static launcher costs almost nothing. The process also needs a window-server connection (`NSApplication.shared` + `CGMainDisplayID`), or it asserts `CGS_REQUIRE_INIT`.
 
 ```sh
 swiftc -O screencap.swift -o bin/screencap \
@@ -773,7 +773,9 @@ swiftc -O screencap.swift -o bin/screencap \
   -framework Accelerate -framework AppKit -framework Foundation
 ```
 
-**`avf` (default now)** — ffmpeg's avfoundation screen input. ScreenCaptureKit refuses this game's fullscreen stream (`application connection interrupted`, even as a display crop), while `Capture screen 0` captures it at 30 fps. Whole display, scaled and letterboxed into the panel: for a fullscreen game that is exactly the game, HUD included. Trade-off: the panel shows whatever is in front, so keep the game focused; `--engine shot` still does window-rectangle capture for other apps.
+**`cg` (default for browsers)** — the exact Chrome/Safari window is captured through macOS Quartz (`CGWindowListCreateImage` for that window's ID), scaled into the same 800x520 panel at ~20 fps. Because it grabs the window's own surface, the YouTube video in Chrome appears in the panel even while Chrome sits behind TikTok Studio, the preview or the Winamp panel; the other engines below capture the screen rectangle and only see whatever is in front.
+
+**`avf` (default for games)** — ffmpeg's avfoundation screen input. ScreenCaptureKit refuses this game's fullscreen stream (`application connection interrupted`), while `Capture screen 0` captures it at 30 fps. Whole display, scaled and letterboxed into the panel: for a fullscreen game that is exactly the game, HUD included. Trade-off: the panel shows whatever is in front, so keep the game focused; `--engine shot` still does window-rectangle capture for other apps.
 
 **`shot` (fallback)** — `screencapture -R` per frame; no Swift build, ~5 fps, captures whatever is on screen in that rectangle.
 
