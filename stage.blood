@@ -819,19 +819,6 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     }
                 }
             }
-            if s.show_ui {
-                let nav = v.style(ui.Style {
-                    bg: .Some(chip)
-                    radius: 999.0
-                    pad: ui.Insets.xy(16.0 * s.k, 10.0 * s.k)
-                    font: ui.Font.sized(44.0 * s.k, ui.FACE_BOLD)
-                    color: .Some(gold)
-                })
-                v.row("nav", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
-                    v.text("prev", "◀", nav)
-                    v.text("next", "▶", nav)
-                }
-            }
         }
 
         // bottom: viewer comment card only (the spoken caption now pops up in the top third)
