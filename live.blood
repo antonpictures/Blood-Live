@@ -59,6 +59,11 @@ pub const LLM_GAP_SCENE_MS: u64 = 1800u64
 pub const LLM_GAP_TURN_MS: u64 = 2600u64
 pub const MAX_JOIN_NAMES: u64 = 4u64
 pub const MAX_PENDING_EVENTS: u64 = 30u64
+/// Local monitor fan-out: one complete stream per reader. ffplay (headphones) and
+/// muse_in_feed.py (BlackHole -> Muse) must never share a FIFO: the kernel splits a
+/// single FIFO's bytes between readers and both sides garble or go silent.
+pub const MONITOR_FF_FIFO: str = "/tmp/blood-live-monitor-ff.fifo"
+pub const MONITOR_MUSE_FIFO: str = "/tmp/blood-live-monitor-muse.fifo"
 
 pub struct Session {
     inbox: Vec<ViewerEvent>
@@ -1814,14 +1819,19 @@ pub fn run_live(
     defer blood_live.stream.remove_fifo(fifo_path)
 
     // Local monitor (program-minus-mic) for the host's headphones: the launcher sets
-    // /tmp/iceman-monitor-on = 1 and runs monitor_player.py (ffplay) reading this FIFO.
+    // /tmp/iceman-monitor-on = 1 and runs monitor_player.py (ffplay) reading the FF FIFO.
     // It plays ICEMAN, pitches and Fred drops with no RTMP/HLS delay, while the mic is
     // left out so the host never hears himself echoing in his headphones.
-    let monitor_fifo = "/tmp/blood-live-monitor.fifo"
+    // A second FIFO carries the same monitor mix to muse_in_feed.py (BlackHole 2ch),
+    // so ffplay and the Muse feed never compete for bytes from one pipe.
+    let monitor_ff_fifo = blood_live.live.MONITOR_FF_FIFO.clone()
+    let monitor_muse_fifo = blood_live.live.MONITOR_MUSE_FIFO.clone()
     let mon_flag_raw = try { std.sys.Fs.read_text("/tmp/iceman-monitor-on")? } catch { _ => "" }
     let monitor_want = mon_flag_raw.trim() == "1"
     let monitor_active = if monitor_want {
-        blood_live.stream.make_fifo(monitor_fifo)
+        let made_ff = blood_live.stream.make_fifo(monitor_ff_fifo.clone())
+        let made_muse = blood_live.stream.make_fifo(monitor_muse_fifo.clone())
+        made_ff && made_muse
     } else {
         false
     }
@@ -1944,7 +1954,8 @@ pub fn run_live(
         voice: valid_packs[idle_ix].voice.clone(),
     })
     let audio_q = std.sync.Shared.new_mutex<AudioQ>(AudioQ { bytes: [] })
-    let monitor_q = std.sync.Shared.new_mutex<AudioQ>(AudioQ { bytes: [] })
+    let monitor_ff_q = std.sync.Shared.new_mutex<AudioQ>(AudioQ { bytes: [] })
+    let monitor_muse_q = std.sync.Shared.new_mutex<AudioQ>(AudioQ { bytes: [] })
     // Whisper director: private cues -> speech mixed only into the monitor stream.
     let whisper_cfg_raw = try { std.sys.Fs.read_text("whisper.txt")? } catch { _ => "" }
     let (whisper_on, whisper_voice) = parse_whisper_cfg(whisper_cfg_raw)
@@ -1962,7 +1973,8 @@ pub fn run_live(
     let worker_voice2 = voice.clone()
     let worker_tts2 = tts_path.clone()
     let writer_fifo = fifo_path.clone()
-    let monitor_writer_path = if monitor_active { monitor_fifo.clone() } else { "/dev/null" }
+    let monitor_ff_path = if monitor_active { monitor_ff_fifo.clone() } else { "/dev/null" }
+    let monitor_muse_path = if monitor_active { monitor_muse_fifo.clone() } else { "/dev/null" }
     let code: u8 = 0u8
     let failed: bool = false
     let frames_sent: u64 = 0u64
@@ -1984,8 +1996,11 @@ pub fn run_live(
         let audio_task = fork {
             audio_writer(audio_q.share(), writer_fifo.clone())
         }
-        let monitor_task = fork {
-            audio_writer(monitor_q.share(), monitor_writer_path.clone())
+        let monitor_ff_task = fork {
+            audio_writer(monitor_ff_q.share(), monitor_ff_path.clone())
+        }
+        let monitor_muse_task = fork {
+            audio_writer(monitor_muse_q.share(), monitor_muse_path.clone())
         }
         let whisper_task = fork {
             whisper_worker(cue_q.share(), whisper_q.share(), monitor_active && whisper_on, whisper_voice.clone())
@@ -4026,7 +4041,14 @@ pub fn run_live(
                     mixed
                 })
                 let mon_bytes = blood_live.audio.pcm16_to_le(mon_pcm.view_of())
-                std.sync.Shared.with_mutex<AudioQ, ()>(monitor_q, |mut a: AudioQ| {
+                // Duplicate the monitor mix into two independent bounded queues so a
+                // missing/slow reader on one FIFO never blocks or drops the other.
+                std.sync.Shared.with_mutex<AudioQ, ()>(monitor_ff_q, |mut a: AudioQ| {
+                    if a.bytes.len() < 384000u64 {
+                        a.bytes.push_bytes(mon_bytes.view_of())
+                    }
+                })
+                std.sync.Shared.with_mutex<AudioQ, ()>(monitor_muse_q, |mut a: AudioQ| {
                     if a.bytes.len() < 384000u64 {
                         a.bytes.push_bytes(mon_bytes.view_of())
                     }
@@ -4106,7 +4128,8 @@ pub fn run_live(
         //    never sit waiting for more video while our audio writer waits for it to read audio.
         std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.closed = true })
         std.sync.Shared.with_mutex<AudioQ, ()>(audio_q, |mut a: AudioQ| { a.closed = true })
-        std.sync.Shared.with_mutex<AudioQ, ()>(monitor_q, |mut a: AudioQ| { a.closed = true })
+        std.sync.Shared.with_mutex<AudioQ, ()>(monitor_ff_q, |mut a: AudioQ| { a.closed = true })
+        std.sync.Shared.with_mutex<AudioQ, ()>(monitor_muse_q, |mut a: AudioQ| { a.closed = true })
         std.sync.Shared.with_mutex<CueQ, ()>(cue_q, |mut c: CueQ| { c.closed = true })
         std.sync.Shared.with_mutex<WhisperBuf, ()>(whisper_q, |mut w: WhisperBuf| { w.closed = true })
         blood_live.game.close(game_q)
@@ -4114,18 +4137,21 @@ pub fn run_live(
         let _ = std.tasks.Task.join_ok(move worker_task)
         let _ = std.tasks.Task.join_ok(move worker_task2)
         let _ = std.tasks.Task.join_ok(move audio_task)
-        let _ = std.tasks.Task.join_ok(move monitor_task)
+        let _ = std.tasks.Task.join_ok(move monitor_ff_task)
+        let _ = std.tasks.Task.join_ok(move monitor_muse_task)
         let _ = std.tasks.Task.join_ok(move whisper_task)
         let _ = std.tasks.Task.join_ok(move game_task)
     }
     std.sync.Shared.release_mutex<Session>(move session)
     std.sync.Shared.release_mutex<AudioQ>(move audio_q)
-    std.sync.Shared.release_mutex<AudioQ>(move monitor_q)
+    std.sync.Shared.release_mutex<AudioQ>(move monitor_ff_q)
+    std.sync.Shared.release_mutex<AudioQ>(move monitor_muse_q)
     std.sync.Shared.release_mutex<CueQ>(move cue_q)
     std.sync.Shared.release_mutex<WhisperBuf>(move whisper_q)
     blood_live.game.release(move game_q)
     if monitor_active {
-        blood_live.stream.remove_fifo(monitor_fifo)
+        blood_live.stream.remove_fifo(monitor_ff_fifo)
+        blood_live.stream.remove_fifo(monitor_muse_fifo)
     }
     let out = child.close()?
     let elapsed_ms = (std.perf.now_ns() - start) / 1_000_000u64

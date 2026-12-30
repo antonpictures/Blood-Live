@@ -816,6 +816,14 @@ test "camera framing parse, clamp and defaults" {
     assert x2 == 0.0 && y2 == 0.0
 }
 
+test "monitor fan-out uses two distinct FIFOs (ffplay vs Muse feed)" {
+    let ff = blood_live.live.MONITOR_FF_FIFO
+    let muse = blood_live.live.MONITOR_MUSE_FIFO
+    assert ff != muse
+    assert ff.contains("monitor-ff")
+    assert muse.contains("monitor-muse")
+}
+
 test "muse ducking keeps her channel on top of a ducked show" {
     assert blood_live.live.muse_mix_sample(10000i16, 0i16) == 1200i16
     assert blood_live.live.muse_mix_sample(0i16, 5000i16) == 5000i16
