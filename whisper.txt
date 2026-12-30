@@ -1,4 +1,2 @@
-# Whisper director: private cues spoken only in the owner's headphones (monitor stream), never broadcast.
-# enabled=1|0   voice=<Kokoro voice id> (distinct from the cast)
-enabled=1
+enabled=0
 voice=af_bella
