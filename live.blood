@@ -1461,8 +1461,8 @@ fn worker(
             let pcm = blood_live.speech.pcm_for_show(show_now, reply_text, tts_path, reply_voice)
             let face_ix = blood_live.brain.pick_face_for_scene(ch, reply_text, mood_for_turn)
             let mood_now = mood_for_turn.clone()
-            let handle_out = if c.kind == EV_COMMENT { c.handle.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE { "" } else { c.display.clone() }
-            let comment_out = if c.kind == EV_COMMENT { c.text.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE { "" } else { c.label.clone() }
+            let handle_out = if c.kind == EV_COMMENT { c.handle.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE || c.kind == EV_VIDEO { "" } else { c.display.clone() }
+            let comment_out = if c.kind == EV_COMMENT { c.text.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE || c.kind == EV_VIDEO { "" } else { c.label.clone() }
             let kind_copy = c.kind
             let said_copy = reply_text.clone()
             let pcm_copy = pcm.clone()
@@ -1701,6 +1701,12 @@ fn next_pending_event(mut pending: Vec<ViewerEvent>, allow_join: bool) -> Option
     let muse_ix = first_kind(pending, EV_MUSE)
     if muse_ix < pending.len() {
         let ev = pending.try_remove(muse_ix)
+        if ev is .Some(e) { return Option.Some { value: e } }
+        return Option.None
+    }
+    let video_ix = first_kind(pending, EV_VIDEO)
+    if video_ix < pending.len() {
+        let ev = pending.try_remove(video_ix)
         if ev is .Some(e) { return Option.Some { value: e } }
         return Option.None
     }
@@ -2303,8 +2309,10 @@ pub fn run_live(
                 let vwords = vcap_t.split(" ").len()
                 let v_last = vcap_t.byte(vcap_t.len() - 1u64)
                 let v_done = v_last == 46u8 || v_last == 33u8 || v_last == 63u8
-                if blood_live.game.live_present() && vwords >= 5u64 && v_done && i >= video_comment_next && !awaiting && !reply_playing && !mixer.is_speaking() && !muse_speaking && pending_events.len() == 0u64 {
+                let v_pending = first_kind(pending_events, EV_VIDEO)
+                if blood_live.game.live_present() && vwords >= 5u64 && v_done && i >= video_comment_next && !muse_speaking && v_pending >= pending_events.len() {
                     video_comment_next = i + 420u64
+                    if pending_events.len() >= MAX_PENDING_EVENTS { make_room(mut pending_events) }
                     pending_events.push(ViewerEvent { kind: EV_VIDEO, handle: "video".clone(), display: "Video".clone(), text: vcap_t.clone(), label: "watching".clone(), count: 0u64, ts_ms: 0u64 })
                     let vq = "[video] host reaction queued\n"
                     std.sys.Stdio.write_out(vq) catch { _ => () }
@@ -3021,11 +3029,23 @@ pub fn run_live(
                                 let dline = "[muse] text dropped for bridge (${drop_t.len()} chars)\n"
                                 std.sys.Stdio.write_out(dline) catch { _ => () }
                             }
-                            pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
-                            last_owner_at = i
-                            // Relax: wait ~2s after George's latest words
-                            // before the room answers.
-                            event_hold_until = i + 90u64
+                            let low_ot = std.text.lower(aev.text.clone())
+                            let owner_keys: Vec<str> = ["iceman", "ice man", "benji", "benji brox", "dario", "amodei", "susan", "susan dell", "bishop", "george", "whisper", "in my ear", "stop", "pause", "play", "music", "scene", "mute", "video", "youtube", "skip", "next", "comment", "what do you think", "thoughts", "hello", "hey"]
+                            let owner_keep = !blood_live.game.live_present()
+                            if !owner_keep {
+                                for k in owner_keys {
+                                    if std.text.contains(low_ot.clone(), k.clone()) { owner_keep = true }
+                                }
+                            }
+                            if owner_keep {
+                                pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
+                                last_owner_at = i
+                                // Relax: wait ~2s after George's latest words
+                                // before the room answers.
+                                event_hold_until = i + 90u64
+                            } else {
+                                std.sys.Stdio.write_out("[video] ignored unaddressed room speech while video is playing\n") catch { _ => () }
+                            }
                             }
                         }
                     } else {

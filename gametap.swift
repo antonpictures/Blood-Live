@@ -158,7 +158,9 @@ if pid == 0 {
         var rsz = UInt32(MemoryLayout<UInt32>.size)
         _ = withUnsafeMutablePointer(to: &ro) { AudioObjectGetPropertyData(o, &oa, 0, nil, &rsz, $0) }
         if ro != 0 { helperChoice = o; note("routing tap to audio helper pid \(hp) obj \(o) for \(appName)"); break }
+        if helperChoice == nil { helperChoice = o }
     }
+    if let hc = helperChoice { note("audio helper selected obj \(hc) for \(appName)") }
 }
 
 
