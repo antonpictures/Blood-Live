@@ -202,6 +202,39 @@ def eval_js(ws, expr, mid=1):
             return (m.get('result', {}).get('result', {}) or {}).get('value', '')
 
 
+def close_live_modal_targets():
+    """Studio's "You're on LIVE now" dialog is its own window (html/modal/index.html).
+    Close that window itself — never click End LIVE or Continue LIVE inside it."""
+    try:
+        tabs = json.load(urllib.request.urlopen('http://127.0.0.1:9222/json/list', timeout=3))
+    except Exception:
+        return 0
+    modals = [t for t in tabs if 'modal/index.html' in (t.get('url') or '')]
+    if not modals:
+        return 0
+    try:
+        ver = json.load(urllib.request.urlopen('http://127.0.0.1:9222/json/version', timeout=3))
+        bws = websocket.create_connection(ver['webSocketDebuggerUrl'], timeout=8, suppress_origin=True)
+        for t in modals:
+            bws.send(json.dumps({'id': 1, 'method': 'Target.closeTarget',
+                                 'params': {'targetId': t.get('id')}}))
+            try:
+                while True:
+                    m = json.loads(bws.recv())
+                    if m.get('id') == 1:
+                        break
+            except Exception:
+                pass
+        try:
+            bws.close()
+        except Exception:
+            pass
+        log(f'closed LIVE modal window(s): {len(modals)}')
+    except Exception as e:
+        log(f'modal close error: {type(e).__name__}')
+    return len(modals)
+
+
 def sweep(once=False):
     tab = studio_tab()
     if not tab:
@@ -224,8 +257,9 @@ def sweep(once=False):
             except Exception:
                 actions = []
             log(f"cleaned: {st} -> {actions}")
+        closed = close_live_modal_targets()
         if once:
-            print(json.dumps({'state': st, 'actions': actions}, indent=2))
+            print(json.dumps({'state': st, 'actions': actions, 'modal_windows_closed': closed}, indent=2))
         return True
     finally:
         try:
