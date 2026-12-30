@@ -3948,7 +3948,25 @@ pub fn run_live(
                         // starts a possible camera drag (a click cycles the face on release).
                         let cx: f32 = ev.a.to_f32() / 16.0
                         let cy: f32 = ev.b.to_f32() / 16.0
-                        if cy > 58.0 && cy < 136.0 && cx > 265.0 {
+                        if cy > 330.0 && cy < 455.0 && cx > 5.0 && cx < 400.0 {
+                            // Cast row click: pick that card and let that host talk next.
+                            let rel: f32 = (cx - 7.875) / 78.75
+                            let pick_i: i64 = rel.to_i64()
+                            let pick: u64 = if pick_i < 0i64 { 0u64 } else if pick_i > 4i64 { 4u64 } else { pick_i.to_u64() }
+                            let chosen_name = if pick == 0u64 { "ICEMAN" } else if pick == 1u64 { "Dario" } else if pick == 2u64 { "Susan" } else if pick == 3u64 { "Benji" } else { "Bishop" }
+                            let old_owner = first_kind(pending_events, EV_OWNER)
+                            if old_owner < pending_events.len() {
+                                let _ = pending_events.try_remove(old_owner)
+                            }
+                            if pending_events.len() >= MAX_PENDING_EVENTS { make_room(mut pending_events) }
+                            pending_events.push(ViewerEvent {
+                                kind: EV_OWNER, handle: "igeorgeanton".clone(), display: "George".clone(),
+                                text: "${chosen_name}, you're up — respond to what's happening in the room right now.".clone(),
+                                label: "cast click".clone(), count: 0u64, ts_ms: 0u64
+                            })
+                            let clog = "[cast] clicked ${chosen_name} -> speak next\n"
+                            std.sys.Stdio.write_out(clog) catch { _ => () }
+                        } else if cy > 58.0 && cy < 136.0 && cx > 265.0 {
                             character_ix = if character_ix == 1u64 { 0u64 } else { 1u64 }
                             current_face = 0u64
                             set_character(session, character_ix)
