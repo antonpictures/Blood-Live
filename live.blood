@@ -2015,19 +2015,20 @@ pub fn run_live(
     let pi: u64 = 0u64
     while pi < packs.len() {
         let clips = blood_live.pitch.load_clips_for(packs[pi].name, packs[pi].voice)
-        if clips.len() > 0u64 {
-            valid_packs.push(blood_live.schedule.ShowPack {
-                name: packs[pi].name.clone(),
-                title: packs[pi].title.clone(),
-                aliases: packs[pi].aliases.clone(),
-                voice: packs[pi].voice.clone(),
-                character: packs[pi].character,
-                brand: packs[pi].brand.clone(),
-                link: packs[pi].link.clone(),
-                panel_on: packs[pi].panel_on,
-            })
-            clips_list.push(clips)
-        }
+        // Include every show pack even when it has no scripted pitch clips (Benji is
+        // an improvised cast host with an empty pitch.txt). Otherwise the cast lookup
+        // falls back to ICEMAN and Benji/Susan/etc. can never get a turn.
+        valid_packs.push(blood_live.schedule.ShowPack {
+            name: packs[pi].name.clone(),
+            title: packs[pi].title.clone(),
+            aliases: packs[pi].aliases.clone(),
+            voice: packs[pi].voice.clone(),
+            character: packs[pi].character,
+            brand: packs[pi].brand.clone(),
+            link: packs[pi].link.clone(),
+            panel_on: packs[pi].panel_on,
+        })
+        clips_list.push(clips)
         pi += 1u64
     }
     if valid_packs.len() == 0u64 {
