@@ -585,7 +585,7 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
             })
             v.row("muserow", ui.Box { w: .Fill, h: .Hug, justify: .Center }) { mut v =>
                 v.col("musecard", ui.Box { w: .Hug, h: .Hug, style: musep, align: .Center, gap: 2.0 * s.k, max_w: 900.0 * s.k }) { mut v =>
-                    v.text("musename", "MUSE · ON THE PHONE", musenp)
+                    v.text("musename", "MUSE · VIA BRIDGE", musenp)
                     if s.muse_caption.len() > 0u64 {
                         v.text("musecap", s.muse_caption, musecp)
                     }
