@@ -88,12 +88,12 @@ CLICK = r"""
     return r.width > 0 && r.height > 0;
   });
   if (!hit) return JSON.stringify({clicked: false});
-  // never anything that could take or end the stream
   if (/go live|end live|continue live|start stream|end stream/i.test(want)) {
     return JSON.stringify({clicked: false, refused: want});
   }
-  hit.click();
-  return JSON.stringify({clicked: true, label: label});
+  const target = hit.closest('button,[role=button],.tool-item-mW0BTL') || hit;
+  target.click();
+  return JSON.stringify({clicked: true, label: label, tag: target.tagName});
 })()
 """
 
@@ -348,6 +348,157 @@ def close_live_modal_targets():
     return len(modals)
 
 
+UI_CMD = Path('/tmp/blood-live-ui-cmd.txt')
+EVENTS = Path('/tmp/blood-live-events.txt')
+
+
+def _ui_click(tab_ws, label):
+    """Click a Studio label using the label -> clickable ancestor path."""
+    res = eval_js(tab_ws, CLICK.replace('__LABEL__', json.dumps(label)), mid=71)
+    log(f'click {label}: {res}')
+    return res
+
+
+def execute_ui_command(cmd, ws=None):
+    """Run one explicit command: click:<label>, invite, cohost, multiguest, refresh."""
+    cmd = cmd.strip().lower()
+    if not cmd:
+        return
+    tab = studio_tab()
+    if not tab:
+        return
+    if ws is None:
+        ws = websocket.create_connection(tab['webSocketDebuggerUrl'], timeout=10, suppress_origin=True)
+        own = True
+    else:
+        own = False
+    try:
+        if cmd.startswith('click:'):
+            label = cmd.split(':', 1)[1].strip()
+            if label in ('multi-guest', 'multiguest', 'multi guest'):
+                open_multiguest(ws)
+            elif label in ('co-host', 'cohost', 'co host'):
+                _ui_click(ws, 'Co-host')
+                time.sleep(1)
+                try:
+                    CH = json.loads(eval_js(ws, COHOST_STATE, mid=72) or '{}')
+                    if CH.get('panel'):
+                        print(eval_js(ws, QUICK_SEND, mid=73))
+                except Exception:
+                    pass
+            elif label.lower() in ('invite', 'refresh') and popup_tab():
+                pt = popup_tab()
+                pws = websocket.create_connection(pt['webSocketDebuggerUrl'], timeout=8, suppress_origin=True)
+                try:
+                    print(eval_js(pws, """(() => { const label = __LABEL__; const b = [...document.querySelectorAll('button,[role=button]')].find(x => (x.innerText||'').trim().toLowerCase() === label.toLowerCase()); if (!b) return JSON.stringify({clicked:false}); b.click(); return JSON.stringify({clicked:true,label}); })()""".replace('__LABEL__', json.dumps(label)), mid=77))
+                finally:
+                    pws.close()
+            else:
+                _ui_click(ws, label)
+        elif cmd in ('multiguest', 'multi-guest', 'multi guest', 'invite', 'invite all', 'invite everybody'):
+            open_multiguest(ws)
+            time.sleep(0.8)
+            manage_multiguest(ws)
+            log(f'ui command {cmd} -> multi-guest open/invite sweep')
+        elif cmd in ('cohost', 'co-host', 'co host'):
+            _ui_click(ws, 'Co-host')
+            time.sleep(1)
+            try:
+                CH = json.loads(eval_js(ws, COHOST_STATE, mid=74) or '{}')
+                if CH.get('panel'):
+                    print(eval_js(ws, QUICK_SEND, mid=75))
+            except Exception:
+                pass
+        elif cmd == 'refresh':
+            pt = popup_tab()
+            if pt:
+                pws = websocket.create_connection(pt['webSocketDebuggerUrl'], timeout=8, suppress_origin=True)
+                try:
+                    print(eval_js(pws, MULTI_REFRESH, mid=76))
+                finally:
+                    pws.close()
+        else:
+            _ui_click(ws, cmd)
+    finally:
+        if own:
+            try:
+                ws.close()
+            except Exception:
+                pass
+
+
+def drain_ui_commands(ws):
+    """Explicit commands from Blood/operator: one command per line in the cmd file."""
+    try:
+        if not UI_CMD.exists():
+            return
+        raw = UI_CMD.read_text().strip()
+        if not raw:
+            return
+        UI_CMD.write_text('')
+        for line in raw.splitlines():
+            if line.strip():
+                log(f'ui cmd: {line.strip()}')
+                execute_ui_command(line.strip(), ws=ws)
+    except Exception as e:
+        log(f'ui cmd error: {type(e).__name__}')
+
+
+BUTTON_RE = r"(?:press|push|click|hit|tap|trigger)\s+(?:the\s+)?(?:button\s+)?([a-z0-9][a-z0-9 _-]{1,40}?)(?:\s+button|\s+now|[.!,?]|$)|(multi[-\s]?guest|co[-\s]?host)[^.]*?(?:button|press|push|click)"
+
+
+def watch_events_for_button_requests():
+    """Let the show agents/owner ask Studio buttons to be pressed by voice.
+    Reads only newly appended owner/adminvoice lines from /tmp/blood-live-events.txt."""
+    import re
+    try:
+        if not EVENTS.exists():
+            return
+        size = EVENTS.stat().st_size
+        last = getattr(watch_events_for_button_requests, '_off', None)
+        if last is None or size < last:
+            watch_events_for_button_requests._off = size
+            return
+        if size == last:
+            return
+        with EVENTS.open('r', errors='ignore') as f:
+            f.seek(last)
+            data = f.read()
+        watch_events_for_button_requests._off = size
+        for line in data.splitlines():
+            if '|adminvoice|' not in line and '|admin|' not in line:
+                continue
+            text = line.split('|')[-1].strip()
+            m = re.search(BUTTON_RE, text, re.I)
+            if not m:
+                continue
+            target = (m.group(1) or m.group(2) or '').strip().lower()
+            target = re.sub(r'\s+(on tiktok|for me|please|right now)$', '', target).strip()
+            log(f'voice button request: {text[:120]} -> {target}')
+            tab = studio_tab()
+            if not tab:
+                continue
+            ws = websocket.create_connection(tab['webSocketDebuggerUrl'], timeout=10, suppress_origin=True)
+            try:
+                if 'multi' in target:
+                    execute_ui_command('multiguest', ws=ws)
+                elif 'co' in target and 'host' in target:
+                    execute_ui_command('cohost', ws=ws)
+                elif 'invite' in target:
+                    execute_ui_command('invite', ws=ws)
+                elif 'refresh' in target:
+                    execute_ui_command('refresh', ws=ws)
+                else:
+                    execute_ui_command('click:' + target, ws=ws)
+            finally:
+                try:
+                    ws.close()
+                except Exception:
+                    pass
+    except Exception as e:
+        log(f'event watch error: {type(e).__name__}')
+
+
 def sweep(once=False):
     tab = studio_tab()
     if not tab:
@@ -496,6 +647,20 @@ def main():
             if not sweep():
                 time.sleep(3)
                 continue
+            try:
+                tab = studio_tab()
+                if tab:
+                    cws = websocket.create_connection(tab['webSocketDebuggerUrl'], timeout=10, suppress_origin=True)
+                    try:
+                        drain_ui_commands(cws)
+                    finally:
+                        try:
+                            cws.close()
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            watch_events_for_button_requests()
         except Exception as e:
             log(f"error: {type(e).__name__}")
         time.sleep(2)
