@@ -2197,6 +2197,29 @@ pub fn run_live(
                     }
                 }
             }
+            // Muse window panel: while the real Muse has the floor, her Muse.app window
+            // (avatar + call widget) takes the panel slot — she is inside the show, not a
+            // desktop widget. muse_win_cap.py keeps the latest 800x520 RGBA frame here.
+            if muse_speaking {
+                let mw_opt: Option<Vec<u8>> = try {
+                    let mw = std.sys.Fs.read("/tmp/blood-live-muse-win.raw")?
+                    if mw.len() >= 1664000u64 { Option.Some { value: move mw } } else { Option.None }
+                } catch { _ => Option.None }
+                if mw_opt is .Some(mwf) {
+                    if sh_game.is_none() {
+                        sh_game = sh.upload_image(mwf.clone(), 800u64, 520u64)
+                    } else {
+                        sh_game = sh.replace_image(sh_game, mwf.clone(), 800u64, 520u64)
+                    }
+                    if pv.is_open() {
+                        if pv_game.is_none() {
+                            pv_game = pv.upload_image(mwf.clone(), 800u64, 520u64)
+                        } else {
+                            pv_game = pv.replace_image(pv_game, mwf.clone(), 800u64, 520u64)
+                        }
+                    }
+                }
+            }
             // ----- Muse channel: the real Muse's phone voice as her own track -----
             // muse_voice.py publishes 1600-sample s16le chunks at
             // /tmp/blood-live-muse-chunk.pcm. A short level gate gives her the floor:
@@ -3792,7 +3815,7 @@ pub fn run_live(
             app.muse_caption = if i < muse_caption_until { muse_caption.clone() } else { "" }
             app.cam = sh_cam
             app.game = sh_game
-            app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting)
+            app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting) || muse_speaking
             if app.game_on { app.cohost = false }
             app.photo = if photo_kind == 2u64 { sh_bitcoin } else if photo_kind == 3u64 { sh_sbf } else if photo_kind == 4u64 { sh_cashapp } else if photo_kind == 5u64 { sh_puny } else if photo_kind == 6u64 { sh_puny2 } else if photo_kind == 7u64 { sh_puny3 } else if photo_kind == 8u64 { sh_puny4 } else { sh_photo }
             app.photo_on = presenting && photo_kind != 0u64
@@ -3835,7 +3858,7 @@ pub fn run_live(
                 app.muse_caption = if i < muse_caption_until { muse_caption.clone() } else { "" }
                 app.cam = pv_cam
                 app.game = pv_game
-                app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting)
+                app.game_on = (presenting && game_available && panel_on) || (blood_live.game.live_present() && !presenting) || muse_speaking
             if app.game_on { app.cohost = false }
                 app.photo = if photo_kind == 2u64 { pv_bitcoin } else if photo_kind == 3u64 { pv_sbf } else if photo_kind == 4u64 { pv_cashapp } else if photo_kind == 5u64 { pv_puny } else if photo_kind == 6u64 { pv_puny2 } else if photo_kind == 7u64 { pv_puny3 } else if photo_kind == 8u64 { pv_puny4 } else { pv_photo }
                 app.photo_on = presenting && photo_kind != 0u64
