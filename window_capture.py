@@ -118,6 +118,20 @@ def crop_filter(box, size, screen=None):
     return f'crop={cwd}:{chd}:{cx}:{cy}'
 
 
+def _list_capture_screens():
+    """{n: device_index} for every "Capture screen N" in the avfoundation list."""
+    try:
+        out = subprocess.run([FFMPEG, '-hide_banner', '-f', 'avfoundation',
+                              '-list_devices', 'true', '-i', ''], capture_output=True,
+                             text=True, timeout=15).stderr
+    except Exception:
+        return {}
+    found = {}
+    for m in re.finditer(r'\[(\d+)\]\s+Capture screen (\d+)', out):
+        found[int(m.group(2))] = m.group(1)
+    return found
+
+
 def screen_device():
     """avfoundation index of the first display ("Capture screen 0")."""
     try:
@@ -265,9 +279,12 @@ def main():
         sc = pick_screen(probe_box, screens()) if probe_box else None
         log(f'window box: {probe_box}')
         if sc is not None:
-            # avfoundation lists displays in the same order as NSScreen: 7 + index.
-            dev = str(7 + int(sc.get('i', 0)))
-            log(f'display {sc} -> avfoundation screen [{dev}]')
+            # avfoundation device indices shift (cameras/phones come and go) —
+            # look the index up for "Capture screen <N>" instead of assuming 7 + N.
+            idx_map = _list_capture_screens()
+            want = int(sc.get('i', 0))
+            dev = idx_map.get(want) or idx_map.get(0) or dev
+            log(f'display {sc} -> avfoundation screen [{dev}] (map {idx_map})')
         log(f'engine: avfoundation screen [{dev}], panel {GW}x{GH} @ {args.fps} fps')
         last_box = None
         while not stop['v']:
@@ -279,6 +296,13 @@ def main():
                 except Exception:
                     target = ''
             box = window_bounds(target) if target else None
+            # The game can be moved to another display: follow it each retry.
+            sc_now = pick_screen(box, screens()) if box else None
+            if sc_now is not None:
+                sc = sc_now
+                idx_map = _list_capture_screens()
+                dev = idx_map.get(int(sc.get('i', 0))) or dev
+                log(f'follow window -> display {sc} -> avfoundation screen [{dev}]')
             crop = crop_fraction(box, sc) if sc else None
             last_box = box
             vf = (crop + ',' if crop else '') + (
