@@ -3272,9 +3272,9 @@ pub fn run_live(
                         let addr_iceman = addresses_host(ev.text, "iceman", "ice man") || wants_host(ev.text, "iceman", "ice man")
                         let addr_dario = addresses_host(ev.text, "dario", "amodei") || wants_host(ev.text, "dario", "amodei") || wants_host(ev.text, "dari", "dary")
                         let addr_susan = addresses_host(ev.text, "susan", "susan dell") || wants_host(ev.text, "susan", "susan dell") || wants_host(ev.text, "suzan", "susanne")
-                        let addr_muse = addresses_host(ev.text, "muse", "muse ai") || wants_host(ev.text, "muse", "muse ai")
+                        let addr_muse = false
                         let addr_bishop = addresses_host(ev.text, "bishop", "bishop oracle") || wants_host(ev.text, "bishop", "bishop oracle") || wants_host(ev.text, "bish", "")
-                        let addr_glimmer = addresses_host(ev.text, "glimmer", "muse glimmer") || wants_host(ev.text, "glimmer", "muse glimmer") || wants_host(ev.text, "glim", "")
+                        let addr_glimmer = false
                         let want_benji = addr_benji && !addr_iceman && !addr_dario && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
                         let want_iceman = addr_iceman && !addr_benji && !addr_dario && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
                         let want_dario = addr_dario && !addr_benji && !addr_iceman && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
