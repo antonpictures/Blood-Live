@@ -2006,7 +2006,7 @@ pub fn run_live(
             whisper_worker(cue_q.share(), whisper_q.share(), monitor_active && whisper_on, whisper_voice.clone())
         }
         let game_task = fork {
-            blood_live.game.feed_worker(game_q.share(), game_available, game_live_now)
+            blood_live.game.feed_worker(game_q.share(), true, game_live_now)
         }
         // Badges start dark and only light when net_status_bridge.py verifies the platform.
         let app = blood_live.stage.OnAir { live: true, tick: 0u64, link: "", brand: show_brand.clone(), cohost: true }

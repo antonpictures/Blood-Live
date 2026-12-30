@@ -92,7 +92,7 @@ pub fn decoder_cmd(live: bool) -> std.sys.Command {
 /// queues it, waiting for the render loop whenever the queue is full.
 pub fn feed_worker(move q: std.sync.Shared<std.sync.Mutex<GameQ>>, enabled: bool, live: bool) needs { std.sys.Process, std.tasks.Tasks, std.sys.Stdio, std.sys.Fs } {
     defer std.sync.Shared.release_mutex<GameQ>(move q)
-    if !enabled { return }
+    // Enabled by default: a live source (window/YouTube capture) can start later.
     // A live source can restart (bridge killed, window closed): reopen the pipe.
     let again = true
     // The live bridge can start (or die) while the station runs: whenever the
@@ -102,6 +102,18 @@ pub fn feed_worker(move q: std.sync.Shared<std.sync.Mutex<GameQ>>, enabled: bool
     let src = if mode_live { "live window" } else { "prepared clip" }
     std.sys.Stdio.write_out("[game] source: ${src}\n") catch { _ => () }
     while again {
+        if q_closed(q) { again = false; break }
+        let lp = live_present()
+        if lp != mode_live {
+            mode_live = lp
+            let nl = if mode_live { "live window" } else { "prepared clip" }
+            std.sys.Stdio.write_out("[game] switching source: ${nl}\n") catch { _ => () }
+        }
+        if !mode_live && !clip_present() {
+            let slept = try { std.tasks.sleep(std.time.millis(300))?; true } catch { _ => false }
+            if !slept { again = false }
+            continue
+        }
         let child_opt: Option<std.sys.IoChild> = try {
             Option.Some { value: std.sys.spawn_io(decoder_cmd(mode_live), std.sys.SpawnOptions.piped())? }
         } catch { _ => Option.None }
@@ -166,8 +178,6 @@ pub fn feed_worker(move q: std.sync.Shared<std.sync.Mutex<GameQ>>, enabled: bool
                 mode_live = now_live
                 let nl = if now_live { "live window" } else { "prepared clip" }
                 std.sys.Stdio.write_out("[game] switching source: ${nl}\n") catch { _ => () }
-            } else if !mode_live {
-                again = false
             }
         }
         if !again {

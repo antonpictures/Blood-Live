@@ -232,7 +232,15 @@ def main():
         # ("Capture screen 0"). So: window on the built-in display -> ffmpeg screen
         # capture cropped to that window (continuous 24-30 fps); anywhere else ->
         # the ScreenCaptureKit window stream.
-        engine = 'avf'          # proven on this machine; sck is opt-in with --engine sck
+        # Browsers capture cleanly with ScreenCaptureKit; fullscreen games need avf.
+        _tgt = args.app
+        if app_file is not None:
+            try:
+                _lines = [l.strip() for l in app_file.read_text().splitlines() if l.strip()]
+                _tgt = _lines[0] if _lines else ''
+            except Exception:
+                _tgt = ''
+        engine = 'sck' if any(k in _tgt.lower() for k in ('chrome', 'safari', 'firefox', 'edge', 'arc', 'browser')) else 'avf'
         try:
             target0 = args.app
             if app_file is not None:
