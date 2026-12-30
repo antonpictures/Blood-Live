@@ -46,6 +46,17 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.write_out("opencode-test (${ms} ms):\n${resp}\n")?
             return 0u8
         }
+        if cmd == "nebius-test" {
+            let show = if args.len() > 1 { args[1].clone() } else { "bishop".clone() }
+            let said = if args.len() > 2 { args[2].clone() } else { "Bishop, who are you?" }
+            let model = blood_live.brain.model_for_show(show.clone())
+            let said_line = blood_live.brain.viewer_turn("viewer42", said)
+            let t0 = std.perf.now_ns()
+            let resp = blood_live.brain.reply_model(blood_live.brain.system_prompt(), said_line, model.clone())
+            let ms = (std.perf.now_ns() - t0) / 1_000_000u64
+            std.sys.Stdio.write_out("nebius-test (show ${show}, model ${model}, ${ms} ms):\n${resp}\n")?
+            return 0u8
+        }
         if cmd == "brain-test" {
             let said = if args.len() > 1 { args[1].clone() } else { "What is Iceman Live?" }
             let model = if args.len() > 2 { args[2].clone() } else { blood_live.brain.DEFAULT_MODEL }
@@ -64,7 +75,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             // Overnight rehearsal: review the last session's beats and write proposals
             // to rehearsal/<stamp>.md. Nothing is applied automatically.
             // usage: blood-live rehearse [live_log_path] [--dry] [--model <id>]
-            let default_log = "/private/var/folders/gv/83jpzrx56z7153vpzrv43vr80000gn/T/opencode/tiktok_capture/bloodlive_live.log"
+            let default_log = "${blood_live.brain.home_dir()}/.config/blood-live/bloodlive_live.log"
             let log_path = if args.len() > 1 { args[1].clone() } else { default_log.clone() }
             let dry = std.text.contains(std.text.join(args.clone(), " "), "--dry")
             let model = if args.len() > 3 { if args[2].clone() == "--model" { args[3].clone() } else { "" } } else { "" }

@@ -817,9 +817,19 @@ priv fn draw_cast_card(
     oh: f32,
     bar_ok: ui.StyleId,
     bar_dim: ui.StyleId,
+    level: f32,
 ) {
     let pose = card_pose(tick, slot, active && speaking)
     let glow = pose.glow
+    // Dock-style zoom: the active speaker card magnifies and pulses with the
+    // voice level (fast attack as they talk), then settles when they stop.
+    let en_raw = level * 9.0
+    let en = if en_raw > 1.0 { 1.0f32 } else { en_raw }
+    let zoom = if active {
+        if speaking { 0.20f32 + 0.12f32 * en } else { 0.05f32 }
+    } else { 0.0f32 }
+    let card_scale = pose.scale + zoom
+    let card_rot = pose.rotation + if active && speaking { 0.008f32 * (en - 0.5f32) } else { 0.0f32 }
     // A blinking card shows its closed-eyes frame; every other frame is the face.
     let shown = if card_blink(tick, slot) && !blink_face.is_none() { blink_face } else { face }
     let glowing = active && speaking
@@ -842,8 +852,8 @@ priv fn draw_cast_card(
         border: .Some(border_c)
         border_w: if active { 6.0 * k } else { 2.0 * k }
         radius: 18.0 * k
-        scale: pose.scale
-        rotation: pose.rotation
+        scale: card_scale
+        rotation: card_rot
         anchor_x: 0.5
         anchor_y: 1.0
         // Speaking glow: a warm halo that brightens with the voice pulse.
@@ -890,6 +900,11 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
     let plate = v.style(ui.Style { bg: .Some(bg) })
     v.stack("rootstack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("bgplate", ui.Box { w: .Fill, h: .Fill, style: plate }) { mut v => }
+        // Sound-wave backdrop sits BEHIND the camera picture (never over it: its
+        // opaque plate used to flash the whole stage dark on every spoken frame).
+        if !cam_active && s.wave_level > 0.006 && s.wave_bars.len() > 0u64 {
+            draw_wave_backdrop(s.wave_level, s.wave_bars.clone(), s.character, s.tick, s.k, mut v)
+        }
         if cam_active {
             // Zoom + pan: a centered oversized picture, nudged by (ox, oy) stage
             // pixels through the wrapper padding (all values stay non-negative).
@@ -909,10 +924,6 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     v.image("cambg", ui.Size { w: cw, h: ch }, s.cam)
                 }
             }
-        }
-        // Sound-wave backdrop sits over the camera/plate but below all UI content.
-        if s.wave_level > 0.006 && s.wave_bars.len() > 0u64 {
-            draw_wave_backdrop(s.wave_level, s.wave_bars.clone(), s.character, s.tick, s.k, mut v)
         }
         v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 36.0 * s.k, style: root }) { mut v =>
         // header: name plate + LIVE pill
@@ -1205,33 +1216,33 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     let ic_act = s.active_host == 2u64
                     let ic_blink = if ic_act { none_id } else { s.cast_iceman_blink }
                     let ic_mouth = if ic_act { s.mouth } else { none_id }
-                    draw_cast_card(mut v, "i", "ICEMAN", ic_act, spk, s.cast_iceman, ic_blink, ic_mouth, none_id, 0.0f32, 0u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
+                    draw_cast_card(mut v, "i", "ICEMAN", ic_act, spk, s.cast_iceman, ic_blink, ic_mouth, none_id, 0.0f32, 0u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
                     // DARIO (0) — expression + mouth + crossfade while active.
                     let da_act = s.active_host == 0u64
                     let da_blink = if da_act { none_id } else { s.cast_dario_blink }
                     let da_mouth = if da_act { s.mouth } else { none_id }
                     let da_fade = if da_act { s.cast_fade } else { none_id }
                     let da_alpha = if da_act { s.cast_fade_alpha } else { 0.0f32 }
-                    draw_cast_card(mut v, "d", "DARIO", da_act, spk, s.cast_dario, da_blink, da_mouth, da_fade, da_alpha, 1u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
+                    draw_cast_card(mut v, "d", "DARIO", da_act, spk, s.cast_dario, da_blink, da_mouth, da_fade, da_alpha, 1u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
                     // SUSAN (3)
                     let su_act = s.active_host == 3u64
                     let su_blink = if su_act { none_id } else { s.cast_susan_blink }
                     let su_mouth = if su_act { s.mouth } else { none_id }
                     let su_fade = if su_act { s.cast_fade } else { none_id }
                     let su_alpha = if su_act { s.cast_fade_alpha } else { 0.0f32 }
-                    draw_cast_card(mut v, "s", "SUSAN", su_act, spk, s.cast_susan, su_blink, su_mouth, su_fade, su_alpha, 2u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
+                    draw_cast_card(mut v, "s", "SUSAN", su_act, spk, s.cast_susan, su_blink, su_mouth, su_fade, su_alpha, 2u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
                     // BENJI (1)
                     let be_act = s.active_host == 1u64
                     let be_blink = if be_act { none_id } else { s.cast_benji_blink }
                     let be_mouth = if be_act { s.mouth } else { none_id }
                     let be_fade = if be_act { s.cast_fade } else { none_id }
                     let be_alpha = if be_act { s.cast_fade_alpha } else { 0.0f32 }
-                    draw_cast_card(mut v, "b", "BENJI", be_act, spk, s.cast_benji, be_blink, be_mouth, be_fade, be_alpha, 3u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
+                    draw_cast_card(mut v, "b", "BENJI", be_act, spk, s.cast_benji, be_blink, be_mouth, be_fade, be_alpha, 3u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
                     // BISHOP (5) — like ICEMAN: blink on the resting frame only.
                     let bi_act = s.active_host == 5u64
                     let bi_blink = if bi_act { none_id } else { s.cast_bishop_blink }
                     let bi_mouth = if bi_act { s.mouth } else { none_id }
-                    draw_cast_card(mut v, "p", "BISHOP", bi_act, spk, s.cast_bishop, bi_blink, bi_mouth, none_id, 0.0f32, 4u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
+                    draw_cast_card(mut v, "p", "BISHOP", bi_act, spk, s.cast_bishop, bi_blink, bi_mouth, none_id, 0.0f32, 4u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
                 }
             }
         }

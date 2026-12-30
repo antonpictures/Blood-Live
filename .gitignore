@@ -80,3 +80,7 @@ cam_frame.txt
 
 # Generated Winamp player clips
 /winamp_clips/
+
+# per-install owner identity
+/owner_name.txt
+/owner_handle.txt

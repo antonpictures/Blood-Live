@@ -111,7 +111,7 @@ pub fn last_beats(move beats: Vec<Beat>, limit: u64) -> Vec<Beat> {
 /// report is a set of proposals the owner reviews. With `dry` the prompt is printed and
 /// no model is called. Returns 0 on success, 2 with no beats, 3 when the judge returns
 /// nothing, 4 when the report cannot be written.
-pub fn run(log_path: str, dry: bool, model_id: str) -> u8 needs { http.Client, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+pub fn run(log_path: str, dry: bool, model_id: str) -> u8 needs { http.Client, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let log = try { std.sys.Fs.read_text(log_path)? } catch { _ => "" }
     let beats = parse_beats(log)
     let picked = last_beats(beats, MAX_BEATS)

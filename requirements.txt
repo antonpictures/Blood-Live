@@ -1,0 +1,8 @@
+# Blood Live helper bridges (Python 3.13). The station core is pure Blood.
+# Install: /usr/local/bin/python3 -m pip install -r requirements.txt
+numpy
+scipy
+sounddevice
+faster-whisper
+TikTokLive
+websocket-client

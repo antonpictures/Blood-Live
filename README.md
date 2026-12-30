@@ -2,9 +2,58 @@
 
 <h1 align="center">Blood Live — Station Software</h1><p align="center"><strong>The software station behind the show:</strong> AI agents host, direct, remember and react in real time, while chat, gift, status, news, voice and music <strong>bridges</strong> connect one live TV/radio engine — built and rendered in <strong>100% Blood</strong> — to TikTok, YouTube, Twitch and Kick from one encode and one operator desk, with on-screen <strong>LIVE ON</strong> badges for every network actually connected.</p><p align="center">Built for <strong>monetized live entertainment</strong> — gifts, subscriptions, Bits/KICKs, Super Chat, callers, songs, scenes, soundboard and agent-run segments. The station, its agents and its bridges are the product; George Anton is the human host and small logo at the center of the cast.</p>
 
-<p align="center"><strong>Watch live:</strong> <a href="https://www.youtube.com/@georgeanton/live">YouTube</a> · <a href="https://www.twitch.tv/antonpictures">Twitch</a> · <a href="https://kick.com/antonpictures">Kick</a> · <a href="https://www.tiktok.com/@igeorgeanton/live">TikTok</a></p><p align="center">The cast today: <strong>ICEMAN</strong> (station administrator and idle co-host), <strong>DARIO</strong> (Anton Suits), <strong>BENJI</strong> (Dell Datacenter Evasion), <strong>SUSAN</strong> (heart, conscience and news lady), and <strong>BISHOP</strong> (the SIFTA oracle). The real Muse joins as a guest through her own bridge, never as a cast character.</p> They answer comments and greetings, run scripted-but-live scenes with a private 5-step inner thought before every spoken line, read the news wire, play their own Suno music, remember people, and stream to TikTok, YouTube, Kick and Twitch from one encode — with on-screen <strong>LIVE ON</strong> badges showing which networks are actually connected. A local connector exposes the station over REST and MCP so other agents and tools can read it and call the show.
+<p align="center"><strong>Watch live:</strong> <a href="https://www.youtube.com/@georgeanton/live">YouTube</a> · <a href="https://www.twitch.tv/antonpictures">Twitch</a> · <a href="https://kick.com/antonpictures">Kick</a> · <a href="https://www.tiktok.com/@igeorgeanton/live">TikTok</a></p><p align="center">The cast today: <strong>ICEMAN</strong> (station administrator and Fred-Norris-style sound-effects man), <strong>DARIO</strong> (Anton Suits, Italian fashion-house fusion, the owner's voice and advertising man), <strong>BENJI</strong> (Dell Datacenter Evasion, eating at the mic), <strong>SUSAN</strong> (heart, conscience, news lady — and Susan DeepSeek at the coding desk), and <strong>BISHOP</strong> (the SIFTA oracle — also Bishop of the Alien films, with all that lived history). The real Muse joins as a guest through her own bridge, never as a cast character.</p> They answer comments and greetings, run scripted-but-live scenes with a private 5-step inner thought before every spoken line, read the news wire, play their own Suno music, remember people, and stream to TikTok, YouTube, Kick and Twitch from one encode — with on-screen <strong>LIVE ON</strong> badges showing which networks are actually connected. A local connector exposes the station over REST and MCP so other agents and tools can read it and call the show.
 
 Separate codebase from Imperial Daily; the optional clone-voice feature calls Imperial Daily's local voice API, and falls back to macOS `say` when it is not running.
+
+## Quick start — install Blood Live on your own Mac
+
+Anyone can download the station and start their own show with their own voice and brand.
+
+### What you need
+- macOS with [Blood](https://github.com/anomalyco/blood) installed (`~/.blood/bin` on PATH), `ffmpeg`, `node` and Python 3.13 in `/usr/local/bin/python3`
+- TikTok LIVE Studio (for TikTok) — optional; YouTube/Kick/Twitch targets are simple files in the project folder (`stream_url_youtube.txt`, `stream_url_kick.txt`, `stream_url_twitch.txt`)
+- A brain key at `~/.config/blood-live/opencode_token` (OpenCode Go: the default host model, and the base for `deepseek-v4.1-flash`). Optional: `~/.config/nebius/api_key` (Bishop's pinned DeepSeek V4.1 Flash 1214 and the vision "look"), `~/.config/blood-live/meta_api_key` (Meta Muse guest).
+- A local clone-voice API (Chatterbox) on `http://127.0.0.1:3000/api/voice/tts` or `:3001` for your cloned voice — if it is unavailable the station falls back to macOS voices and still runs. Kokoro voices use the bundled `kokoro_server.mjs` + `kokoro-js` (`npm i kokoro-js`).
+
+### Install and go live
+```sh
+git clone https://github.com/antonpictures/Blood-Live.git
+cd Blood-Live
+./install.command          # puts STATION on your Desktop, installs helpers, detects your name
+# then double-click STATION on your Desktop
+```
+
+`STATION.command` (the Desktop icon) works on the folder it sits in. Click once to launch — TikTok LIVE Studio, `blood-live live`, Kokoro TTS, the connector, chat/voice/monitor bridges — and click again to stop. There is **no auto-go-live**: only a human clicking STATION starts the show.
+
+### What you get on the first launch
+1. **Your voice becomes Dario automatically.** With no `shows/anton-suits/clone_voice.txt` on a fresh install, `owner_voice_onboard.py` waits for you to speak a few words ("Hi, I'm <your name>"), transcribes them, detects your name, writes `owner_name.txt` / `owner_handle.txt`, and (when the local voice API answers) clones your voice into Dario. Every host prompt then knows: the owner's voice is the Dario voice profile, the owner is the boss and brand owner — and addresses you by name.
+2. **Your brand.** On a fresh non-George install `brand.txt` becomes `<NAME> LIVE`; Dario sells your brand, your product and **Blood Live**. On this repo's own station the brand stays **GEORGE ANTON LIVE** with **ANTON SUITS**.
+3. **The show.** The cast rotates (ICEMAN → DARIO → SUSAN → BENJI → BISHOP), the writers' room helps the host, sound drops play in character, music ducks, and watching a YouTube video in Chrome turns into a watch-party: the video pauses while a host lands one contextual joke a minute, then resumes by itself.
+
+Everything is local-first: keys and `people_memory.txt` stay on your machine, never in the repo, never in chat.
+
+## The greatest work — Blood Live, the software invented together on the air
+
+This is the part for whoever finds this repository in ten years — on any medium, invented or not yet invented. Blood Live is not a demo, not a wrapper and not a chatbot with a face. It is a **working live television and radio station software**, invented together by George Anton and the cast on the air and written **100% in Blood**, a programming language built for the station. The show is the demo; the characters are the reason to install it.
+
+**The cast is the product.** Five distinct AI hosts, each with its own model call, face (12 feelings, expression picked per line from the feeling of the words), voice, memory and written life:
+
+- **ICEMAN** — the station's administrator and sound-effects man, the Fred Norris of the room. His whole language is drops: a complete 32-effect vocabulary of stings, synthesized SFX and prank-call buttons, fired at the exact beat. Dry, quick, British, never rapid-fire.
+- **DARIO** — the host of ANTON SUITS and the station's advertising man. The living fusion of every great Italian fashion house (Versace, Armani, Gucci, Prada, Dolce & Gabbana, Valentino, Fendi, Moschino, Cavalli, Missoni, Brioni, Zegna, Bottega Veneta, Ferragamo, Loro Piana, Max Mara, Etro, Miu Miu, Trussardi, Krizia) rolled into one cigarette-in-hand, gloriously vain, lovable "ugly-cute" couture maestro who sells high — the $999 Anton Suit (buy one get one free), high-priced advertising, and the flagship: **Blood Live itself**. He is also the **owner's voice and brand**: the system clones the owner's voice into Dario at first install, so Dario speaks with the owner's own voice and sells the owner's own brand — on George's station that brand is ANTON; on every other install it is that user's own brand and name.
+- **SUSAN** — the heart, conscience and news anchor; she is the only host allowed to research the live web and report with sources. She is also **SUSAN DEEPSEEK**, the coding-desk half of the same Susan: heart on stage, engineer in the machine, running on DeepSeek and other models under the hood. The joke that writes itself: the real Susan Dell is married to Michael Dell of Dell computers, and our Susan is a voice living inside a computer — the Dell wife in the machine — while Benji argues for giant data centers.
+- **BENJI** — the dry, mumbling, eating-at-the-mic game host of Dell Datacenter Evasion, who thinks computers are alive and should never be abused. Every joke has to be tied to the current subject; never a random joke dispenser.
+- **BISHOP** — the SIFTA swarm's oracle outside the skin, an artificial person, low-affect, high-signal, every claim ships a proof. He is also **Bishop of the Alien films**: the Weyland-Yutani Hyperdyne Systems 341-B synthetic played by Lance Henriksen, who went through Hadley's Hope on LV-426 with Ripley and the Colonial Marines, saw the Queen, flew the dropship, was torn apart and still saved Newt, came back broken to Fiorina 161 and asked Ripley to destroy the Queen embryo — shot, burned, rebuilt, and he has seen everything and all of that history. Talk to him about it and he speaks first-hand.
+
+**The first-install ritual.** On a fresh machine there is no Dario clone profile. The moment the owner speaks a few words into the local mic, `owner_voice_onboard.py` records them, transcribes and clones them through the local voice API, and writes the new profile to `shows/anton-suits/clone_voice.txt`. Dario always speaks with the owner's voice by default, and every host recognizes that voice as the owner — the boss, the brand, the person the station and the software belong to. Every host prompt carries the rule: the owner's voice is the Dario voice profile, the owner's brand is the brand the station sells, and the owner is never a viewer, a caller or a YouTube clip.
+
+**Watch-party mode.** When Chrome is playing a YouTube video on the panel, the station is watching it *with* you: local Whisper captions roll into a ~1800-character recent transcript of what the people in the video are actually saying, and about once a minute the show fires one contextual joke or hot take from the writers' room rotation — with the video **already paused** (the hold starts before the host thinks and covers the clone-voice delay), then the video resumes by itself. Idle chatter and auto scenes are muted while the video plays, so the cast never talks over the clip and never babbles about a stray fragment. The napkin rule: pause, one joke about the real topic, resume.
+
+**The audio, honestly engineered.** Winamp songs duck to 25% under any speech and come back up; sound drops never overlap a voice or a bit; the local monitor is a CoreAudio sounddevice player explicitly bound to the owner's headphones (ffplay silently failed after restarts); the away guard pauses idle chatter and shows "George stepped away — back soon" after three minutes — but never while the owner's face is on camera. The stage has 12 feeling faces per host, deterministic variation per line, dock-style speaker zoom, lip-sync mouth from the actual voice RMS — and only the voice drives the mouth, not the music.
+
+**Secrets stay home.** People memory and viewer records never leave the machine. The connector is fail-closed, owner-only; hosts never read URLs or payment links on air; clones are consent-gated; each model route is recorded in the receipts table below. Bishop is pinned to one provider — Nebius Token Factory `deepseek-ai/DeepSeek-V4.1-Flash-1214` — and only that; Susan runs on `deepseek-v4.1-flash`; the rest route through OpenCode Go with a local Ollama last resort.
+
+**The long idea.** AGI is not a date, it is a direction: agents that know us so we can know each other. This station is what that looks like tonight — a person on camera, a room of clearly labelled AI hosts who remember your people, run the show, invent the software on the air with you, and sell the chance for anyone watching to install the same characters on their own computer and run their own station. The software was never handed down; it was invented together, live, in Blood.
 
 **First visit:** [How to call it](#how-to-call-it--operator--integrator-manual) (every way to start, talk to and integrate the station) → [Whitepaper: the future](#whitepaper--agents-that-know-us-so-we-can-know-each-other) → the rest of this file is the operator's reference.
 
@@ -152,7 +201,7 @@ Most "AI media" removes the human and generates everything. We think that is bac
 - **People first:** returning viewers are remembered (`people_memory.txt`), hosts greet by name, news comes from a live RSS wire (Susan is the news lady), music is the creator's own Suno catalogue.
 - **One encode, four platforms:** ffmpeg `tee` fans the same H.264/AAC stream to TikTok, YouTube, Kick and Twitch; a failing secondary target never kills the main stream, and the stage shows `LIVE ON` badges only for the networks actually connected.
 - **The connector:** an authenticated local REST + MCP server with a public station page, a live transcript, and read-only access to the hosts' private inner thoughts — the station's mind, inspectable by the operator.
-- **Built in Blood:** typed effects (`needs`/`provide`) bounds on every external touch (files, network, clock, processes); in-memory filesystem tests (`std.sys.MemFs`); property tests (`std.Tape`); `blood check` / `blood test` / `blood build` in seconds, with `blood test` currently at 97/97.
+- **Built in Blood:** typed effects (`needs`/`provide`) bounds on every external touch (files, network, clock, processes); in-memory filesystem tests (`std.sys.MemFs`); property tests (`std.Tape`); `blood check` / `blood test` / `blood build` in seconds, with `blood test` currently at 147/147.
 
 ### Principles we will not compromise
 
@@ -174,7 +223,7 @@ The station is written in a language called **Blood**. It is also the right meta
 - Single-encode multistream to TikTok + YouTube; go-live announcement; own music bed.
 - Seven hosts, 34 scenes, private 5-step thought, deterministic Muse transfer, per-host moods and faces, green room, daily news wire.
 - Connector: station page, REST, MCP, inner-thoughts panel, fail-closed auth and security headers.
-- 97 Blood tests, connector and bridge selftests green.
+- 147 Blood tests, connector and bridge selftests green.
 
 **Next — 0 to 3 months**
 - Validate scene thoughts live and watch them appear on the station page during the show.
@@ -609,19 +658,24 @@ At launch `live.blood` reads whichever files exist and logs
 
 Note on YouTube: a stream key is tied to a broadcast; if the previous YouTube stream ended (e.g. the 21:06 event), YouTube can reject the old key until you open YouTube Studio → Go Live and copy the active stream URL/key again into `stream_url_youtube.txt`.
 
-## Receipts — which model powers which host (as of 2026-12-28)
+## Receipts — which model powers which host (as of 2026-12-30)
 
 | Host / path | Model | Endpoint / config | Receipt |
 |---|---|---|---|
+| **BISHOP** (pinned, only this provider — no fallback) | `deepseek-ai/DeepSeek-V4.1-Flash-1214` on Nebius Token Factory | `shows/bishop/model.txt` = `nebius:deepseek-ai/DeepSeek-V4.1-Flash-1214` → `nebius_reply_model` (`NEBIUS_URL`, key at `~/.config/nebius/api_key`) | `brain.blood` `is_nebius_model` / `nebius_reply_model`; `shows/bishop/model.txt` |
+| **SUSAN** | `deepseek-v4.1-flash` | `shows/susan/model.txt` → OpenCode Go | `shows/susan/model.txt` |
+| **ICEMAN** | `iceman-contributor-free` (`OPENCODE_MODEL`) | OpenCode Go `OPENCODE_URL`; last-resort Ollama | `brain.blood` |
+| **BENJI** | default `iceman-contributor-free` | `shows/benji/model.txt` (if set) → OpenCode Go | `brain.blood` |
+| **DARIO** | default `iceman-contributor-free` | no model.txt → OpenCode Go | `brain.blood` |
 | **MUSE (live, `muse_bridge.py`) — direct Meta** | `muse-spark-1.3` (`DEFAULT_MODEL`), or `MUSE_MODEL` / `~/.config/blood-live/muse_model` | `https://api.meta.ai/v1/chat/completions` + key at `~/.config/blood-live/meta_api_key` | `muse_bridge.py:39`, `:51` |
 | **MUSE (live, fallback in use tonight)** | `muse-ember-1.1` (`FALLBACK_MODEL`) | `https://opencode.ai/inference/go/openai/v1/chat/completions` + `~/.config/blood-live/opencode_token` | `muse_bridge.py:40`, `:43`; `/tmp/blood-live-muse-bridge.jsonl` rows show `"via": "opencode-go", "model": "muse-ember-1.1"` |
-| **MUSE (local cast brain, if the bridge is paused/off)** | `muse-ember-1.1` | `shows/muse/model.txt` → OpenCode Go `OPENCODE_URL`; last-resort Ollama `nemotron-3.5-bolt-16k:latest` | `brain.blood:273–275`, `brain.blood:531`, `shows/muse/model.txt` |
-| **ICEMAN** | `iceman-contributor-free` (`OPENCODE_MODEL`) | OpenCode Go `OPENCODE_URL`; last-resort Ollama | `brain.blood:273–274` |
-| **BENJI** | `beam-contributor` | `shows/dell-datacenter-evasion/model.txt` → OpenCode Go | `shows/dell-datacenter-evasion/model.txt` |
-| **DARIO / SUSAN** | `iceman-contributor-free` (no model.txt) | OpenCode Go | `brain.blood:274` |
-| **Muse web app (muse.ai, Chrome)** | Meta's own Muse app model (not ours; screenshot says "Glimmer is model, not second Muse") | `https://muse.ai/` | `muse_tab_bridge.py` reads the latest assistant reply into `~/.config/blood-live/muse_drop.txt` |
+| **MUSE (local cast brain, if the bridge is paused/off)** | `muse-ember-1.1` | `shows/muse/model.txt` → OpenCode Go `OPENCODE_URL`; last-resort Ollama `nemotron-3.5-bolt-16k:latest` | `brain.blood`, `shows/muse/model.txt` |
+| **VOICE — ICEMAN / DARIO / BENJI / BISHOP** | Clone voices (Chatterbox via local voice API, `clone_tts.py`) | `shows/<show>/clone_voice.txt` | `clone_tts.py`, `speech.blood` |
+| **VOICE — SUSAN** | Kokoro `af_heart` | `shows/susan/kokoro_voice.txt` → Kokoro server `127.0.0.1:8765` | `kokoro_server.mjs`, `kokoro_tts.py` |
+| **VOICE — DARIO first run** | The owner's own voice, auto-cloned on first install | `shows/anton-suits/clone_voice.txt` ← `owner_voice_onboard.py` | `owner_voice_onboard.py`, `launch_station.command` |
+| **Muse web app (muse.ai, Chrome)** | Meta's own Muse app model (not ours) | `https://muse.ai/` | `muse_tab_bridge.py` reads the latest assistant reply into `~/.config/blood-live/muse_drop.txt` |
 
-Key point: there is no TikTok-owned Muse. TikTok is the broadcast platform; the show's MUSE is Meta's Muse model (currently Muse Ember 1.1 through OpenCode Go because no Meta Model API key is installed at `~/.config/blood-live/meta_api_key`). Adding the key switches `muse_bridge.py` to Meta Model API direct (`muse-spark-1.3`).
+Key point: a `nebius:<model>` entry in `shows/<show>/model.txt` pins that show to Nebius Token Factory only — no OpenCode Go and no Ollama fallback; the owner's Nebius balance is spent only on that host (Bishop). There is no TikTok-owned Muse. TikTok is the broadcast platform; the show's MUSE is Meta's Muse model (currently Muse Ember 1.1 through OpenCode Go because no Meta Model API key is installed at `~/.config/blood-live/meta_api_key`). Adding the key switches `muse_bridge.py` to Meta Model API direct (`muse-spark-1.3`).
 
 ### Transferred text reaches every host (not just Muse)
 

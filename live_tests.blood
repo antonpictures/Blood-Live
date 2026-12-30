@@ -878,3 +878,20 @@ test "cast handoff picks the addressed co-host, never the current speaker" {
     assert blood_live.live.cast_target_from_text("Susan, what do you think?", 2u64) == 3u64
     assert blood_live.live.cast_target_from_text("Ciao back, Iceman, but that welcome sounded so official. Susan, beat that.", 0u64) == 3u64
 }
+
+test "nebius-pinned show model id is parsed and routed" {
+    assert blood_live.brain.is_nebius_model("nebius:deepseek-ai/DeepSeek-V4.1-Flash-1214")
+    assert !blood_live.brain.is_nebius_model("deepseek-v4.1-flash")
+    assert blood_live.brain.nebius_model_id("nebius:deepseek-ai/DeepSeek-V4.1-Flash-1214") == "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+    assert blood_live.brain.nebius_model_id("iceman-contributor-free") == "iceman-contributor-free"
+    assert blood_live.brain.nebius_model_id("  nebius:deepseek-ai/DeepSeek-V4.1-Flash-1214  ") == "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+    assert !blood_live.brain.is_nebius_model("")
+}
+
+test "video commentary prompt reads the rolling transcript and demands a contextual joke" {
+    let v = blood_live.brain.event_turn(13u64, "Video", "video", "they are talking about the loot system in a blacksmith game", 0u64, "tiktok")
+    assert v.contains("<video_transcript>they are talking about the loot system in a blacksmith game</video_transcript>")
+    assert v.contains("WRITERS' ROOM JOKE-OFF")
+    assert v.contains("ACTUALLY talking about")
+    assert v.contains("video is PAUSED")
+}

@@ -4,11 +4,45 @@
 // (~0.3 s warm) and returns raw Float32 mono PCM at 24 kHz.
 //   POST /tts  {"text": "...", "voice": "bm_george"}  -> application/octet-stream
 import { createServer } from "node:http";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const PORT = 8765;
-const KOKORO_URL = "file:///Users/ioanganton/Music/Imperial%20Daily/node_modules/.pnpm/kokoro-js@1.2.1_@types+node@22.20.4/node_modules/kokoro-js/dist/kokoro.js";
+const PORT = Number(process.env.KOKORO_PORT || 8765);
+const PROJ = dirname(fileURLToPath(import.meta.url));
 const LOG = "/tmp/blood-live-kokoro-server.log";
+
+/** Locate kokoro-js without hard-coding a username: env override, local
+ *  node_modules, a sibling Imperial Daily checkout, or the pnpm store. */
+function findKokoroUrl() {
+  if (process.env.KOKORO_JS_URL) return process.env.KOKORO_JS_URL;
+  const candidates = [];
+  const home = homedir();
+  const roots = [
+    join(PROJ, "node_modules", "kokoro-js", "dist", "kokoro.js"),
+    join(PROJ, "..", "Imperial Daily", "node_modules", "kokoro-js", "dist", "kokoro.js"),
+    join(home, "Music", "Imperial Daily", "node_modules", "kokoro-js", "dist", "kokoro.js"),
+  ];
+  for (const r of roots) candidates.push(r);
+  const pnpmDirs = [
+    join(PROJ, "..", "Imperial Daily", "node_modules", ".pnpm"),
+    join(home, "Music", "Imperial Daily", "node_modules", ".pnpm"),
+  ];
+  for (const d of pnpmDirs) {
+    try {
+      for (const ent of readdirSync(d)) {
+        if (ent.startsWith("kokoro-js@")) {
+          candidates.push(join(d, ent, "node_modules", "kokoro-js", "dist", "kokoro.js"));
+        }
+      }
+    } catch {}
+  }
+  for (const c of candidates) {
+    if (existsSync(c)) return pathToFileURL(c).href;
+  }
+  return "kokoro-js"; // bare package specifier: resolved from local node_modules if installed
+}
 
 function log(msg) {
   try { appendFileSync(LOG, `${new Date().toISOString().slice(11, 19)} ${msg}\n`); } catch {}
@@ -17,7 +51,7 @@ function log(msg) {
 let tts = null;
 let chain = Promise.resolve();
 try {
-  const { KokoroTTS } = await import(KOKORO_URL);
+  const { KokoroTTS } = await import(findKokoroUrl());
   const t0 = Date.now();
   tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: "q8", device: "cpu" });
   log(`model loaded in ${((Date.now() - t0) / 1000).toFixed(1)}s`);

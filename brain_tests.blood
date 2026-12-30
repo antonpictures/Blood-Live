@@ -119,14 +119,14 @@ test "event_turn video commentary is a writers'-room joke-off across the cast" {
     assert v.contains("beat that")
     assert v.contains("fighting") == false
     let c = blood_live.brain.event_turn(15u64, "Benji", "cast", "Dario said something weak. Benji, beat that.", 0u64, "tiktok")
-    assert c.contains("joke-off")
-    assert c.contains("beat it")
+    assert c.contains("Answer Benji directly")
+    assert c.contains("do NOT copy 'beat that'")
 }
 
 test "idle chatter keeps the thread and passes the mic in the writers' room" {
     let t = blood_live.brain.event_turn(7u64, "chat", "station", "", 0u64, "tiktok")
     assert t.contains("writers' room")
     assert t.contains("RECENT ON-AIR TRANSCRIPT")
-    assert t.contains("top you")
+    assert t.contains("top their joke")
     assert !t.contains("wonder aloud about something genuine")
 }

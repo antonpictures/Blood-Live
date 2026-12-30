@@ -1,3 +1,4 @@
 # Live callers / WhatsApp allowlist.
 # Format: display name as shown in WhatsApp | role / how the cast knows them | auto-answer (1/0)
 Carlton Dole|Marketing — works with George / Anton Pictures; called in live from WhatsApp (Dec 28)|1
+Tiffany Rothman|Actress, model, producer & TV host (The Accidental Getaway Driver, Blue Bloods, CLEOPATRA 2027) — called in live from WhatsApp (Dec 30)|1

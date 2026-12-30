@@ -1254,8 +1254,8 @@ pub fn is_speak_drop_command(low: str) -> bool {
     std.text.contains(low, "speak the transfer") || std.text.contains(low, "say the transfer") || std.text.contains(low, "read the transfer") || std.text.contains(low, "speak the drop") || std.text.contains(low, "say the drop") || std.text.contains(low, "read the drop") || low == "speak transfer" || low == "say transfer"
 }
 
-fn read_muse_drop() -> str needs { std.sys.Fs } {
-    let t = try { std.sys.Fs.read_text("/Users/ioanganton/.config/blood-live/muse_drop.txt")? } catch { _ => "" }
+fn read_muse_drop() -> str needs { std.sys.Fs, std.sys.Env } {
+    let t = try { std.sys.Fs.read_text(blood_live.brain.muse_drop_path())? } catch { _ => "" }
     t.trim()
 }
 
@@ -1272,7 +1272,7 @@ fn send_muse_ask(text: str) needs { std.sys.Fs } {
 }
 
 /// Write text into Muse's context drop file (read by muse_bridge.py into the system prompt).
-fn send_muse_drop(text: str) needs { std.sys.Fs } {
+fn send_muse_drop(text: str) needs { std.sys.Fs, std.sys.Env } {
     let raw = "${text}\n"
     let bytes: Vec<u8> = []
     let i: u64 = 0u64
@@ -1280,7 +1280,7 @@ fn send_muse_drop(text: str) needs { std.sys.Fs } {
         bytes.push_byte(raw.byte(i))
         i += 1u64
     }
-    std.sys.Fs.write("/Users/ioanganton/.config/blood-live/muse_drop.txt", bytes) catch { _ => () }
+    std.sys.Fs.write(blood_live.brain.muse_drop_path(), bytes) catch { _ => () }
 }
 
 fn drain_outbox(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Vec<Reply> {
@@ -1385,6 +1385,7 @@ fn worker(
     model: str,
     voice: str,
     tts_path: str,
+    cfg: blood_live.brain.BrainCfg,
 ) needs { http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, std.sys.Stdio } {
     defer std.sync.Shared.release_mutex<Session>(move session)
     loop {
@@ -1437,11 +1438,13 @@ fn worker(
                 } else {
                     sys_base
                 }
-                let sys_ctx_final = if get_promo_paused(session) && c.kind != EV_CHAT {
+                let owner_name_ctx = blood_live.brain.owner_name_note()
+                let sys_ctx_final0 = if get_promo_paused(session) && c.kind != EV_CHAT {
                     "${sys_ctx}\n\nPromotions are paused by the station administrator: do not sell, pitch or mention products unless the viewer directly asks about one."
                 } else {
                     sys_ctx
                 }
+                let sys_ctx_final = if owner_name_ctx.len() > 0u64 { "${sys_ctx_final0}${owner_name_ctx}" } else { sys_ctx_final0 }
                 let know = if blood_live.abilities.asks_tiktok_knowledge(c.text) {
                     blood_live.brain.read_tiktok_knowledge()
                 } else {
@@ -1477,7 +1480,7 @@ fn worker(
                     "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}"
                 }
                 let show_model = blood_live.brain.model_for_show(show_name)
-                let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop())
+                let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop_at(cfg.muse_drop_path.clone()))
                 let sys_ctx_final4 = if muse_ctx.len() > 0u64 { "${sys_ctx_final2}${muse_ctx}" } else { sys_ctx_final2 }
                 // Path of Exile 2 facts (poe_watch.py writes this snapshot from Client.txt).
                 let graw_ctx = try { std.sys.Fs.read_text("/tmp/blood-live-game.txt")? } catch { _ => "" }
@@ -1493,16 +1496,16 @@ fn worker(
                 let model_raw = if c.kind == EV_LOOK {
                     // The host looks at the camera snapshot (vision model); fall back to the
                     // normal reply when the look is unavailable.
-                    let seen = blood_live.brain.look_reply(sys_ctx_final5.clone(), user, blood_live.brain.look_model())
+                    let seen = blood_live.brain.look_reply_cfg(sys_ctx_final5.clone(), user, blood_live.brain.look_model(), cfg.nebius_key.clone())
                     if seen.len() > 0u64 {
                         std.sys.Stdio.write_out("[look] ${c.display}: host looked at the camera and answered\n") catch { _ => () }
                         seen
                     } else {
                         std.sys.Stdio.write_out("[look] camera snapshot unavailable — normal reply\n") catch { _ => () }
-                        blood_live.brain.reply_model(sys_ctx_final5.clone(), user, show_model)
+                        blood_live.brain.reply_model_cfg(sys_ctx_final5.clone(), user, show_model, cfg.clone())
                     }
                 } else {
-                    blood_live.brain.reply_model(sys_ctx_final5, user, show_model)
+                    blood_live.brain.reply_model_cfg(sys_ctx_final5, user, show_model, cfg.clone())
                 }
                 if model_raw.len() == 0u64 {
                     // Most likely a 429 / rate limit: give the provider air before the next turn.
@@ -1538,7 +1541,7 @@ fn worker(
                     spoken_raw2.clone()
                 }
                 if raw.len() > 0u64 {
-                    let drop_now = blood_live.brain.read_muse_drop()
+                    let drop_now = blood_live.brain.read_muse_drop_at(cfg.muse_drop_path.clone())
                     if blood_live.brain.is_secret_reply(raw, drop_now) {
                         blood_live.brain.shorten_reply_max(raw, 90u64)
                     } else {
@@ -1553,7 +1556,7 @@ fn worker(
             // Clone voice for shows with shows/<name>/clone_voice.txt (Benji); falls back to say.
             let show_now = get_show(session)
             let pcm = blood_live.speech.pcm_for_show(show_now, reply_text, tts_path, reply_voice)
-            let face_ix = blood_live.brain.pick_face_for_scene(ch, reply_text, mood_for_turn)
+            let face_ix = blood_live.brain.feeling_face(ch, reply_text, mood_for_turn)
             let mood_now = mood_for_turn.clone()
             let handle_out = if c.kind == EV_COMMENT { c.handle.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE || c.kind == EV_VIDEO || c.kind == EV_CALLER { "" } else { c.display.clone() }
             let comment_out = if c.kind == EV_COMMENT { c.text.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE || c.kind == EV_VIDEO || c.kind == EV_CALLER { "" } else { c.label.clone() }
@@ -1889,7 +1892,7 @@ pub fn run_live(
     voice: str,
     model: str,
     fifo_path: str,
-) -> u8 needs { ui.WindowHost, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, http.Client, blood_live.stream.Posix } fails { std.sys.IoError } {
+) -> u8 needs { ui.WindowHost, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, http.Client, blood_live.stream.Posix, std.sys.Env } fails { std.sys.IoError } {
     let sh = ui.Window.open(blood_live.stage.STAGE_W.to_f32(), blood_live.stage.STAGE_H.to_f32(), "S For Sale Stage", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
     if !sh.is_open() {
         std.sys.Stdio.write_out("live: window open failed\n")?
@@ -2142,6 +2145,8 @@ pub fn run_live(
     let worker_model2 = model.clone()
     let worker_voice2 = voice.clone()
     let worker_tts2 = tts_path.clone()
+    let worker_cfg = blood_live.brain.load_cfg()
+    let worker_cfg2 = worker_cfg.clone()
     let writer_fifo = fifo_path.clone()
     let monitor_ff_path = if monitor_active { monitor_ff_fifo.clone() } else { "/dev/null" }
     let monitor_muse_path = if monitor_active { monitor_muse_fifo.clone() } else { "/dev/null" }
@@ -2156,12 +2161,12 @@ pub fn run_live(
 
     scope {
         let worker_task = fork {
-            worker(session.share(), worker_model.clone(), worker_voice.clone(), worker_tts.clone())
+            worker(session.share(), worker_model.clone(), worker_voice.clone(), worker_tts.clone(), worker_cfg.clone())
         }
         // Second brain worker: lets the newly addressed host answer while a slow clone-voice
         // reply from the other host is still synthesizing; stale replies are dropped by seq.
         let worker_task2 = fork {
-            worker(session.share(), worker_model2.clone(), worker_voice2.clone(), worker_tts2.clone())
+            worker(session.share(), worker_model2.clone(), worker_voice2.clone(), worker_tts2.clone(), worker_cfg2.clone())
         }
         let audio_task = fork {
             audio_writer(audio_q.share(), writer_fifo.clone())
@@ -2235,6 +2240,13 @@ pub fn run_live(
         let video_pending_at: u64 = 0u64
         let video_comment_next: u64 = 0u64
         let video_round_ix: u64 = 0u64
+        // Rolling recent video transcript so the cast knows what the people in the
+        // video are actually talking about, not one stray fragment.
+        let video_recent: str = ""
+        let video_last_at: u64 = 0u64
+        let video_turn_active: bool = false
+        let video_turn_replied: bool = false
+        let video_turn_at: u64 = 0u64
         let chatter_round_ix: u64 = 0u64
         let shutdown_requested = false
         let caller_caption_prev: str = ""
@@ -2300,7 +2312,9 @@ pub fn run_live(
         // once. Synthesised now (before frames start) so it plays right at the top.
         let golive = golive_config()
         let intro_pcm: Vec<i16> = if golive.announce.len() > 0u64 {
-            blood_live.speech.pcm_for_show("iceman", golive.announce.clone(), "/tmp/blood-live-golive-tts.wav", "Daniel (English (UK))")
+            // Go-live announcement always uses fast local say (never blocks the
+            // station launch on the slow clone queue).
+            blood_live.speech.say_pcm(golive.announce.clone(), "/tmp/blood-live-golive-tts.wav", "Daniel (English (UK))")
         } else {
             []
         }
@@ -2325,9 +2339,11 @@ pub fn run_live(
         let winamp_pcm: Vec<i16> = []
         let winamp_pos: u64 = 0u64
         let winamp_volume: u64 = 75u64
+        let winamp_duck: f32 = 1.0f32
         std.sys.Fs.remove(blood_live.winamp.CMD_PATH) catch { _ => () }
         // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
         let mouth_smooth: f32 = 0.0
+        start = std.perf.now_ns()
         while i < max_frames && !shutdown_requested {
             // Let the preview window settle into its restored screen position, then dock
             // the Winamp tools panel beside it.
@@ -2558,8 +2574,23 @@ pub fn run_live(
                 add_transcript(session, "VIDEO", vcap_t.clone())
                 let vcl = "[video] caption: ${vcap_t}\n"
                 std.sys.Stdio.write_out(vcl) catch { _ => () }
+                // Keep the spoken words only (drop the "[Video on screen: ...]" prefix)
+                // in a rolling context so the next comment follows the real topic.
+                let vbs = vcap_t.clone()
+                let vstart = try { std.text.find(vbs.clone(), "]")? } catch { _ => u64.MAX }
+                let vspoken_raw = if vstart != u64.MAX && vstart + 1u64 < vbs.len() { vbs[vstart + 1u64..vbs.len()].trim().clone() } else { "".clone() }
+                if vspoken_raw.len() >= 3u64 && !std.text.contains(std.text.lower(vspoken_raw.clone()), "watched for") {
+                    video_last_at = i
+                    let combined = if video_recent.len() > 0u64 { "${video_recent} ${vspoken_raw}" } else { vspoken_raw.clone() }
+                    video_recent = if combined.len() > 1800u64 {
+                        let cut = combined.len() - 1800u64
+                        combined[combined.floor_char_boundary(cut)..combined.len()].trim().clone()
+                    } else {
+                        combined
+                    }
+                }
                 // Bishop (and other topic) drops fire from video captions too.
-                if i >= bit_cd {
+                if i >= bit_cd && bit_pos >= bit_pcm.len() && !mixer.is_speaking() && !reply_playing && !muse_speaking {
                     let vhit = blood_live.bits.match_text_rotating(bit_defs.clone(), vcap_t.clone(), i)
                     if vhit is .Some(b) {
                         let vpcm = blood_live.bits.load_pcm(b.path)
@@ -2588,10 +2619,17 @@ pub fn run_live(
             if video_pending_caption.len() > 0u64 && i - video_pending_at > 360u64 {
                 video_pending_caption = ""
             }
-            if video_pending_caption.len() > 0u64 && blood_live.game.live_present() && i >= video_comment_next && !muse_speaking && v_pending >= pending_events.len() && !presenting && !scene_active && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 {
-                let vcap_use = video_pending_caption.clone()
+            if video_pending_caption.len() > 0u64 && blood_live.game.live_present() && i >= video_comment_next && video_recent.len() >= 60u64 && !muse_speaking && v_pending >= pending_events.len() && !presenting && !scene_active && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 {
+                let vcap_use = video_recent.clone()
                 video_pending_caption = ""
-                video_comment_next = i + 420u64
+                video_recent = ""
+                video_comment_next = i + 1800u64
+                // Pause the video for the whole comment turn (think + voice), like a
+                // watch-party: watch for a minute, pause, land one contextual joke, resume.
+                video_turn_active = true
+                video_turn_replied = false
+                video_turn_at = i
+                std.sys.write_text("/tmp/blood-live-video-hold", "1") catch { _ => () }
                 let cast_seq = [2u64, 0u64, 1u64, 3u64, 5u64]
                 let pick_ix = video_round_ix % 5u64
                 let picked = 2u64
@@ -2652,6 +2690,7 @@ pub fn run_live(
                     continue
                 }
                 add_transcript(session, speaker_name(r.character), r.text.clone())
+                if r.kind == EV_VIDEO { video_turn_replied = true }
                 app.caption = r.text.clone()
                 app.handle = r.handle.clone()
                 app.comment = r.comment.clone()
@@ -2664,6 +2703,7 @@ pub fn run_live(
                 } else {
                     mixer.enqueue(r.pcm.clone())
                 }
+                if r.pcm.len() > 0u64 { bit_pos = bit_pcm.len() }
                 current_face = r.face_ix
                 if current_face >= blood_live.stage.face_count(character_ix) { current_face = 0u64 }
                 if character_ix == 0u64 { benji_face = current_face }
@@ -2890,7 +2930,7 @@ pub fn run_live(
                                 }
                             }
                             let k = if ev.kind == EV_COMMENT && blood_live.admin.is_admin(ev.handle) { EV_ADMIN } else { ev.kind }
-                            if (k == EV_COMMENT || k == EV_ADMIN) && i >= bit_cd {
+                            if (k == EV_COMMENT || k == EV_ADMIN) && i >= bit_cd && bit_pos >= bit_pcm.len() && !mixer.is_speaking() && !reply_playing && !muse_speaking {
                                 let hit = blood_live.bits.match_text_rotating(bit_defs.clone(), ev.text, i)
                                 if hit is .Some(b) {
                                     let bpcm = blood_live.bits.load_pcm(b.path)
@@ -3408,7 +3448,7 @@ pub fn run_live(
                             ability_paging = false
                             // Fred-style drop when the owner talks about a trigger topic, or asks
                             // for a sound effect without naming one (rotating through the pack).
-                            if i >= bit_cd {
+                            if i >= bit_cd && bit_pos >= bit_pcm.len() && !mixer.is_speaking() && !reply_playing && !muse_speaking {
                                 let sfx_req = blood_live.bits.wants_sfx(aev.text.clone())
                                 let ohit = if sfx_req { blood_live.bits.pick_for_request(bit_defs.clone(), aev.text.clone(), i) } else { blood_live.bits.match_text_rotating(bit_defs.clone(), aev.text.clone(), i) }
                                 if ohit is .Some(b) {
@@ -3497,7 +3537,7 @@ pub fn run_live(
             }
             // Auto scenes: when the station is quiet and "auto scenes" is on, pick the scene
             // that fits the conversation so far (context -> scene), never repeating the last 3.
-            if auto_scenes && !brb_mode && !away_mode && !scene_active && !presenting && !present_paused && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && scene_defs.len() > 0u64 {
+            if auto_scenes && !brb_mode && !away_mode && !scene_active && !presenting && !present_paused && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && scene_defs.len() > 0u64 && !(winamp_playing && !winamp_paused) && !(blood_live.game.live_present() && i - video_last_at < 1800u64) {
                 let tr = get_transcript(session)
                 let pick = pick_scene_for_context(scene_defs.clone(), tr)
                 if pick != u64.MAX {
@@ -3629,7 +3669,9 @@ pub fn run_live(
             }
             // Away guard: if the owner has not spoken for AWAY_AFTER_FRAMES while no
             // presentation is running, stop idle chatter and show an away caption.
-            let away_now = !presenting && intro_stage >= 3u64 && owner_is_away(i, last_owner_at, AWAY_AFTER_FRAMES)
+            // Never while the owner's face is on camera — he is right there on screen.
+            let cam_face_on = cam_on && !sh_cam.is_none()
+            let away_now = !presenting && intro_stage >= 3u64 && !cam_face_on && owner_is_away(i, last_owner_at, AWAY_AFTER_FRAMES)
             if away_now && !away_mode {
                 away_mode = true
                 if scene_active && !scene_paused {
@@ -3693,7 +3735,7 @@ pub fn run_live(
             // In "just us" idle mode (no presentation running) and while chat is quiet,
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE
             // stays alive and active.
-            if !brb_mode && !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && video_pending_caption.len() == 0u64 {
+            if !brb_mode && !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && video_pending_caption.len() == 0u64 && !(winamp_playing && !winamp_paused) && !(blood_live.game.live_present() && i - video_last_at < 1800u64) {
                 // Writers' room rotation: every host gets the open mic in turn, picking up
                 // the thread from the last line instead of leaving ICEMAN blinking alone.
                 let chat_cast = [0u64, 1u64, 3u64, 5u64, 2u64]
@@ -4160,6 +4202,7 @@ pub fn run_live(
                 let pf = clips_list[present_ix][ci].face
                 cap_chunks = blood_live.stage.caption_chunks(pt.clone())
                 cap_total = pc.len()
+                bit_pos = bit_pcm.len()
                 mixer.interrupt(pc)
                 app.caption = pt.clone()
                 app.handle = ""
@@ -4172,6 +4215,13 @@ pub fn run_live(
                 let pline = "[pitch] ${pt}\n"
                 std.sys.Stdio.write_out(pline) catch { _ => () }
                 add_transcript(session, speaker_name(character_ix), pt.clone())
+            }
+            // Release the video once the video-comment turn is finished (or after a timeout
+            // if it was preempted), so the watch-party resumes by itself.
+            if video_turn_active && (video_turn_replied || i >= video_turn_at + 900u64) && !awaiting && !reply_playing && !mixer.is_speaking() {
+                video_turn_active = false
+                video_turn_replied = false
+                std.sys.write_text("/tmp/blood-live-video-hold", "0") catch { _ => () }
             }
             // 4. render one frame. Mix this frame's speech first so the mouth follows
             //    the audio being spoken right now (not the previous frame).
@@ -4197,9 +4247,18 @@ pub fn run_live(
                     std.sys.Stdio.write_out("[golive] music bed done\n") catch { _ => () }
                 }
             }
-            // Winamp player: mix the playing song into the broadcast/monitor at its volume.
+            // Winamp player: mix the playing song at its volume, automatically ducked
+            // under any spoken line (host voice, pitch, caller, Muse, sound drop) so
+            // nobody has to reach for the volume knob mid-show.
+            let speech_now = mixer.is_speaking() || reply_playing || muse_speaking || bit_pos < bit_pcm.len()
+            let duck_target = if speech_now && winamp_playing { 0.25f32 } else { 1.0f32 }
+            if duck_target < winamp_duck {
+                winamp_duck = winamp_duck * 0.25 + duck_target * 0.75
+            } else {
+                winamp_duck = winamp_duck * 0.90 + duck_target * 0.10
+            }
             if winamp_playing && !winamp_paused && winamp_pos < winamp_pcm.len() {
-                let wgain = winamp_volume.to_f32() / 100.0
+                let wgain = (winamp_volume.to_f32() / 100.0) * winamp_duck
                 winamp_pos = mix_bed(mut pcm_out.items.slice_mut(0u64, pcm_out.len()), winamp_pcm.view_of(), winamp_pos, wgain)
                 if winamp_pos >= winamp_pcm.len() {
                     if winamp_tracks.len() > 0u64 {
@@ -4533,7 +4592,7 @@ pub fn run_live(
                     paused: winamp_paused,
                     pos_ms: winamp_pos / 48u64,
                     len_ms: winamp_pcm.len() / 48u64,
-                    volume_pct: winamp_volume,
+                    volume_pct: (winamp_volume.to_f32() * winamp_duck).to_u64(),
                 }
                 wt.invalidate()
                 let wkind = wt.step_host_with(wstate, mut tw, blood_live.winamp.draw_panel)

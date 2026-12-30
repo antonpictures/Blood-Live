@@ -10,6 +10,8 @@ Blood Live adds it to the shared on-air transcript as VIDEO and lets a host reac
 """
 import glob
 import os
+import re
+import subprocess
 import time
 
 import numpy as np
@@ -38,6 +40,33 @@ def log(msg):
             f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
     except Exception:
         pass
+
+
+
+
+_TITLE_CACHE = {'t': 0.0, 'v': ''}
+
+
+def chrome_title():
+    """Title of the Chrome tab on screen (who/what the panel is showing)."""
+    now = time.time()
+    if now - _TITLE_CACHE['t'] < 5.0:
+        return _TITLE_CACHE['v']
+    title = ''
+    try:
+        r = subprocess.run(
+            ['osascript', '-e', 'tell application "Google Chrome" to get title of active tab of front window'],
+            capture_output=True, text=True, timeout=2)
+        title = (r.stdout or '').strip().replace('\n', ' ')
+        title = title.replace('\U0001f9e0', '').strip()
+        title = ''.join(ch for ch in title if ord(ch) < 0x2100).strip()
+        if len(title) > 120:
+            title = title[:120]
+    except Exception:
+        title = ''
+    _TITLE_CACHE['t'] = now
+    _TITLE_CACHE['v'] = title
+    return title
 
 
 def load_model():
@@ -69,10 +98,21 @@ def transcribe(model, frames):
     return text
 
 
+def write_caption(text):
+    tmp = OUT + '.tmp'
+    with open(tmp, 'w') as f:
+        f.write(text + '\n')
+    os.replace(tmp, OUT)
+
+
 def main():
     model = load_model()
     offset = os.path.getsize(STREAM) if os.path.exists(STREAM) else 0
     log(f"=== video caption start (offset {offset}) ===")
+    cur_title = ''
+    title_since = time.time()
+    last_watch_write = time.time()
+    last_title_check = 0.0
     carry = b''
     pre = []
     utter = []
@@ -81,6 +121,23 @@ def main():
     silence_frames = 0
     while True:
         try:
+            now = time.time()
+            if now - last_title_check >= 5.0:
+                last_title_check = now
+                t = chrome_title()
+                if t and t != cur_title:
+                    cur_title = t
+                    title_since = now
+                    last_watch_write = now
+                    line = '[Video on screen: ' + cur_title + ']'
+                    write_caption(line)
+                    log('screen: ' + cur_title)
+                elif cur_title and now - last_watch_write >= 120.0:
+                    last_watch_write = now
+                    mins = max(1, int((now - title_since) / 60.0))
+                    line = '[Video on screen: ' + cur_title + ' — watched for ' + str(mins) + ' min]'
+                    write_caption(line)
+                    log('screen (time): ' + cur_title + ' ' + str(mins) + 'm')
             if not os.path.exists(STREAM):
                 time.sleep(0.1)
                 continue
@@ -131,10 +188,10 @@ def main():
                             try:
                                 text = transcribe(model, utter)
                                 if text:
-                                    tmp = OUT + '.tmp'
-                                    with open(tmp, 'w') as f:
-                                        f.write(text + '\n')
-                                    os.replace(tmp, OUT)
+                                    title = chrome_title()
+                                    if title:
+                                        text = '[Video on screen: ' + title + '] ' + text
+                                    write_caption(text)
                                     log(f"caption ({len(utter)/30.0:.1f}s): {text[:140]}")
                             except Exception as ex:
                                 log(f"transcribe err {type(ex).__name__}: {ex}")

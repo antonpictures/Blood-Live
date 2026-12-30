@@ -171,7 +171,14 @@ pub fn parse(text: str, packs: Vec<blood_live.schedule.ShowPack>) -> AdminComman
     if has_any(low, stop_words) && (has_any(low, ["presentation", "presenting", "script"]) || (show_opt is .Some(ix) && !has_any(low, promo_words))) {
         return AdminCommand { kind: ACTION_STOP_PRESENT }
     }
-    if has_any(low, show_start_words) {
+    // Word-boundary match so casual speech ("I was playing YouTube") never
+    // triggers a presentation: "playing" is not "play", "started" is not "start".
+    let padded = " ${low} "
+    let start_hit = false
+    for w in show_start_words {
+        if std.text.contains(padded, " ${w} ") { start_hit = true }
+    }
+    if start_hit {
         if show_opt is .Some(ix) {
             if !has_any(low, promo_only_words) {
                 return AdminCommand { kind: ACTION_PRESENT, show_ix: ix }

@@ -21,7 +21,7 @@ Config file: muse_tab.txt (optional, defaults shown):
   poll=2
   max_chars=400
   api=http://127.0.0.1:8787
-  key_file=/Users/ioanganton/.config/blood-live/connector_key
+  key_file=~/.config/blood-live/connector_key
   state=/tmp/blood-live-muse-tab-state.json
   log=/tmp/blood-live-muse-tab.log
 

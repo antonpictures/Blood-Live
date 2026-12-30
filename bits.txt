@@ -29,3 +29,15 @@ bishop, bishop oracle, bish | bits/bishop_fart_catchers.wav | Bishop actor: fart
 prank, prank call, dell support, toaster | bits/prank_calls/dell_support_prank.wav | PRANK: Dell support toaster
 prank, prank call, dry cleaner, bathrobe, wizard | bits/prank_calls/suit_drycleaner_prank.wav | PRANK: Dario's dry cleaner
 prank, prank call, psychic hotline, hotline | bits/prank_calls/bishop_hotline_prank.wav | PRANK: Bishop psychic hotline
+
+# --- original synthesized SFX pack (generated locally, royalty-free) ---
+whoosh, zoom, swoosh, speeding | bits/whoosh.wav | Whoosh
+pop, oops, surprise pop | bits/pop.wav | Pop
+laser, pew, sci-fi, scifi | bits/laser.wav | Laser
+beep boop, robot, beep, boop | bits/beepboop.wav | Beep Boop
+tada, ta-da, fanfare, big reveal | bits/tada.wav | Ta-da
+scratch, record scratch, hold up, wait what | bits/scratch.wav | Record Scratch
+heartbeat, heart beat, nervous, tense | bits/heartbeat.wav | Heartbeat
+mic drop, micdrop, drop the mic, boom | bits/micdrop.wav | Mic Drop
+sparkle, magic, shiny, sparkles | bits/sparkle.wav | Sparkle
+victory, winner, we won, win | bits/victory.wav | Victory
