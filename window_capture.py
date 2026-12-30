@@ -364,8 +364,13 @@ def main():
                 _tgt = _lines[0] if _lines else ''
             except Exception:
                 _tgt = ''
-        is_browser = any(k in _tgt.lower() for k in ('chrome', 'safari', 'firefox', 'edge', 'arc', 'browser'))
-        engine = 'cg' if is_browser and cg_load() is not None else 'avf'
+        _tl = _tgt.lower()
+        is_browser = any(k in _tl for k in ('chrome', 'safari', 'firefox', 'edge', 'arc', 'browser'))
+        # TikTok LIVE Studio: Quartz window-image capture too — it keeps the co-host /
+        # LIVE-match grid on the stage panel even when the Studio window moves displays
+        # or sits behind other windows (avf screen-crop froze after a display move).
+        is_studio = 'tiktok live studio' in _tl
+        engine = 'cg' if (is_browser or is_studio) and cg_load() is not None else 'avf'
         log(f'engine: {engine}')
         if engine == 'avf':
             try:

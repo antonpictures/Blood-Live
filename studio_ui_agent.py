@@ -212,6 +212,23 @@ MULTI_REFRESH = r"""
 })()
 """
 
+MATCH_AUTO = r"""
+(() => {
+  const out = [];
+  const btns = [...document.querySelectorAll('button,[role=button]')];
+  for (const b of btns) {
+    const s = (b.innerText || '').trim();
+    if (!/^(Accept|Rematch)$/i.test(s)) continue;
+    if (b.disabled) continue;
+    const r = b.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) continue;
+    b.click();
+    out.push(s);
+  }
+  return JSON.stringify({clicked: out});
+})()
+"""
+
 def log(msg):
     try:
         with open(LOG, 'a') as f:
@@ -650,6 +667,18 @@ def sweep(once=False):
                 manage_multiguest(ws)
             except Exception as e:
                 log(f'multi-guest error: {type(e).__name__}')
+        # LIVE match: auto-click Accept (match invite) and Rematch when they appear.
+        if os.environ.get('BLOOD_AUTO_MATCH', '1') != '0':
+            try:
+                mraw = eval_js(ws, MATCH_AUTO, mid=9) or '{}'
+                mclicked = json.loads(mraw).get('clicked', [])
+                if mclicked:
+                    last = getattr(sweep, '_match_clicked', 0)
+                    if time.time() - last > 3:
+                        log(f'match auto: clicked {mclicked}')
+                        sweep._match_clicked = time.time()
+            except Exception as e:
+                log(f'match auto error: {type(e).__name__}')
         if once:
             print(json.dumps({'state': st, 'actions': actions, 'modal_windows_closed': closed}, indent=2))
         return True
