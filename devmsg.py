@@ -29,8 +29,15 @@ CHAT_RESULT = Path('/tmp/blood-live-chat-result.txt')
 OWNER = 'igeorgeanton'
 
 
-def send_say(text, tag):
-    line = f"From the {tag.lower()}, tell George and chat: {text}"
+HOSTS = ('iceman', 'ice man', 'benji', 'dario', 'susan', 'bishop', 'muse', 'glimmer')
+
+
+def send_say(text, tag, to='Susan'):
+    named = any(h in text.lower() for h in HOSTS)
+    if to and not named:
+        line = f"{to}, from the {tag.lower()} (coding desk), tell George and chat: {text}"
+    else:
+        line = f"From the {tag.lower()}, tell George and chat: {text}"
     ts = int(time.time() * 1000)
     with open(EVENTS, 'a') as f:
         f.write(f"{ts}|adminvoice|{OWNER}|{line}\n")
@@ -62,6 +69,7 @@ def main():
     ap.add_argument('--chat', default='')
     ap.add_argument('--both', default='')
     ap.add_argument('--tag', default='CODING ROOM')
+    ap.add_argument('--to', default='Susan', help='host to address by default (default: Susan, the news lady)')
     ap.add_argument('--no-tag', action='store_true')
     args = ap.parse_args()
 
@@ -72,7 +80,7 @@ def main():
         return 2
 
     if said:
-        print('say :', send_say(said, args.tag))
+        print('say :', send_say(said, args.tag, args.to))
     if chatted:
         if CHAT_RESULT.exists():
             try:

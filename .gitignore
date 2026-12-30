@@ -38,6 +38,7 @@ live_frame.png
 
 # third-party / ripped sound drops (config bits.txt stays tracked)
 /bits/*.wav
+/bits/prank_calls/*.wav
 
 # local runtime state + viewer memory (contains real TikTok usernames)
 /people_memory.txt

@@ -1,5 +1,5 @@
 # MUSIC PLAYLIST for GEORGE ANTON LIVE (Blood Live).
-# Only the ORIGINAL go-live theme is kept (12/29): the two Suno songs were removed
-# so there is one music, not a choice that confuses the show.
 # Format: name|source file|clip seconds|start seconds (0 = auto pick the loudest section)
 original theme|bits/golive_theme_original.wav|30|0
+one last scroll|MUSIC/one_last_scroll.mp3|30|0
+invasion of cuba|MUSIC/invasion_of_cuba.m4a|30|0

@@ -23,10 +23,13 @@ GREEN ROOM (off-stage rest without deleting a character):
 - "come back from the green room" / "bring Glimmer back" -> host returns
 - "who is in the green room" -> list
 - Calling a host by name also brings them out of the green room.
-MUSIC (George's own Suno songs, see music.txt):
+MUSIC (playlist in music.txt):
 - "play the intro" — ICEMAN announces we are live + go-live music bed
-- "play music" / "play original theme" / "next song"
+- "play music" / "play one last scroll" / "play invasion of cuba" / "next song"
 - "stop music" / "list music"
+BITS (comedy drops, see bits.txt):
+- sound effects fire on trigger words; the board cycles automatically when quiet
+- prank calls: say "prank call", "dell support", "dry cleaner", or "psychic hotline"
 PRESENTATIONS / PRODUCTS:
 - "start the game" / "start selling suits" / "start the presentation with the bitcoin" / "start the youtube punisher"
 - "stop the presentation"

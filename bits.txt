@@ -24,3 +24,8 @@ bishop, bishop oracle, bish | bits/bishop_never_said_android.wav | Ripley: andro
 bishop, bishop oracle, bish | bits/bishop_just_stay_away.wav | Ripley: stay away from Bishop
 bishop, bishop oracle, bish | bits/bishop_quit_acting.wav | Bishop actor: quit acting
 bishop, bishop oracle, bish | bits/bishop_fart_catchers.wav | Bishop actor: fart catchers
+
+# --- prank call bits (original, cast voices) ---
+prank, prank call, dell support, toaster | bits/prank_calls/dell_support_prank.wav | PRANK: Dell support toaster
+prank, prank call, dry cleaner, bathrobe, wizard | bits/prank_calls/suit_drycleaner_prank.wav | PRANK: Dario's dry cleaner
+prank, prank call, psychic hotline, hotline | bits/prank_calls/bishop_hotline_prank.wav | PRANK: Bishop psychic hotline

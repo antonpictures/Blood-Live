@@ -1402,7 +1402,12 @@ fn worker(
                 // Path of Exile 2 facts (poe_watch.py writes this snapshot from Client.txt).
                 let graw_ctx = try { std.sys.Fs.read_text("/tmp/blood-live-game.txt")? } catch { _ => "" }
                 let game_ctx = blood_live.poe.context_block(blood_live.poe.parse(graw_ctx))
-                let sys_ctx_final5 = if game_ctx.len() > 0u64 { "${sys_ctx_final4}${game_ctx}" } else { sys_ctx_final4 }
+                let sys_ctx_final5a = if game_ctx.len() > 0u64 { "${sys_ctx_final4}${game_ctx}" } else { sys_ctx_final4 }
+                let susan_ctx = if ch == 3u64 && c.label != "cast click" && c.text.trim().len() >= 8u64 && (c.kind == EV_OWNER || c.kind == EV_COMMENT || c.kind == EV_CHAT || c.kind == EV_VIDEO || c.kind == EV_CALLER) {
+                    let rb = blood_live.brain.susan_research(c.text.clone(), transcript.clone())
+                    if rb.len() > 0u64 { "\n\nSUSAN LIVE WEB RESEARCH — your own live web hunt just now (you are the ONLY host allowed to research the web; other hosts only talk). Use these real results and name the source, never read a URL aloud, never invent numbers or quotes; if the answer is not here, say you cannot confirm yet and will keep digging:\n${rb}" } else { "" }
+                } else { "" }
+                let sys_ctx_final5 = if susan_ctx.len() > 0u64 { "${sys_ctx_final5a}${susan_ctx}" } else { sys_ctx_final5a }
                 let llm_gap = if c.kind == EV_OWNER { LLM_GAP_OWNER_MS } else if c.kind == EV_SCENE { LLM_GAP_SCENE_MS } else { LLM_GAP_TURN_MS }
                 pace_llm(session, llm_gap)
                 let model_raw = if c.kind == EV_LOOK {
@@ -4055,7 +4060,12 @@ pub fn run_live(
                             })
                             let clog = "[cast] clicked ${chosen_name} -> speak next\n"
                             std.sys.Stdio.write_out(clog) catch { _ => () }
-                        } else if cy > 58.0 && cy < 136.0 && cx > 265.0 {
+                        } else if cy > 58.0 && cy < 136.0 && cx > 230.0 && cx < 303.0 {
+                            // SHARE button: raise Chrome's front window so its tab is the shared window.
+                            let share_msg = "share ${i}\n"
+                            std.sys.write_text("/tmp/blood-live-share-cmd", share_msg) catch { _ => () }
+                            std.sys.Stdio.write_out("[share] clicked — bringing Chrome tab to the panel\n") catch { _ => () }
+                        } else if cy > 58.0 && cy < 136.0 && cx > 303.0 {
                             character_ix = if character_ix == 1u64 { 0u64 } else { 1u64 }
                             current_face = 0u64
                             set_character(session, character_ix)

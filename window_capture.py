@@ -29,6 +29,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -153,6 +154,38 @@ def screen_device():
     return m.group(1) if m else None
 
 
+
+SHARE_CMD = Path('/tmp/blood-live-share-cmd')
+
+
+def _share_watcher(stop):
+    """Click SHARE in preview -> bring Chrome's front window forward for capture."""
+    last = None
+    try:
+        if SHARE_CMD.exists():
+            last = SHARE_CMD.stat().st_mtime_ns
+    except Exception:
+        pass
+    while not stop.get('v'):
+        try:
+            if SHARE_CMD.exists():
+                mt = SHARE_CMD.stat().st_mtime_ns
+                if mt != last:
+                    last = mt
+                    script = (
+                        'tell application "Google Chrome"\n'
+                        '  if (count of windows) is 0 then make new window\n'
+                        '  set miniaturized of window 1 to false\n'
+                        '  set index of window 1 to 1\n'
+                        '  activate\n'
+                        'end tell'
+                    )
+                    subprocess.run(['/usr/bin/osascript', '-e', script], capture_output=True, timeout=8)
+                    log('[share] Chrome front window raised for capture')
+        except Exception as e:
+            log(f'[share] error {type(e).__name__}: {str(e)[:80]}')
+        time.sleep(0.25)
+
 def log(msg):
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
@@ -267,6 +300,7 @@ def main():
         stop['v'] = True
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
+    threading.Thread(target=_share_watcher, args=(stop,), daemon=True).start()
 
     if engine == 'avf':
         # ffmpeg's screen input still captures what ScreenCaptureKit refuses:

@@ -624,6 +624,14 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     v.text("miclbl", if s.mic_on { "MIC ON" } else { "MIC OFF" }, ui.StyleId.none())
                 }
                 v.spacer("gap2", .Fill, .Hug)
+                let sharep = v.style(ui.Style {
+                    bg: .Some(gold)
+                    radius: 999.0
+                    pad: ui.Insets.xy(14.0 * s.k, 8.0 * s.k)
+                    font: ui.Font.sized(26.0 * s.k, ui.FACE_BOLD)
+                    color: .Some(col(20u8, 14u8, 0u8))
+                })
+                v.text("sharebtn", "SHARE", sharep)
                 v.text("charlbl", charlbl, chp)
             }
         }
