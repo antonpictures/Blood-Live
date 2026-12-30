@@ -1218,30 +1218,46 @@ fn audio_writer(
     fifo_path: str,
 ) needs { std.sys.Fs, std.tasks.Tasks } {
     defer std.sync.Shared.release_mutex<AudioQ>(move q)
-    let fd_opt: Option<std.os.Fd> = try { Option.Some { value: std.sys.Fs.open(fifo_path, std.sys.OpenHow.WriteOnly)? } } catch { _ => Option.None }
-    let .Some(fd) = fd_opt else { return }
-    let failed = false
-    loop {
-        let chunk = std.sync.Shared.with_mutex<AudioQ, (Vec<u8>, bool)>(q, |mut a: AudioQ| -> (Vec<u8>, bool) {
-            let out = a.bytes.clone()
-            a.bytes.clear()
-            (out, a.closed)
-        })
-        let (data, closed) = chunk
-        if data.len() > 0u64 {
-            let wrote = try { let _ = std.sys.Fs.write_all(fd, data.view_of())?; true } catch { _ => false }
-            if !wrote {
-                failed = true
-                break
+    // A FIFO reader can go away and come back (ffplay restarts, the monitor player
+    // reloads). Instead of exiting on a broken pipe, close the dead fd and reopen
+    // the FIFO — open blocks until a reader is attached again — so the monitor
+    // (headphones + Muse's BlackHole feed) recovers by itself.
+    let alive = true
+    while alive {
+        let fd_opt: Option<std.os.Fd> = try { Option.Some { value: std.sys.Fs.open(fifo_path.clone(), std.sys.OpenHow.WriteOnly)? } } catch { _ => Option.None }
+        let .Some(fd) = fd_opt else {
+            let slept = try { std.tasks.sleep(std.time.millis(100))?; true } catch { _ => false }
+            if !slept { break }
+            continue
+        }
+        loop {
+            let chunk = std.sync.Shared.with_mutex<AudioQ, (Vec<u8>, bool)>(q, |mut a: AudioQ| -> (Vec<u8>, bool) {
+                let out = a.bytes.clone()
+                a.bytes.clear()
+                (out, a.closed)
+            })
+            let (data, closed) = chunk
+            if data.len() > 0u64 {
+                let wrote = try { let _ = std.sys.Fs.write_all(fd, data.view_of())?; true } catch { _ => false }
+                if !wrote {
+                    // reader went away: reopen on the next round (blocks for a reader)
+                    break
+                }
+            } else {
+                if closed {
+                    alive = false
+                    break
+                }
+                let slept = try { std.tasks.sleep(std.time.millis(2))?; true } catch { _ => false }
+                if !slept { alive = false; break }
             }
-        } else {
-            if closed { break }
-            let slept = try { std.tasks.sleep(std.time.millis(2))?; true } catch { _ => false }
+        }
+        std.sys.Fs.close(fd) catch { _ => () }
+        if alive {
+            let slept = try { std.tasks.sleep(std.time.millis(80))?; true } catch { _ => false }
             if !slept { break }
         }
     }
-    let _ = failed
-    std.sys.Fs.close(fd) catch { _ => () }
 }
 
 /// Brain worker: waits for queued viewer comments, asks the local LLM for a reply, synthesizes
