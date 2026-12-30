@@ -55,7 +55,7 @@ pub const JOIN_BURST_MS: u64 = 6000u64
 pub const JOIN_GREET_GAP_FRAMES: u64 = 600u64
 /// Slow the room down: ICEMAN chats every 2 minutes, the rest every 45 seconds.
 pub const ICEMAN_CHATTER_FRAMES: u64 = 3600u64
-pub const CAST_CHATTER_FRAMES: u64 = 1350u64
+pub const CAST_CHATTER_FRAMES: u64 = 450u64
 /// Minimum gap between model calls across both brain workers (throttles 429 storms).
 pub const LLM_GAP_OWNER_MS: u64 = 1400u64
 pub const LLM_GAP_SCENE_MS: u64 = 1800u64
@@ -227,7 +227,7 @@ fn set_character(session: std.sync.Shared<std.sync.Mutex<Session>>, ch: u64) {
 
 fn take_handoff(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Option<Handoff> {
     std.sync.Shared.with_mutex<Session, Option<Handoff>>(session, |mut s: Session| -> Option<Handoff> {
-        if s.handoff_to == 999u64 { return Option.None }
+        if s.handoff_to == 999u64 || s.handoff_to == u64.MAX || s.handoff_to == s.handoff_from { return Option.None }
         let h = Handoff { to: s.handoff_to, from: s.handoff_from, text: s.handoff_text.clone() }
         s.handoff_to = 999u64
         s.handoff_from = 999u64
@@ -1008,33 +1008,35 @@ pub fn addresses_host(text: str, name: str, alias: str) -> bool {
 pub fn cast_target_from_text(text: str, current: u64) -> u64 {
     let low = std.text.lower(text.trim())
     if low.len() == 0u64 { return u64.MAX }
-    let best = u64.MAX
+    // Prefer the LAST direct address: a reply may greet a co-host early ("Ciao back,
+    // Iceman") and hand the mic to someone else at the end ("Susan, beat that.").
+    let best: u64 = 0u64
     let target = u64.MAX
     if current != 1u64 && (addresses_host(text, "benji", "benji brox") || addresses_host(text, "benny", "beni")) {
         let p1 = try { std.text.find(low, "benji")? } catch { _ => u64.MAX }
         let p2 = try { std.text.find(low, "benny")? } catch { _ => u64.MAX }
         let p = if p1 < p2 { p1 } else { p2 }
-        if p < best { best = p; target = 1u64 }
+        if p != u64.MAX && p >= best { best = p; target = 1u64 }
     }
     if current != 0u64 && addresses_host(text, "dario", "amodei") {
         let p = try { std.text.find(low, "dario")? } catch { _ => u64.MAX }
-        if p < best { best = p; target = 0u64 }
+        if p != u64.MAX && p >= best { best = p; target = 0u64 }
     }
     if current != 3u64 && addresses_host(text, "susan", "susan dell") {
         let p = try { std.text.find(low, "susan")? } catch { _ => u64.MAX }
-        if p < best { best = p; target = 3u64 }
+        if p != u64.MAX && p >= best { best = p; target = 3u64 }
     }
     if current != 2u64 && addresses_host(text, "iceman", "ice man") {
         let p1 = try { std.text.find(low, "iceman")? } catch { _ => u64.MAX }
         let p2 = try { std.text.find(low, "ice man")? } catch { _ => u64.MAX }
         let p = if p1 < p2 { p1 } else { p2 }
-        if p < best { best = p; target = 2u64 }
+        if p != u64.MAX && p >= best { best = p; target = 2u64 }
     }
     if current != 5u64 && (addresses_host(text, "bishop", "bishop oracle") || addresses_host(text, "bish", "")) {
         let p1 = try { std.text.find(low, "bishop")? } catch { _ => u64.MAX }
         let p2 = try { std.text.find(low, "bish")? } catch { _ => u64.MAX }
         let p = if p1 < p2 { p1 } else { p2 }
-        if p < best { best = p; target = 5u64 }
+        if p != u64.MAX && p >= best { best = p; target = 5u64 }
     }
     target
 }
@@ -1224,6 +1226,30 @@ pub fn is_brb_command(text: str) -> bool {
 pub fn is_back_command(text: str) -> bool {
     let low = std.text.lower(text.trim())
     for p in ["we're back", "we are back", "back live", "back on air", "resume the show", "resume the stream", "back to the show", "we are live again", "we're live again"] {
+        if std.text.contains(low, p) { return true }
+    }
+    false
+}
+
+/// Owner says he is stepping out / shut it down: end the broadcast instead of
+/// staying live without the human host (avoids platform bans for unattended streams).
+pub fn is_shutdown_command(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    if low.len() == 0u64 { return false }
+    for p in [
+        "shut it down", "shut down the station", "shut down blood live", "shut down blood-live",
+        "end the live", "end live", "end the stream", "stop the stream", "stop streaming",
+        "stop the live", "go offline", "take it offline", "close the station", "kill the stream",
+        "kill the live", "shut the stream", "shut the station",
+        "i'm stepping out", "i am stepping out", "i'm gonna be out", "i am gonna be out",
+        "i'm going to be out", "i am going to be out", "i'll be out", "i will be out",
+        "i'm going out", "i am going out", "i'm heading out", "i am heading out",
+        "i'm leaving", "i am leaving", "i have to go", "i gotta go", "i'm out", "i am out",
+        "i'm gonna step out", "i am gonna step out", "i'm going to step out", "i am going to step out",
+        "gonna step out", "going to step out", "gotta step out", "got to step out",
+        "i've gotta step", "i have to step", "step out for a second", "stepping out for a second",
+        "step out for a bit", "stepping out for a bit", "step out for a minute", "step out for a few",
+    ] {
         if std.text.contains(low, p) { return true }
     }
     false
@@ -1544,7 +1570,7 @@ fn worker(
             } else { 999u64 }
             std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
                 s.outbox.push(Reply { handle: handle_out.clone(), comment: comment_out.clone(), text: said_copy.clone(), pcm: pcm_copy.clone(), face_ix, kind: kind_copy, seq: c.seq, character: ch, mood: mood_now.clone() })
-                if handoff_to != 999u64 {
+                if handoff_to != 999u64 && handoff_to != u64.MAX {
                     s.handoff_to = handoff_to
                     s.handoff_from = ch
                     s.handoff_text = said_copy.clone()
@@ -2203,7 +2229,12 @@ pub fn run_live(
         let reply_playing = false
         let agent_speaking_flag = false
         let video_caption_prev: str = ""
+        let video_pending_caption: str = ""
+        let video_pending_at: u64 = 0u64
         let video_comment_next: u64 = 0u64
+        let video_round_ix: u64 = 0u64
+        let chatter_round_ix: u64 = 0u64
+        let shutdown_requested = false
         let caller_caption_prev: str = ""
         let turn_seq: u64 = 0u64
         let active_seq: u64 = 0u64
@@ -2288,7 +2319,7 @@ pub fn run_live(
         std.sys.Fs.remove(blood_live.winamp.CMD_PATH) catch { _ => () }
         // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
         let mouth_smooth: f32 = 0.0
-        while i < max_frames {
+        while i < max_frames && !shutdown_requested {
             // Let the preview window settle into its restored screen position, then dock
             // the Winamp tools panel beside it.
             if (i == 90u64 || i == 300u64) && tw.is_open() { place_owner_tools() }
@@ -2535,14 +2566,51 @@ pub fn run_live(
                 let vwords = vcap_t.split(" ").len()
                 let v_last = vcap_t.byte(vcap_t.len() - 1u64)
                 let v_done = v_last == 46u8 || v_last == 33u8 || v_last == 63u8
-                let v_pending = first_kind(pending_events, EV_VIDEO)
-                if blood_live.game.live_present() && vwords >= 5u64 && v_done && i >= video_comment_next && !muse_speaking && v_pending >= pending_events.len() {
-                    video_comment_next = i + 420u64
-                    if pending_events.len() >= MAX_PENDING_EVENTS { make_room(mut pending_events) }
-                    pending_events.push(ViewerEvent { kind: EV_VIDEO, handle: "video".clone(), display: "Video".clone(), text: vcap_t.clone(), label: "watching".clone(), count: 0u64, ts_ms: 0u64 })
-                    let vq = "[video] host reaction queued\n"
-                    std.sys.Stdio.write_out(vq) catch { _ => () }
+                if blood_live.game.live_present() && vwords >= 5u64 && v_done {
+                    video_pending_caption = vcap_t.clone()
+                    video_pending_at = i
                 }
+            }
+            // Writers' room video joke-off: wait for a quiet beat, then rotate the opening
+            // turn through the whole cast (ICEMAN -> Dario -> Benji -> Susan -> Bishop),
+            // skipping anyone in the green room. Each host gives one line and challenges a
+            // rival to top it (the cast handoff continues the chain).
+            let v_pending = first_kind(pending_events, EV_VIDEO)
+            if video_pending_caption.len() > 0u64 && i - video_pending_at > 360u64 {
+                video_pending_caption = ""
+            }
+            if video_pending_caption.len() > 0u64 && blood_live.game.live_present() && i >= video_comment_next && !muse_speaking && v_pending >= pending_events.len() && !presenting && !scene_active && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 {
+                let vcap_use = video_pending_caption.clone()
+                video_pending_caption = ""
+                video_comment_next = i + 420u64
+                let cast_seq = [2u64, 0u64, 1u64, 3u64, 5u64]
+                let pick_ix = video_round_ix % 5u64
+                let picked = 2u64
+                let tries: u64 = 0u64
+                while tries < 5u64 {
+                    let cand = cast_seq[pick_ix]
+                    if !in_green_room(green_room.clone(), speaker_name(cand).clone()) {
+                        picked = cand
+                        break
+                    }
+                    pick_ix = (pick_ix + 1u64) % 5u64
+                    tries += 1u64
+                }
+                video_round_ix = (pick_ix + 1u64) % 5u64
+                let vtix = if picked == 2u64 { idle_ix } else if picked == 1u64 { benji_ix } else if picked == 0u64 { dario_ix } else if picked == 3u64 { susan_ix } else if picked == 5u64 { bishop_ix } else { idle_ix }
+                character_ix = valid_packs[vtix].character
+                set_character(session, character_ix)
+                set_show(session, valid_packs[vtix].name.clone())
+                set_voice(session, valid_packs[vtix].voice.clone())
+                benji_live = true
+                app.cohost = true
+                app.link = valid_packs[vtix].link.clone()
+                app.brand = valid_packs[vtix].brand.clone()
+                current_face = 0u64
+                if pending_events.len() >= MAX_PENDING_EVENTS { make_room(mut pending_events) }
+                pending_events.push(ViewerEvent { kind: EV_VIDEO, handle: "video".clone(), display: "Video".clone(), text: vcap_use.clone(), label: "writers room video".clone(), count: 0u64, ts_ms: 0u64 })
+                let vq = "[video] writers' room turn -> ${speaker_name(character_ix)}\n"
+                std.sys.Stdio.write_out(vq) catch { _ => () }
             }
             // Live human caller (TikTok Multi-guest) captions: transcribe the guest line,
             // put it in the transcript and have the active host answer the caller.
@@ -2872,7 +2940,19 @@ pub fn run_live(
                     let chat_link_cmd = is_chat_link_command(aev.text.clone())
                     let chat_say_t = extract_chat_text(aev.text.clone())
                     let ask_joiner_cmd = is_ask_joiner_command(aev.text.clone())
-                    if chat_link_cmd {
+                    let shutdown_cmd = is_shutdown_command(aev.text.clone())
+                    if shutdown_cmd {
+                        shutdown_requested = true
+                        mixer.stop()
+                        awaiting = false
+                        reply_playing = false
+                        pending_events.clear()
+                        cap_chunks = []
+                        cap_total = 0u64
+                        app.caption = "STREAM ENDED"
+                        let sdline = "[shutdown] owner said: ${aev.text}\n"
+                        std.sys.Stdio.write_out(sdline) catch { _ => () }
+                    } else if chat_link_cmd {
                         send_chat_cmd("Dell Datacenter Evasion — free demo: https://antonpictures.itch.io/dell-datacenter-evasion")
                         last_chat_at = i
                         std.sys.Stdio.write_out("[chat] game link queued\n") catch { _ => () }
@@ -3553,7 +3633,7 @@ pub fn run_live(
                 std.sys.Stdio.write_out("[away] owner silent ${AWAY_AFTER_FRAMES / 30u64}s — idle chatter paused, away caption shown\n") catch { _ => () }
             } else if !away_now && away_mode {
                 away_mode = false
-                next_chatter = i + ICEMAN_CHATTER_FRAMES
+                next_chatter = i + CAST_CHATTER_FRAMES
                 std.sys.Stdio.write_out("[away] owner back — room resumes\n") catch { _ => () }
             }
             // Say-hi feedback: the Studio bridge writes the click result; tell George privately.
@@ -3604,7 +3684,33 @@ pub fn run_live(
             // In "just us" idle mode (no presentation running) and while chat is quiet,
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE
             // stays alive and active.
-            if !brb_mode && !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 {
+            if !brb_mode && !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && video_pending_caption.len() == 0u64 {
+                // Writers' room rotation: every host gets the open mic in turn, picking up
+                // the thread from the last line instead of leaving ICEMAN blinking alone.
+                let chat_cast = [0u64, 1u64, 3u64, 5u64, 2u64]
+                let chat_pick = chatter_round_ix % 5u64
+                let chat_picked = 2u64
+                let chat_tries: u64 = 0u64
+                while chat_tries < 5u64 {
+                    let cand = chat_cast[chat_pick]
+                    if !in_green_room(green_room.clone(), speaker_name(cand).clone()) {
+                        chat_picked = cand
+                        break
+                    }
+                    chat_pick = (chat_pick + 1u64) % 5u64
+                    chat_tries += 1u64
+                }
+                chatter_round_ix = (chat_pick + 1u64) % 5u64
+                let ctix = if chat_picked == 2u64 { idle_ix } else if chat_picked == 1u64 { benji_ix } else if chat_picked == 0u64 { dario_ix } else if chat_picked == 3u64 { susan_ix } else if chat_picked == 5u64 { bishop_ix } else { idle_ix }
+                character_ix = valid_packs[ctix].character
+                set_character(session, character_ix)
+                set_show(session, valid_packs[ctix].name.clone())
+                set_voice(session, valid_packs[ctix].voice.clone())
+                benji_live = true
+                app.cohost = true
+                app.link = valid_packs[ctix].link.clone()
+                app.brand = valid_packs[ctix].brand.clone()
+                current_face = 0u64
                 turn_seq += 1u64
                 active_seq = turn_seq
                 let chat_seq = turn_seq
@@ -3614,10 +3720,8 @@ pub fn run_live(
                 awaiting = true
                 awaiting_kind = EV_CHAT
                 hold_until = i + HOLD_FRAMES
-                next_chatter = i + ICEMAN_CHATTER_FRAMES
-                if benji_live { next_chatter = i + CAST_CHATTER_FRAMES }
-                let cline = "[host] idle chatter\n"
-                if benji_live { cline = "[host] ${speaker_name(character_ix)} chatter\n" }
+                next_chatter = i + CAST_CHATTER_FRAMES
+                let cline = "[host] ${speaker_name(character_ix)} chatter (writers' room)\n"
                 std.sys.Stdio.write_out(cline) catch { _ => () }
             }
             // Director preemption: if George speaks while a reply is waiting or playing,

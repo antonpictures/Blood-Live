@@ -832,3 +832,22 @@ test "muse ducking keeps her channel on top of a ducked show" {
     assert blood_live.live.muse_mix_sample(-10000i16, 10000i16) == 8800i16
     assert blood_live.live.MUSE_DUCK_PCT == 12i32
 }
+
+test "shutdown phrases end the stream when the owner steps out" {
+    assert blood_live.live.is_shutdown_command("shut it down right now")
+    assert blood_live.live.is_shutdown_command("I'm going to step out for a second")
+    assert blood_live.live.is_shutdown_command("I'm gonna step out for a second")
+    assert blood_live.live.is_shutdown_command("I've gotta step out, keep this safe")
+    assert blood_live.live.is_shutdown_command("I'm gonna be out")
+    assert blood_live.live.is_shutdown_command("end the stream")
+    assert !blood_live.live.is_shutdown_command("play some music")
+    assert !blood_live.live.is_shutdown_command("keep it rolling")
+}
+
+test "cast handoff picks the addressed co-host, never the current speaker" {
+    assert blood_live.live.cast_target_from_text("Dario, you bringing a joke or just a suit to sell?", 2u64) == 0u64
+    assert blood_live.live.cast_target_from_text("Benji, beat that.", 0u64) == 1u64
+    assert blood_live.live.cast_target_from_text("We are live now welcome everyone", 2u64) == u64.MAX
+    assert blood_live.live.cast_target_from_text("Susan, what do you think?", 2u64) == 3u64
+    assert blood_live.live.cast_target_from_text("Ciao back, Iceman, but that welcome sounded so official. Susan, beat that.", 0u64) == 3u64
+}

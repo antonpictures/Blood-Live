@@ -194,6 +194,37 @@ def cg_window_id(Q, app):
     return best[1]
 
 
+def stop_encoder_gracefully(enc, timeout=3.0):
+    """Close stdin and let ffmpeg finish its last output frame before stopping.
+
+    Killing it mid-frame leaves the fixed-size rawvideo FIFO misaligned for every
+    later frame (the panel image wraps/bends), so a resize must flush cleanly.
+    """
+    if enc is None:
+        return
+    try:
+        if enc.stdin is not None:
+            enc.stdin.close()
+    except Exception:
+        pass
+    try:
+        enc.wait(timeout=timeout)
+        return
+    except Exception:
+        pass
+    try:
+        enc.terminate()
+        enc.wait(timeout=1.0)
+        return
+    except Exception:
+        pass
+    try:
+        enc.kill()
+        enc.wait(timeout=1.0)
+    except Exception:
+        pass
+
+
 def cg_ffmpeg_cmd(pxw, w, h, fps):
     """Raw BGRA rows (padded to pxw) -> 800x520 RGBA panel frames."""
     vf = (f'crop={w}:{h}:0:0,'
@@ -446,19 +477,7 @@ def main():
                 continue
             key = (wid, w, h, bpr)
             if enc is None or enc.poll() is not None or key != enc_key:
-                if enc is not None:
-                    try:
-                        enc.stdin.close()
-                    except Exception:
-                        pass
-                    try:
-                        enc.terminate()
-                        enc.wait(timeout=2)
-                    except Exception:
-                        try:
-                            enc.kill()
-                        except Exception:
-                            pass
+                stop_encoder_gracefully(enc, timeout=3.0)
                 enc = subprocess.Popen(cg_ffmpeg_cmd(pxw, w, h, args.fps),
                                        stdin=subprocess.PIPE, stdout=sink,
                                        stderr=subprocess.PIPE)
@@ -474,11 +493,7 @@ def main():
                 # The stage closed its end (station restart). Reopen the FIFO and
                 # restart the encoder instead of dying — the operator keeps playing.
                 log(f'reader went away after {frames} frames — reopening the panel pipe')
-                try:
-                    enc.terminate()
-                    enc.wait(timeout=3)
-                except Exception:
-                    pass
+                stop_encoder_gracefully(enc, timeout=2.0)
                 try:
                     sink.close()
                 except Exception:

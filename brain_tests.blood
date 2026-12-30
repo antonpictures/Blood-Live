@@ -79,11 +79,11 @@ test "event_turn keeps comments on the fenced viewer turn" {
     assert turn.contains("@bob")
 }
 
-test "event_turn idle prompt is neutral and does not sell" {
+test "event_turn idle prompt is a non-selling writers'-room thread beat" {
     let turn = blood_live.brain.event_turn(7u64, "chat", "station", "", 0u64, "tiktok")
-    assert turn.contains("Do not sell")
-    assert turn.contains("real person")
-    assert turn.contains("reply in the comments")
+    assert turn.contains("Do not pitch or sell")
+    assert turn.contains("writers' room")
+    assert turn.contains("RECENT ON-AIR TRANSCRIPT")
 }
 
 test "fallback_reply greets a joiner warmly by name like a human" {
@@ -111,4 +111,22 @@ test "HUMAN_NOTE tells every host George is human and the cast is AI" {
     let prompt = blood_live.brain.system_prompt_for(2u64, "")
     assert prompt.contains("real human being")
     assert prompt.contains("hosts are AI")
+}
+
+test "event_turn video commentary is a writers'-room joke-off across the cast" {
+    let v = blood_live.brain.event_turn(13u64, "Video", "video", "The robots are coming for our jobs.", 0u64, "tiktok")
+    assert v.contains("WRITERS' ROOM JOKE-OFF")
+    assert v.contains("beat that")
+    assert v.contains("fighting") == false
+    let c = blood_live.brain.event_turn(15u64, "Benji", "cast", "Dario said something weak. Benji, beat that.", 0u64, "tiktok")
+    assert c.contains("joke-off")
+    assert c.contains("beat it")
+}
+
+test "idle chatter keeps the thread and passes the mic in the writers' room" {
+    let t = blood_live.brain.event_turn(7u64, "chat", "station", "", 0u64, "tiktok")
+    assert t.contains("writers' room")
+    assert t.contains("RECENT ON-AIR TRANSCRIPT")
+    assert t.contains("top you")
+    assert !t.contains("wonder aloud about something genuine")
 }
