@@ -44,7 +44,20 @@ def log(msg):
 
 
 
-_TITLE_CACHE = {'t': 0.0, 'v': ''}
+_TITLE_CACHE = {'t': 0.0, 'v': '', 'u': ''}
+
+
+SELF_FLAG = '/tmp/blood-live-video-self'
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def _brand_tokens():
+    try:
+        brand = open(os.path.join(ROOT, 'brand.txt')).read().strip().lower()
+    except Exception:
+        brand = ''
+    words = [w for w in re.split(r'[^a-z]+', brand) if len(w) >= 4 and w not in ('live', 'show', 'station')]
+    return words
 
 
 def chrome_title():
@@ -53,6 +66,7 @@ def chrome_title():
     if now - _TITLE_CACHE['t'] < 5.0:
         return _TITLE_CACHE['v']
     title = ''
+    url = ''
     try:
         r = subprocess.run(
             ['osascript', '-e', 'tell application "Google Chrome" to get title of active tab of front window'],
@@ -62,11 +76,54 @@ def chrome_title():
         title = ''.join(ch for ch in title if ord(ch) < 0x2100).strip()
         if len(title) > 120:
             title = title[:120]
+        try:
+            u = subprocess.run(
+                ['osascript', '-e', 'tell application "Google Chrome" to get URL of active tab of front window'],
+                capture_output=True, text=True, timeout=2)
+            url = (u.stdout or '').strip()
+        except Exception:
+            url = ''
     except Exception:
         title = ''
     _TITLE_CACHE['t'] = now
     _TITLE_CACHE['v'] = title
+    _TITLE_CACHE['u'] = url
     return title
+
+
+def chrome_url():
+    now = time.time()
+    if now - _TITLE_CACHE['t'] >= 5.0:
+        chrome_title()
+    return _TITLE_CACHE.get('u', '')
+
+
+def is_self_content(title, url):
+    """True when Chrome is showing OUR OWN station (YouTube Studio, our live
+    stream, our channel page) — its audio must never be tapped back into the
+    show, or the broadcast hears itself with a delay (echo)."""
+    low_t = (title or '').lower()
+    low_u = (url or '').lower()
+    if 'studio.youtube.com' in low_u or 'studio.youtube.com' in low_t:
+        return True
+    if 'youtube studio' in low_t or 'live streaming' in low_t or 'live control room' in low_t:
+        return True
+    if 'youtube.com/live' in low_u:
+        return True
+    for w in _brand_tokens():
+        if w in low_t:
+            return True
+    return False
+
+
+def write_self_flag(flag):
+    try:
+        tmp = SELF_FLAG + '.tmp'
+        with open(tmp, 'w') as f:
+            f.write('1\n' if flag else '0\n')
+        os.replace(tmp, SELF_FLAG)
+    except Exception:
+        pass
 
 
 def load_model():
@@ -125,6 +182,12 @@ def main():
             if now - last_title_check >= 5.0:
                 last_title_check = now
                 t = chrome_title()
+                u = chrome_url()
+                self_now = is_self_content(t, u)
+                write_self_flag(self_now)
+                if self_now:
+                    cur_title = '__self__'
+                    continue
                 if t and t != cur_title:
                     cur_title = t
                     title_since = now
@@ -189,10 +252,13 @@ def main():
                                 text = transcribe(model, utter)
                                 if text:
                                     title = chrome_title()
-                                    if title:
-                                        text = '[Video on screen: ' + title + '] ' + text
-                                    write_caption(text)
-                                    log(f"caption ({len(utter)/30.0:.1f}s): {text[:140]}")
+                                    if is_self_content(title, chrome_url()):
+                                        text = ''
+                                    if text:
+                                        if title:
+                                            text = '[Video on screen: ' + title + '] ' + text
+                                        write_caption(text)
+                                        log(f"caption ({len(utter)/30.0:.1f}s): {text[:140]}")
                             except Exception as ex:
                                 log(f"transcribe err {type(ex).__name__}: {ex}")
                         in_speech = False

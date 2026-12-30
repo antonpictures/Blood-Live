@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 SPEAKING = Path('/tmp/blood-live-host-speaking')
+VIDEO_SELF = Path('/tmp/blood-live-video-self')
 VIDEO_HOLD = Path('/tmp/blood-live-video-hold')
 STATE = Path('/tmp/blood-live-watch-control-state.json')
 LOG = Path('/tmp/blood-live-watch-control.log')
@@ -134,6 +135,13 @@ def speaking():
         return False
 
 
+def self_content():
+    try:
+        return VIDEO_SELF.read_text().strip() == '1'
+    except Exception:
+        return False
+
+
 def video_hold():
     # The station holds the video paused from the moment it picks a video-comment
     # turn (while the host thinks and its voice is synthesized) until the comment
@@ -151,7 +159,7 @@ def main():
     save([])
     while True:
         try:
-            sp = speaking() or video_hold()
+            sp = (speaking() or video_hold()) and not self_content()
             if sp:
                 quiet_since = None
                 if not paused:

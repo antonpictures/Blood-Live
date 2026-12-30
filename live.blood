@@ -2567,7 +2567,12 @@ pub fn run_live(
             }
             // YouTube / video audio captions: let the cast follow what is playing
             // and occasionally react on their own (watch-together commentary).
-            let vcap_raw = try { std.sys.Fs.read_text("/tmp/blood-live-video-caption.txt")? } catch { _ => "" }
+            // Never feed our own station back into the show: when Chrome is showing
+            // our own YouTube Studio / live stream (video_caption.py sets the self
+            // flag), ignore its audio captions and do not mix its tapped audio.
+            let vself_raw = try { std.sys.Fs.read_text("/tmp/blood-live-video-self")? } catch { _ => "" }
+            let vself_on = vself_raw.trim() == "1"
+            let vcap_raw = if vself_on { "" } else { try { std.sys.Fs.read_text("/tmp/blood-live-video-caption.txt")? } catch { _ => "" } }
             let vcap_t = vcap_raw.trim()
             if vcap_t.len() > 0u64 && vcap_t != video_caption_prev {
                 video_caption_prev = vcap_t.clone()
@@ -4724,7 +4729,7 @@ pub fn run_live(
             // Game audio (Path of Exile 2) tapped from the app itself by bin/gametap:
             // it goes to the stream, never to the local monitor (George hears the game
             // directly), so no echo and no second copy with delay.
-            let gaudio_on = try { std.sys.Fs.read_text("/tmp/blood-live-game-audio.on")? } catch { _ => "" }
+            let gaudio_on = if vself_on { "" } else { try { std.sys.Fs.read_text("/tmp/blood-live-game-audio.on")? } catch { _ => "" } }
             if gaudio_on.len() > 0u64 {
                 let g_opt: Option<Vec<u8>> = try {
                     let gb = std.sys.Fs.read("/tmp/blood-live-game-chunk.pcm")?
