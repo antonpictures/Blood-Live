@@ -1890,7 +1890,6 @@ pub fn run_live(
     if tw.is_open() {
         tw.set_visible(true)
         let _ = tw.set_window_level(ui.WindowLevel.Floating)
-        place_owner_tools()
         std.sys.Stdio.write_out("live: winamp owner tools window open\n") catch { _ => () }
     }
     let tw_events: Vec<ui.engine.HostEvent> = Vec.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
@@ -2277,6 +2276,9 @@ pub fn run_live(
         // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
         let mouth_smooth: f32 = 0.0
         while i < max_frames {
+            // Let the preview window settle into its restored screen position, then dock
+            // the Winamp tools panel beside it.
+            if i == 90u64 && tw.is_open() { place_owner_tools() }
             // Winamp remote command from ICEMAN's hidden reply tag (written by the worker).
             let wcmd_raw = try { std.sys.Fs.read_text(blood_live.winamp.CMD_PATH)? } catch { _ => "" }
             if wcmd_raw.trim().len() > 0u64 {
