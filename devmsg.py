@@ -35,9 +35,9 @@ HOSTS = ('iceman', 'ice man', 'benji', 'dario', 'susan', 'bishop', 'muse', 'glim
 def send_say(text, tag, to='Susan'):
     named = any(h in text.lower() for h in HOSTS)
     if to and not named:
-        line = f"{to}, from the {tag.lower()} (coding desk), tell George and chat: {text}"
+        line = f"{to}, message from the {tag.lower()} coding desk: {text}"
     else:
-        line = f"From the {tag.lower()}, tell George and chat: {text}"
+        line = f"Message from the {tag.lower()} coding desk: {text}"
     ts = int(time.time() * 1000)
     with open(EVENTS, 'a') as f:
         f.write(f"{ts}|adminvoice|{OWNER}|{line}\n")

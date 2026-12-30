@@ -42,6 +42,8 @@ STOP = {
     'asking', 'give', 'gives', 'gave', 'give', 'need', 'needs', 'want', 'wants',
     'because', 'cause', 'gonna', 'wanna', 'gotta', 'here', 'there', 'then', 'than',
     'really', 'actually', 'basically', 'thing', 'things', 'stuff', 'something',
+    'message', 'messages', 'coding', 'code', 'room', 'desk', 'desk:', 'from', 'via',
+    'hey', 'susan,', 'george,', 'cannot', 'see', "can't", 'app', 'apps',
 }
 
 
@@ -183,6 +185,34 @@ def main():
     lines = raw.splitlines()
     focus = lines[0].strip() if lines else ''
     context = ' '.join(lines[1:]).strip() if len(lines) > 1 else ''
+    # Strip the coding-desk routing prefix: "Susan, message from the CODING ROOM coding desk: ..."
+    focus = re.sub(r'^.*?(?:coding desk|coding room)\s*:\s*', '', focus, flags=re.I)
+    focus = re.sub(r'^(?:susan|george)[,;:\s]+', '', focus, flags=re.I).strip()
+    low = focus.lower()
+    # Only hunt the web for news/research asks — not for ordinary room commands
+    # like "I cannot see the app."
+    research_keys = (
+        'news', 'research', 'headline', 'paper', 'study', 'report', 'story', 'article',
+        'source', 'details', 'detail', 'samsung', 'model', 'weights', 'compression',
+        'latest', 'update', 'discovered', 'found a', 'found way', 'announced', 'tell me more',
+        'what else', 'dig', 'look up', 'lookup', 'search', 'google', 'internet', 'web',
+        'true', 'really', 'confirm', 'fact', 'facts', 'happened', 'ceo', 'company',
+        'companies', 'market', 'stock', 'billion', 'million', 'ai ', 'technology', 'tech',
+        'breakthrough', 'researching', 'rumor', 'rumour', 'claim', 'claims', 'verify',
+    )
+    negative = ('cannot see', "can't see", 'do you see', 'can you see', 'where are you',
+                'are you there', 'hear me', 'what do you need', 'look at the', 'share the',
+                'click the', 'on the screen', 'on screen')
+    if any(x in low for x in negative) and not any(k in low for k in research_keys):
+        focus = ''
+    wants = any(k in low for k in research_keys) or ('?' in low and len(low.split()) >= 4)
+    if not focus or not wants:
+        try:
+            open(OUT_PATH, 'w').write('')
+        except Exception:
+            pass
+        log(f'skip (not a research ask) focus="{focus[:80]}"')
+        return 0
     query = build_query(focus, context)
     if not query:
         query = re.sub(r'\W+', ' ', focus).strip()[:120]
