@@ -35,11 +35,12 @@ test "mouth_overlay returns none when the mouth is closed" {
 }
 
 test "face_count matches uploaded expression sets" {
-    assert blood_live.stage.face_count(1u64) == 10u64
     assert blood_live.stage.face_count(0u64) == 12u64
-    assert blood_live.stage.face_count(3u64) == 11u64
-    assert blood_live.stage.face_count(2u64) == 1u64
-    assert blood_live.stage.face_count(5u64) == 1u64
+    assert blood_live.stage.face_count(1u64) == 12u64
+    assert blood_live.stage.face_count(2u64) == 12u64
+    assert blood_live.stage.face_count(3u64) == 12u64
+    assert blood_live.stage.face_count(5u64) == 12u64
+    assert blood_live.stage.face_count(4u64) == 0u64
 }
 
 test "card_wave is a smooth -1..1 cycle with soft peaks" {

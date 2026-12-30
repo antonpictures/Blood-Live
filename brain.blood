@@ -592,51 +592,17 @@ fn contains_ci(text: str, lower: str, upper: str) -> bool {
     try { let _ = text.find(upper)?; true } catch { _ => false }
 }
  
-/// Expression photos per character (feelings in photos):
-/// DARIO (0, assets/fx/george_0..11): 0 neutral, 1 warm smile, 2 happy, 3 laughing,
-///   4 curious, 5 excited, 6 serious, 7 thinking, 8 surprised, 9 empathetic,
-///   10 playful, 11 confused/skeptical.
-/// BENJI (1, assets/fx/dario_0..9): 0 neutral, 1 surprised, 2 playful, 3 warm,
-///   4 happy, 5 laughing, 6 curious, 7 excited, 8 serious, 9 empathetic.
-/// ICEMAN (2, iceman_0): single card.
-/// SUSAN (3, susan_0..10): 0 neutral, 1 warm smile, 2 happy, 3 laughing, 4 curious,
-///   5 excited, 6 serious, 7 playful, 8 surprised, 9 empathetic, 10 thinking/skeptical.
-/// BISHOP (5, bishop_0): single card.
+/// Expression photos per host — the full dozen, same order for every cast
+/// member (0..11): 0 neutral, 1 warm smile, 2 happy, 3 laughing, 4 curious,
+/// 5 excited, 6 serious, 7 thinking, 8 surprised, 9 empathetic, 10 playful,
+/// 11 confused/skeptical. File prefixes: 0 DARIO george_*, 1 BENJI dario_*,
+/// 2 ICEMAN iceman_*, 3 SUSAN susan_*, 5 BISHOP bishop_*.
 ///
-/// Map a scene/beat mood to the matching expression photo. Returns 0 for the
-/// single-card characters and for unknown moods (safe default).
+/// Map a scene/beat mood to the matching expression index.
 pub fn face_for_mood(character: u64, mood: str) -> u64 {
+    if character != 0u64 && character != 1u64 && character != 2u64 && character != 3u64 && character != 5u64 { return 0u64 }
     let m = std.text.lower(mood.trim())
     if m.len() == 0u64 || m == "neutral" { return 0u64 }
-    if character == 2u64 || character == 5u64 { return 0u64 }
-    if character == 3u64 {
-        // Susan (11 expressions)
-        if m == "love" || m == "empathetic" { return 9u64 }
-        if m == "warm" { return 1u64 }
-        if m == "happy" || m == "welcome" { return 2u64 }
-        if m == "funny" { return 3u64 }
-        if m == "curious" { return 4u64 }
-        if m == "excited" || m == "hype" { return 5u64 }
-        if m == "serious" || m == "science" { return 6u64 }
-        if m == "playful" { return 7u64 }
-        if m == "surprised" { return 8u64 }
-        if m == "thinking" || m == "debate" { return 10u64 }
-        return 1u64
-    }
-    if character == 1u64 {
-        // Benji (10 expressions)
-        if m == "love" || m == "empathetic" { return 9u64 }
-        if m == "warm" { return 3u64 }
-        if m == "happy" || m == "welcome" { return 4u64 }
-        if m == "funny" { return 5u64 }
-        if m == "curious" || m == "thinking" { return 6u64 }
-        if m == "excited" || m == "hype" { return 7u64 }
-        if m == "serious" || m == "science" || m == "debate" { return 8u64 }
-        if m == "playful" { return 2u64 }
-        if m == "surprised" { return 1u64 }
-        return 3u64
-    }
-    // Dario (12 expressions)
     if m == "love" || m == "empathetic" { return 9u64 }
     if m == "warm" { return 1u64 }
     if m == "happy" || m == "welcome" { return 2u64 }
@@ -647,76 +613,14 @@ pub fn face_for_mood(character: u64, mood: str) -> u64 {
     if m == "science" || m == "thinking" { return 7u64 }
     if m == "surprised" { return 8u64 }
     if m == "playful" { return 10u64 }
-    if m == "debate" { return 11u64 }
-    return 1u64
+    if m == "debate" || m == "confused" || m == "skeptical" { return 11u64 }
+    1u64
 }
 
 /// Expression cutout from the reply's own feeling words. Returns u64.MAX when the
 /// text carries no explicit emotion (so the caller can fall back to scene mood).
 pub fn emotion_face(character: u64, text: str) -> u64 {
-    if character == 5u64 {
-        return u64.MAX
-    }
-    if character == 3u64 {
-        // Susan: 0 neutral, 1 warm smile, 2 happy, 3 laughing, 4 curious, 5 excited,
-        // 6 serious, 7 playful, 8 surprised, 9 empathetic, 10 thinking/skeptical.
-        if contains_ci(text, "sorry", "Sorry") || contains_ci(text, "apolog", "Apolog") || contains_ci(text, "understand", "Understand") || contains_ci(text, "care", "Care") {
-            return 9u64
-        }
-        if contains_ci(text, "laugh", "Laugh") || contains_ci(text, "haha", "Haha") {
-            return 3u64
-        }
-        if contains_ci(text, "serious", "Serious") {
-            return 6u64
-        }
-        if contains_ci(text, "excited", "Excited") || contains_ci(text, "amazing", "Amazing") || contains_ci(text, "can't wait", "Can't wait") {
-            return 5u64
-        }
-        if contains_ci(text, "playful", "Playful") || contains_ci(text, "tease", "Tease") || contains_ci(text, "kidding", "Kidding") {
-            return 7u64
-        }
-        if contains_ci(text, "think", "Think") || contains_ci(text, "wonder", "Wonder") || contains_ci(text, "hmm", "Hmm") {
-            return 10u64
-        }
-        if contains_ci(text, "wow", "Wow") || contains_ci(text, "really?", "Really?") || contains_ci(text, "surpris", "Surpris") {
-            return 8u64
-        }
-        if contains_ci(text, "joke", "Joke") || contains_ci(text, "funny", "Funny") {
-            return 3u64
-        }
-        if contains_ci(text, "great", "Great") || contains_ci(text, "thank", "Thank") || contains_ci(text, "welcome", "Welcome") || contains_ci(text, "love", "Love") || contains_ci(text, "happy", "Happy") || contains_ci(text, "glad", "Glad") || contains_ci(text, "awesome", "Awesome") {
-            return 2u64
-        }
-        if contains_ci(text, "?", "?") { return 4u64 }
-        return u64.MAX
-    }
-    if character == 1u64 {
-        // Benji (10 expressions)
-        if contains_ci(text, "?", "?") { return 6u64 }
-        if contains_ci(text, "laugh", "Laugh") || contains_ci(text, "joke", "Joke") || contains_ci(text, "funny", "Funny") || contains_ci(text, "haha", "Haha") {
-            return 5u64
-        }
-        if contains_ci(text, "sorry", "Sorry") || contains_ci(text, "apolog", "Apolog") {
-            return 9u64
-        }
-        if contains_ci(text, "serious", "Serious") {
-            return 8u64
-        }
-        if contains_ci(text, "playful", "Playful") || contains_ci(text, "kidding", "Kidding") || contains_ci(text, "tease", "Tease") {
-            return 2u64
-        }
-        if contains_ci(text, "wow", "Wow") || contains_ci(text, "really?", "Really?") || contains_ci(text, "surpris", "Surpris") || contains_ci(text, "wait", "Wait") {
-            return 1u64
-        }
-        if contains_ci(text, "excited", "Excited") || contains_ci(text, "amazing", "Amazing") || contains_ci(text, "can't wait", "Can't wait") {
-            return 7u64
-        }
-        if contains_ci(text, "great", "Great") || contains_ci(text, "thank", "Thank") || contains_ci(text, "welcome", "Welcome") || contains_ci(text, "love", "Love") || contains_ci(text, "happy", "Happy") || contains_ci(text, "glad", "Glad") || contains_ci(text, "awesome", "Awesome") {
-            return 4u64
-        }
-        return u64.MAX
-    }
-    // Dario (12 expressions)
+    if character != 0u64 && character != 1u64 && character != 2u64 && character != 3u64 && character != 5u64 { return u64.MAX }
     if contains_ci(text, "sorry", "Sorry") || contains_ci(text, "apolog", "Apolog") {
         return 9u64
     }
@@ -750,14 +654,11 @@ pub fn emotion_face(character: u64, text: str) -> u64 {
     u64.MAX
 }
 
-/// Pick an expression cutout from the reply's feeling for the active character,
-/// falling back to each character's warm default.
+/// Pick an expression cutout from the reply's feeling for the active host,
+/// falling back to the warm smile default for every cast member.
 pub fn pick_face_for(character: u64, text: str) -> u64 {
     let e = emotion_face(character, text)
     if e != u64.MAX { return e }
-    if character == 3u64 { return 1u64 }
-    if character == 1u64 { return 3u64 }
-    if character == 2u64 || character == 5u64 { return 0u64 }
     1u64
 }
 

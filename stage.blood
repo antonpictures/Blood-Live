@@ -92,7 +92,7 @@ pub struct OnAir {
     pub cast_fade_alpha: f32 = 0.0f32
 }
 
-/// Uploaded Dario face expression variants (transparent cutouts).
+/// Uploaded host face expression variants (transparent cutouts).
 @derive(Copy)
 pub struct FaceImages {
     pub e0: ui.ImageId
@@ -124,8 +124,10 @@ pub fn face_at(f: FaceImages, ix: u64) -> ui.ImageId {
     f.e11
 }
 
+/// The full dozen expression frames for every cast member (0 neutral …
+/// 10 playful, 11 confused/skeptical); kept as a function so callers stay generic.
 pub fn face_count(character: u64) -> u64 {
-    if character == 1u64 { 10u64 } else if character == 2u64 { 1u64 } else if character == 5u64 { 1u64 } else if character == 3u64 { 11u64 } else { 12u64 }
+    if character == 0u64 || character == 1u64 || character == 2u64 || character == 3u64 || character == 5u64 { 12u64 } else { 0u64 }
 }
 
 /// Pre-baked mouth overlays for every expression, one set per openness level
@@ -272,8 +274,20 @@ pub fn upload_blink(mut sh: ui.Window, character: u64) -> ui.ImageId needs { ui.
 
 pub fn upload_faces(mut sh: ui.Window, character: u64) -> FaceImages needs { ui.WindowHost, std.sys.Fs } fails { std.sys.IoError } {
     if character == 2u64 {
-        let i0 = upload_face(mut sh, "assets/fx/iceman_0.rgba")?
-        return FaceImages { e0: i0, e1: i0, e2: i0, e3: i0, e4: i0, e5: i0, e6: i0, e7: i0, e8: i0, e9: i0, e10: i0, e11: i0 }
+        return FaceImages {
+            e0: upload_face(mut sh, "assets/fx/iceman_0.rgba")?
+            e1: upload_face(mut sh, "assets/fx/iceman_1.rgba")?
+            e2: upload_face(mut sh, "assets/fx/iceman_2.rgba")?
+            e3: upload_face(mut sh, "assets/fx/iceman_3.rgba")?
+            e4: upload_face(mut sh, "assets/fx/iceman_4.rgba")?
+            e5: upload_face(mut sh, "assets/fx/iceman_5.rgba")?
+            e6: upload_face(mut sh, "assets/fx/iceman_6.rgba")?
+            e7: upload_face(mut sh, "assets/fx/iceman_7.rgba")?
+            e8: upload_face(mut sh, "assets/fx/iceman_8.rgba")?
+            e9: upload_face(mut sh, "assets/fx/iceman_9.rgba")?
+            e10: upload_face(mut sh, "assets/fx/iceman_10.rgba")?
+            e11: upload_face(mut sh, "assets/fx/iceman_11.rgba")?
+        }
     }
     if character == 1u64 {
         return FaceImages {
@@ -292,8 +306,20 @@ pub fn upload_faces(mut sh: ui.Window, character: u64) -> FaceImages needs { ui.
         }
     }
     if character == 5u64 {
-        let b0 = upload_face(mut sh, "assets/fx/bishop_0.rgba")?
-        return FaceImages { e0: b0, e1: b0, e2: b0, e3: b0, e4: b0, e5: b0, e6: b0, e7: b0, e8: b0, e9: b0, e10: b0, e11: b0 }
+        return FaceImages {
+            e0: upload_face(mut sh, "assets/fx/bishop_0.rgba")?
+            e1: upload_face(mut sh, "assets/fx/bishop_1.rgba")?
+            e2: upload_face(mut sh, "assets/fx/bishop_2.rgba")?
+            e3: upload_face(mut sh, "assets/fx/bishop_3.rgba")?
+            e4: upload_face(mut sh, "assets/fx/bishop_4.rgba")?
+            e5: upload_face(mut sh, "assets/fx/bishop_5.rgba")?
+            e6: upload_face(mut sh, "assets/fx/bishop_6.rgba")?
+            e7: upload_face(mut sh, "assets/fx/bishop_7.rgba")?
+            e8: upload_face(mut sh, "assets/fx/bishop_8.rgba")?
+            e9: upload_face(mut sh, "assets/fx/bishop_9.rgba")?
+            e10: upload_face(mut sh, "assets/fx/bishop_10.rgba")?
+            e11: upload_face(mut sh, "assets/fx/bishop_11.rgba")?
+        }
     }
     if character == 3u64 {
         return FaceImages {
@@ -328,69 +354,13 @@ pub fn upload_faces(mut sh: ui.Window, character: u64) -> FaceImages needs { ui.
 }
 
 pub fn upload_mouths(mut sh: ui.Window, character: u64) -> MouthImages needs { ui.WindowHost, std.sys.Fs } fails { std.sys.IoError } {
-    // ICEMAN has no mouth overlays yet: his card keeps the still.
-    if character == 2u64 { return none_mouths() }
-    if character == 5u64 {
-        // BISHOP: single neutral face (bishop_0), three speaking levels.
-        let s0 = upload_face(mut sh, "assets/mouth/bishop_0_1.rgba")?
-        let m0 = upload_face(mut sh, "assets/mouth/bishop_0_2.rgba")?
-        let w0 = upload_face(mut sh, "assets/mouth/bishop_0_3.rgba")?
-        return MouthImages {
-            small: FaceImages { e0: s0, e1: s0, e2: s0, e3: s0, e4: s0, e5: s0, e6: s0, e7: s0, e8: s0, e9: s0, e10: s0, e11: s0 }
-            mid: FaceImages { e0: m0, e1: m0, e2: m0, e3: m0, e4: m0, e5: m0, e6: m0, e7: m0, e8: m0, e9: m0, e10: m0, e11: m0 }
-            wide: FaceImages { e0: w0, e1: w0, e2: w0, e3: w0, e4: w0, e5: w0, e6: w0, e7: w0, e8: w0, e9: w0, e10: w0, e11: w0 }
-        }
-    }
-    if character == 3u64 {
-        // SUSAN: open-mouth levels derived from her own expression frames. The
-        // already-open expressions (2 happy, 3 laughing, 4 curious, 5 excited,
-        // 7 playful, 8 surprised) keep their own generated mouths (none here);
-        // the closed-mouth ones (0, 1, 6, 9, 10) get the three speaking levels.
-        let s = FaceImages {
-            e0: upload_face(mut sh, "assets/mouth/susan_0_1.rgba")?
-            e1: upload_face(mut sh, "assets/mouth/susan_1_1.rgba")?
-            e2: ui.ImageId.none()
-            e3: ui.ImageId.none()
-            e4: ui.ImageId.none()
-            e5: ui.ImageId.none()
-            e6: upload_face(mut sh, "assets/mouth/susan_6_1.rgba")?
-            e7: ui.ImageId.none()
-            e8: ui.ImageId.none()
-            e9: upload_face(mut sh, "assets/mouth/susan_9_1.rgba")?
-            e10: upload_face(mut sh, "assets/mouth/susan_10_1.rgba")?
-            e11: upload_face(mut sh, "assets/mouth/susan_0_1.rgba")?
-        }
-        let m = FaceImages {
-            e0: upload_face(mut sh, "assets/mouth/susan_0_2.rgba")?
-            e1: upload_face(mut sh, "assets/mouth/susan_1_2.rgba")?
-            e2: ui.ImageId.none()
-            e3: ui.ImageId.none()
-            e4: ui.ImageId.none()
-            e5: ui.ImageId.none()
-            e6: upload_face(mut sh, "assets/mouth/susan_6_2.rgba")?
-            e7: ui.ImageId.none()
-            e8: ui.ImageId.none()
-            e9: upload_face(mut sh, "assets/mouth/susan_9_2.rgba")?
-            e10: upload_face(mut sh, "assets/mouth/susan_10_2.rgba")?
-            e11: upload_face(mut sh, "assets/mouth/susan_0_2.rgba")?
-        }
-        let wd = FaceImages {
-            e0: upload_face(mut sh, "assets/mouth/susan_0_3.rgba")?
-            e1: upload_face(mut sh, "assets/mouth/susan_1_3.rgba")?
-            e2: ui.ImageId.none()
-            e3: ui.ImageId.none()
-            e4: ui.ImageId.none()
-            e5: ui.ImageId.none()
-            e6: upload_face(mut sh, "assets/mouth/susan_6_3.rgba")?
-            e7: ui.ImageId.none()
-            e8: ui.ImageId.none()
-            e9: upload_face(mut sh, "assets/mouth/susan_9_3.rgba")?
-            e10: upload_face(mut sh, "assets/mouth/susan_10_3.rgba")?
-            e11: upload_face(mut sh, "assets/mouth/susan_0_3.rgba")?
-        }
-        return MouthImages { small: s, mid: m, wide: wd }
-    }
+    // Overlays only where the expression's own generated mouth is closed
+    // (3 speaking levels per closed expression, derived from the host's own
+    // open-mouth frames); an open-mouth expression keeps its own mouth and
+    // maps to `ui.ImageId.none()`.
+    // Character ids: 0 DARIO (george_*), 1 BENJI (dario_*), 2 ICEMAN, 3 SUSAN, 5 BISHOP.
     if character == 1u64 {
+        // dario
         let s = FaceImages {
             e0: upload_face(mut sh, "assets/mouth/dario_0_1.rgba")?
             e1: upload_face(mut sh, "assets/mouth/dario_1_1.rgba")?
@@ -402,8 +372,8 @@ pub fn upload_mouths(mut sh: ui.Window, character: u64) -> MouthImages needs { u
             e7: upload_face(mut sh, "assets/mouth/dario_7_1.rgba")?
             e8: upload_face(mut sh, "assets/mouth/dario_8_1.rgba")?
             e9: upload_face(mut sh, "assets/mouth/dario_9_1.rgba")?
-            e10: upload_face(mut sh, "assets/mouth/dario_0_1.rgba")?
-            e11: upload_face(mut sh, "assets/mouth/dario_1_1.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/dario_10_1.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/dario_11_1.rgba")?
         }
         let m = FaceImages {
             e0: upload_face(mut sh, "assets/mouth/dario_0_2.rgba")?
@@ -416,8 +386,8 @@ pub fn upload_mouths(mut sh: ui.Window, character: u64) -> MouthImages needs { u
             e7: upload_face(mut sh, "assets/mouth/dario_7_2.rgba")?
             e8: upload_face(mut sh, "assets/mouth/dario_8_2.rgba")?
             e9: upload_face(mut sh, "assets/mouth/dario_9_2.rgba")?
-            e10: upload_face(mut sh, "assets/mouth/dario_0_2.rgba")?
-            e11: upload_face(mut sh, "assets/mouth/dario_1_2.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/dario_10_2.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/dario_11_2.rgba")?
         }
         let wd = FaceImages {
             e0: upload_face(mut sh, "assets/mouth/dario_0_3.rgba")?
@@ -430,54 +400,191 @@ pub fn upload_mouths(mut sh: ui.Window, character: u64) -> MouthImages needs { u
             e7: upload_face(mut sh, "assets/mouth/dario_7_3.rgba")?
             e8: upload_face(mut sh, "assets/mouth/dario_8_3.rgba")?
             e9: upload_face(mut sh, "assets/mouth/dario_9_3.rgba")?
-            e10: upload_face(mut sh, "assets/mouth/dario_0_3.rgba")?
-            e11: upload_face(mut sh, "assets/mouth/dario_1_3.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/dario_10_3.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/dario_11_3.rgba")?
+        }
+        return MouthImages { small: s, mid: m, wide: wd }
+    } else if character == 2u64 {
+        // iceman
+        let s = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/iceman_0_1.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/iceman_1_1.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/iceman_6_1.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/iceman_7_1.rgba")?
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/iceman_9_1.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/iceman_10_1.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/iceman_11_1.rgba")?
+        }
+        let m = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/iceman_0_2.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/iceman_1_2.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/iceman_6_2.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/iceman_7_2.rgba")?
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/iceman_9_2.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/iceman_10_2.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/iceman_11_2.rgba")?
+        }
+        let wd = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/iceman_0_3.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/iceman_1_3.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/iceman_6_3.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/iceman_7_3.rgba")?
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/iceman_9_3.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/iceman_10_3.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/iceman_11_3.rgba")?
+        }
+        return MouthImages { small: s, mid: m, wide: wd }
+    } else if character == 3u64 {
+        // susan
+        let s = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/susan_0_1.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/susan_1_1.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/susan_6_1.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/susan_7_1.rgba")?
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/susan_9_1.rgba")?
+            e10: ui.ImageId.none()
+            e11: upload_face(mut sh, "assets/mouth/susan_11_1.rgba")?
+        }
+        let m = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/susan_0_2.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/susan_1_2.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/susan_6_2.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/susan_7_2.rgba")?
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/susan_9_2.rgba")?
+            e10: ui.ImageId.none()
+            e11: upload_face(mut sh, "assets/mouth/susan_11_2.rgba")?
+        }
+        let wd = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/susan_0_3.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/susan_1_3.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/susan_6_3.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/susan_7_3.rgba")?
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/susan_9_3.rgba")?
+            e10: ui.ImageId.none()
+            e11: upload_face(mut sh, "assets/mouth/susan_11_3.rgba")?
+        }
+        return MouthImages { small: s, mid: m, wide: wd }
+    } else if character == 5u64 {
+        // bishop
+        let s = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/bishop_0_1.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/bishop_1_1.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/bishop_6_1.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/bishop_7_1.rgba")?
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/bishop_9_1.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/bishop_10_1.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/bishop_11_1.rgba")?
+        }
+        let m = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/bishop_0_2.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/bishop_1_2.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/bishop_6_2.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/bishop_7_2.rgba")?
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/bishop_9_2.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/bishop_10_2.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/bishop_11_2.rgba")?
+        }
+        let wd = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/bishop_0_3.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/bishop_1_3.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/bishop_6_3.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/bishop_7_3.rgba")?
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/bishop_9_3.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/bishop_10_3.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/bishop_11_3.rgba")?
+        }
+        return MouthImages { small: s, mid: m, wide: wd }
+    } else {
+        // george
+        let s = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/george_0_1.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/george_1_1.rgba")?
+            e2: upload_face(mut sh, "assets/mouth/george_2_1.rgba")?
+            e3: upload_face(mut sh, "assets/mouth/george_3_1.rgba")?
+            e4: upload_face(mut sh, "assets/mouth/george_4_1.rgba")?
+            e5: upload_face(mut sh, "assets/mouth/george_5_1.rgba")?
+            e6: upload_face(mut sh, "assets/mouth/george_6_1.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/george_7_1.rgba")?
+            e8: upload_face(mut sh, "assets/mouth/george_8_1.rgba")?
+            e9: upload_face(mut sh, "assets/mouth/george_9_1.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/george_10_1.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/george_11_1.rgba")?
+        }
+        let m = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/george_0_2.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/george_1_2.rgba")?
+            e2: upload_face(mut sh, "assets/mouth/george_2_2.rgba")?
+            e3: upload_face(mut sh, "assets/mouth/george_3_2.rgba")?
+            e4: upload_face(mut sh, "assets/mouth/george_4_2.rgba")?
+            e5: upload_face(mut sh, "assets/mouth/george_5_2.rgba")?
+            e6: upload_face(mut sh, "assets/mouth/george_6_2.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/george_7_2.rgba")?
+            e8: upload_face(mut sh, "assets/mouth/george_8_2.rgba")?
+            e9: upload_face(mut sh, "assets/mouth/george_9_2.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/george_10_2.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/george_11_2.rgba")?
+        }
+        let wd = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/george_0_3.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/george_1_3.rgba")?
+            e2: upload_face(mut sh, "assets/mouth/george_2_3.rgba")?
+            e3: upload_face(mut sh, "assets/mouth/george_3_3.rgba")?
+            e4: upload_face(mut sh, "assets/mouth/george_4_3.rgba")?
+            e5: upload_face(mut sh, "assets/mouth/george_5_3.rgba")?
+            e6: upload_face(mut sh, "assets/mouth/george_6_3.rgba")?
+            e7: upload_face(mut sh, "assets/mouth/george_7_3.rgba")?
+            e8: upload_face(mut sh, "assets/mouth/george_8_3.rgba")?
+            e9: upload_face(mut sh, "assets/mouth/george_9_3.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/george_10_3.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/george_11_3.rgba")?
         }
         return MouthImages { small: s, mid: m, wide: wd }
     }
-    let s = FaceImages {
-        e0: upload_face(mut sh, "assets/mouth/george_0_1.rgba")?
-        e1: upload_face(mut sh, "assets/mouth/george_1_1.rgba")?
-        e2: upload_face(mut sh, "assets/mouth/george_2_1.rgba")?
-        e3: upload_face(mut sh, "assets/mouth/george_3_1.rgba")?
-        e4: upload_face(mut sh, "assets/mouth/george_4_1.rgba")?
-        e5: upload_face(mut sh, "assets/mouth/george_5_1.rgba")?
-        e6: upload_face(mut sh, "assets/mouth/george_6_1.rgba")?
-        e7: upload_face(mut sh, "assets/mouth/george_7_1.rgba")?
-        e8: upload_face(mut sh, "assets/mouth/george_8_1.rgba")?
-        e9: upload_face(mut sh, "assets/mouth/george_9_1.rgba")?
-        e10: upload_face(mut sh, "assets/mouth/george_10_1.rgba")?
-        e11: upload_face(mut sh, "assets/mouth/george_11_1.rgba")?
-    }
-    let m = FaceImages {
-        e0: upload_face(mut sh, "assets/mouth/george_0_2.rgba")?
-        e1: upload_face(mut sh, "assets/mouth/george_1_2.rgba")?
-        e2: upload_face(mut sh, "assets/mouth/george_2_2.rgba")?
-        e3: upload_face(mut sh, "assets/mouth/george_3_2.rgba")?
-        e4: upload_face(mut sh, "assets/mouth/george_4_2.rgba")?
-        e5: upload_face(mut sh, "assets/mouth/george_5_2.rgba")?
-        e6: upload_face(mut sh, "assets/mouth/george_6_2.rgba")?
-        e7: upload_face(mut sh, "assets/mouth/george_7_2.rgba")?
-        e8: upload_face(mut sh, "assets/mouth/george_8_2.rgba")?
-        e9: upload_face(mut sh, "assets/mouth/george_9_2.rgba")?
-        e10: upload_face(mut sh, "assets/mouth/george_10_2.rgba")?
-        e11: upload_face(mut sh, "assets/mouth/george_11_2.rgba")?
-    }
-    let wd = FaceImages {
-        e0: upload_face(mut sh, "assets/mouth/george_0_3.rgba")?
-        e1: upload_face(mut sh, "assets/mouth/george_1_3.rgba")?
-        e2: upload_face(mut sh, "assets/mouth/george_2_3.rgba")?
-        e3: upload_face(mut sh, "assets/mouth/george_3_3.rgba")?
-        e4: upload_face(mut sh, "assets/mouth/george_4_3.rgba")?
-        e5: upload_face(mut sh, "assets/mouth/george_5_3.rgba")?
-        e6: upload_face(mut sh, "assets/mouth/george_6_3.rgba")?
-        e7: upload_face(mut sh, "assets/mouth/george_7_3.rgba")?
-        e8: upload_face(mut sh, "assets/mouth/george_8_3.rgba")?
-        e9: upload_face(mut sh, "assets/mouth/george_9_3.rgba")?
-        e10: upload_face(mut sh, "assets/mouth/george_10_3.rgba")?
-        e11: upload_face(mut sh, "assets/mouth/george_11_3.rgba")?
-    }
-    MouthImages { small: s, mid: m, wide: wd }
 }
 
 fn col(r: u8, g: u8, b: u8) -> ui.Color {
@@ -1093,10 +1200,12 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 })
                 let none_id = ui.ImageId.none()
                 v.row("castrow", ui.Box { w: .Fill, h: .Hug, gap: 12.0 * s.k, align: .Center, justify: .Center }) { mut v =>
-                    // ICEMAN (2) — one face, so his blink frame works in any state.
+                    // ICEMAN (2) — blinking on his resting frame only (an expression
+                    // frame has its own eyes/mouth, so no neutral blink over it).
                     let ic_act = s.active_host == 2u64
+                    let ic_blink = if ic_act { none_id } else { s.cast_iceman_blink }
                     let ic_mouth = if ic_act { s.mouth } else { none_id }
-                    draw_cast_card(mut v, "i", "ICEMAN", ic_act, spk, s.cast_iceman, s.cast_iceman_blink, ic_mouth, none_id, 0.0f32, 0u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
+                    draw_cast_card(mut v, "i", "ICEMAN", ic_act, spk, s.cast_iceman, ic_blink, ic_mouth, none_id, 0.0f32, 0u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
                     // DARIO (0) — expression + mouth + crossfade while active.
                     let da_act = s.active_host == 0u64
                     let da_blink = if da_act { none_id } else { s.cast_dario_blink }
@@ -1118,10 +1227,11 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     let be_fade = if be_act { s.cast_fade } else { none_id }
                     let be_alpha = if be_act { s.cast_fade_alpha } else { 0.0f32 }
                     draw_cast_card(mut v, "b", "BENJI", be_act, spk, s.cast_benji, be_blink, be_mouth, be_fade, be_alpha, 3u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
-                    // BISHOP (5) — one face, like ICEMAN.
+                    // BISHOP (5) — like ICEMAN: blink on the resting frame only.
                     let bi_act = s.active_host == 5u64
+                    let bi_blink = if bi_act { none_id } else { s.cast_bishop_blink }
                     let bi_mouth = if bi_act { s.mouth } else { none_id }
-                    draw_cast_card(mut v, "p", "BISHOP", bi_act, spk, s.cast_bishop, s.cast_bishop_blink, bi_mouth, none_id, 0.0f32, 4u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
+                    draw_cast_card(mut v, "p", "BISHOP", bi_act, spk, s.cast_bishop, bi_blink, bi_mouth, none_id, 0.0f32, 4u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
                 }
             }
         }

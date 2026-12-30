@@ -77,10 +77,11 @@ test "show_clip_path is per-show and uses the same clip hash as the cache" {
 
 test "clip_face uses explicit faces in range and falls back to text" {
     assert blood_live.pitch.clip_face(1u64, 4u64, "hello") == 4u64
-    // Index 10 is out of range for Dario (10 faces): falls back to text picking.
-    let fallback = blood_live.pitch.clip_face(1u64, 10u64, "Is that a question?")
+    assert blood_live.pitch.clip_face(1u64, 11u64, "hello") == 11u64
+    // Index 12 is out of range for the twelve-face casts: falls back to text picking.
+    let fallback = blood_live.pitch.clip_face(1u64, 12u64, "Is that a question?")
     assert fallback == blood_live.brain.pick_face_for(1u64, "Is that a question?")
-    assert fallback < 10u64
+    assert fallback < 12u64
 }
 
 test "mixer interrupt cuts the current clip and plays the new one" {

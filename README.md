@@ -455,11 +455,13 @@ are special and added separately when the WhatsApp caller bridge is wired.
 
 Expression photos follow the feeling: `pick_face_for_scene(character, reply_text, mood)` in
 `brain.blood` uses explicit emotion words in the reply first, then the scene/beat mood
-(`face_for_mood`), then the character's warm default. DARIO has 12 expression photos
-(`assets/fx/george_0..11.rgba`), BENJI 10 (`dario_0..9.rgba`), SUSAN 11
-(`susan_0..10.rgba`); ICEMAN and BISHOP are single cards. The real Muse has no local host
-card — she speaks through the bridge (`MUSE · VIA BRIDGE`). See `CAST-RIG.md` for the
-blink frames, mouth overlays and emotion crossfade.
+(`face_for_mood`), then the character's warm default. Every host now has the full dozen
+expression frames in the same order (0 neutral, 1 warm smile, 2 happy, 3 laughing,
+4 curious, 5 excited, 6 serious, 7 thinking, 8 surprised, 9 empathetic, 10 playful,
+11 confused/skeptical): DARIO `assets/fx/george_0..11.rgba`, BENJI `dario_0..11.rgba`,
+ICEMAN `iceman_0..11.rgba`, SUSAN `susan_0..11.rgba`, BISHOP `bishop_0..11.rgba`. The
+real Muse has no local host card — she speaks through the bridge (`MUSE · VIA BRIDGE`).
+See `CAST-RIG.md` for the blink frames, mouth overlays and emotion crossfade.
 
 Operator commands (admin chat / owner voice):
 

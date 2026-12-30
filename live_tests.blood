@@ -129,8 +129,13 @@ test "fake Muse hosts are not cast members" {
     assert blood_live.live.parse_scene_dna("scene dna muse glimmer iceman two").len() == 2u64
 }
 
-test "bishop guest has one face card" {
-    assert blood_live.stage.face_count(5u64) == 1u64
+test "every cast member has the full dozen faces" {
+    assert blood_live.stage.face_count(0u64) == 12u64
+    assert blood_live.stage.face_count(1u64) == 12u64
+    assert blood_live.stage.face_count(2u64) == 12u64
+    assert blood_live.stage.face_count(3u64) == 12u64
+    assert blood_live.stage.face_count(5u64) == 12u64
+    assert blood_live.stage.face_count(4u64) == 0u64 // removed fake Muse host
 }
 
 test "parse_golive reads announce, music and caption lines" {
@@ -190,9 +195,9 @@ test "green room keeps characters without deleting them" {
 }
 
 test "cast face cards map only the five real hosts" {
-    assert blood_live.stage.face_count(5u64) == 1u64
-    assert blood_live.brain.pick_face_for_scene(5u64, "Hello there.", "science") == 0u64
-    assert blood_live.brain.face_for_mood(5u64, "love") == 0u64
+    assert blood_live.stage.face_count(5u64) == 12u64
+    assert blood_live.brain.pick_face_for_scene(5u64, "Hello there.", "science") == 7u64
+    assert blood_live.brain.face_for_mood(5u64, "love") == 9u64
     assert blood_live.live.host_code(2u64) == "ICEMAN"
     assert blood_live.live.host_code(5u64) == "BISHOP"
 }
@@ -236,27 +241,49 @@ test "pick_unseen_scene skips the last 3 played scenes" {
     assert blood_live.live.pick_unseen_scene(defs.clone(), 4u64, hist.clone()) == 3u64
 }
 
-test "face_for_mood picks the right photo index per character" {
+test "face_for_mood picks the canonical expression for every cast member" {
+    // Same dozen for all five hosts: neutral 0, warm 1, happy 2, laughing 3,
+    // curious 4, excited 5, serious 6, thinking 7, surprised 8, empathetic 9,
+    // playful 10, confused/skeptical 11.
     assert blood_live.brain.face_for_mood(0u64, "playful") == 10u64
     assert blood_live.brain.face_for_mood(0u64, "debate") == 11u64
-    assert blood_live.brain.face_for_mood(1u64, "playful") == 2u64
-    assert blood_live.brain.face_for_mood(1u64, "serious") == 8u64
+    assert blood_live.brain.face_for_mood(1u64, "playful") == 10u64
+    assert blood_live.brain.face_for_mood(1u64, "serious") == 6u64
+    assert blood_live.brain.face_for_mood(2u64, "love") == 9u64
+    assert blood_live.brain.face_for_mood(2u64, "thinking") == 7u64
     assert blood_live.brain.face_for_mood(3u64, "love") == 9u64
     assert blood_live.brain.face_for_mood(3u64, "funny") == 3u64
-    assert blood_live.brain.face_for_mood(2u64, "love") == 0u64
-    assert blood_live.brain.face_for_mood(5u64, "science") == 0u64
+    assert blood_live.brain.face_for_mood(5u64, "science") == 7u64
+    assert blood_live.brain.face_for_mood(5u64, "surprised") == 8u64
+    assert blood_live.brain.face_for_mood(5u64, "neutral") == 0u64
+    assert blood_live.brain.face_for_mood(5u64, "whatever") == 1u64
+    assert blood_live.brain.face_for_mood(4u64, "love") == 0u64 // not a cast id
+}
+
+test "emotion_face picks the twelve-host expressions from feeling words" {
+    assert blood_live.brain.emotion_face(2u64, "Haha that is funny") == 3u64
+    assert blood_live.brain.emotion_face(2u64, "Wow, really?") == 8u64
+    assert blood_live.brain.emotion_face(2u64, "I think so, hmm") == 7u64
+    assert blood_live.brain.emotion_face(5u64, "I am not sure about that") == 11u64
+    assert blood_live.brain.emotion_face(5u64, "Great, thank you!") == 2u64
+    assert blood_live.brain.emotion_face(5u64, "Sorry about that") == 9u64
+    assert blood_live.brain.emotion_face(3u64, "Just a playful tease") == 10u64
+    assert blood_live.brain.emotion_face(5u64, "Hello there.") == u64.MAX
+    assert blood_live.brain.emotion_face(4u64, "Haha funny") == u64.MAX // not a cast id
 }
 
 test "pick_face_for_scene prefers reply emotion, then mood, then default" {
     // Explicit emotion in the reply wins over the scene mood.
     assert blood_live.brain.pick_face_for_scene(3u64, "Haha that is so funny!", "serious") == 3u64
-    // No emotion words -> scene mood decides the photo.
-    assert blood_live.brain.pick_face_for_scene(1u64, "The ledger is green.", "playful") == 2u64
+    // No emotion words -> scene mood decides the photo (same dozen for every host).
+    assert blood_live.brain.pick_face_for_scene(1u64, "The ledger is green.", "playful") == 10u64
     assert blood_live.brain.pick_face_for_scene(0u64, "The ledger is green.", "science") == 7u64
     assert blood_live.brain.pick_face_for_scene(3u64, "The ledger is green.", "love") == 9u64
-    // Neutral/empty mood -> character default.
+    assert blood_live.brain.pick_face_for_scene(5u64, "The ledger is green.", "surprised") == 8u64
+    // Neutral/empty mood -> warm default for every host.
     assert blood_live.brain.pick_face_for_scene(3u64, "The ledger is green.", "") == 1u64
-    assert blood_live.brain.pick_face_for_scene(2u64, "The ledger is green.", "love") == 0u64
+    assert blood_live.brain.pick_face_for_scene(2u64, "The ledger is green.", "love") == 9u64
+    assert blood_live.brain.pick_face_for_scene(5u64, "The ledger is green.", "") == 1u64
 }
 
 test "scene DNA: parse, encode, stitch, reshape and mention numbers" {
