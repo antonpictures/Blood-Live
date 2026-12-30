@@ -895,3 +895,10 @@ test "video commentary prompt reads the rolling transcript and demands a context
     assert v.contains("ACTUALLY talking about")
     assert v.contains("video is PAUSED")
 }
+
+test "repeat question dedupe catches the human repeating a question during clone delay" {
+    assert blood_live.live.is_repeat_question("What do you think about the dog?", "What do you think about the dog")
+    assert blood_live.live.is_repeat_question("Can you hear me now?", "Can you hear me now? Can you hear me?")
+    assert !blood_live.live.is_repeat_question("What do you think about the dog?", "Benji what did you eat for lunch")
+    assert !blood_live.live.is_repeat_question("", "hello there")
+}

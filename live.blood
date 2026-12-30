@@ -1885,6 +1885,41 @@ fn place_owner_tools() needs { std.sys.Process } {
     let _ = try { std.sys.Process.run(cmd)?; true } catch { _ => false }
 }
 
+fn repeat_words(x: str) -> Vec<str> {
+    let t = std.text.lower(x.clone())
+    let chars = [".", ",", "?", "!", "\"", "'", ":", ";", "-", "—", "(", ")"]
+    for c in chars { t = std.text.replace(t, c, " ") }
+    let words: Vec<str> = []
+    for w in t.split(" ") {
+        let ww = w.trim()
+        if ww.len() > 2u64 {
+            let low_w = std.text.lower(ww.clone())
+            let stop = ["the", "and", "you", "can", "are", "this", "that", "with", "for", "have", "was", "were", "but", "not", "don", "did", "does", "what", "why", "how", "who", "about", "from", "they", "them", "your", "our", "his", "her", "its", "one", "two", "all", "out", "now", "just", "like"]
+            let skip = false
+            for sw in stop { if low_w == sw { skip = true } }
+            if !skip { words.push(low_w) }
+        }
+    }
+    words
+}
+
+/// True when two spoken lines are essentially the same question/statement (the
+/// human repeated it because the clone-voice answer took a while and they could
+/// not tell it was heard). Compares significant words; ignores filler words.
+pub fn is_repeat_question(a: str, b: str) -> bool {
+    let wa = repeat_words(a.clone())
+    let wb = repeat_words(b.clone())
+    if wa.len() == 0u64 || wb.len() == 0u64 { return false }
+    let n = if wa.len() < wb.len() { wa.len() } else { wb.len() }
+    let hits: u64 = 0u64
+    for x in wa {
+        for y in wb {
+            if x == y { hits += 1u64 }
+        }
+    }
+    hits.saturating_mul(10u64) >= n.saturating_mul(7u64)
+}
+
 pub fn run_live(
     max_frames: u64,
     target: str,
@@ -2214,6 +2249,8 @@ pub fn run_live(
         let green_room = parse_green_room(green_raw)
         let event_hold_until: u64 = 0u64
         let last_owner_at: u64 = 0u64
+        let last_owner_text: str = ""
+        let last_owner_repeat_until: u64 = 0u64
         let away_mode = false
         let brb_mode = false
         // Whisper director: quiet-room reminder timing (4 min without viewer activity).
@@ -3522,11 +3559,23 @@ pub fn run_live(
                                 }
                             }
                             if owner_keep {
-                                pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
                                 last_owner_at = i
-                                // Relax: wait ~2s after George's latest words
-                                // before the room answers.
-                                event_hold_until = i + 90u64
+                                // Delay duplicate: the human says the same thing twice waiting for
+                                // the slow clone voice; drop the repeat so the host does not answer
+                                // the same question twice in a row.
+                                let dup_owner = i < last_owner_repeat_until && blood_live.live.is_repeat_question(aev.text.clone(), last_owner_text.clone())
+                                if dup_owner {
+                                    std.sys.Stdio.write_out("[owner] repeat question ignored (delay duplicate)\n") catch { _ => () }
+                                } else {
+                                    pending_events.push(ViewerEvent { kind: EV_OWNER, handle: aev.handle.clone(), display: "George", text: aev.text.clone(), label: "", count: 0u64, ts_ms: aev.ts_ms })
+                                    // Relax: wait ~2s after George's latest words
+                                    // before the room answers.
+                                    event_hold_until = i + 90u64
+                                    if aev.text.trim().len() >= 4u64 {
+                                        last_owner_text = aev.text.clone()
+                                        last_owner_repeat_until = i + 1500u64
+                                    }
+                                }
                             } else {
                                 std.sys.Stdio.write_out("[video] ignored unaddressed room speech while video is playing\n") catch { _ => () }
                             }
