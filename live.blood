@@ -2049,6 +2049,9 @@ pub fn run_live(
     let (sfx_on, sfx_secs) = parse_sfx_cfg(sfx_raw)
     let bit_auto_at: u64 = 0u64
     let bit_auto_ix: u64 = 0u64
+    // Benji's eating habit: occasional chew/crunch/slurp/smack layered under his turns.
+    let benji_eat_at: u64 = 0u64
+    let benji_eat_ix: u64 = 0u64
     let cue_q = std.sync.Shared.new_mutex<CueQ>(CueQ { items: [] })
     let whisper_q = std.sync.Shared.new_mutex<WhisperBuf>(WhisperBuf { queue: [] })
     let tts_path = "/tmp/blood-live-tts.wav"
@@ -2191,6 +2194,12 @@ pub fn run_live(
         let flash_label: str = ""
         // Fred Norris-style sound drops: trigger word -> short clip mixed over the audio.
         let bit_defs = blood_live.bits.load()
+        let benji_eat_clips = [
+            "bits/benji_eating/chew_soft.wav",
+            "bits/benji_eating/chew_crunch.wav",
+            "bits/benji_eating/slurp.wav",
+            "bits/benji_eating/gum_smack.wav",
+        ]
         let bit_pcm: Vec<i16> = []
         let bit_pos: u64 = 0u64
         let bit_cd: u64 = 0u64
@@ -2461,6 +2470,22 @@ pub fn run_live(
                 awaiting = false
                 reply_playing = true
                 hold_until = i + HOLD_FRAMES
+                // Benji snacks at the mic: occasionally lay a chew/crunch/slurp/smack
+                // under his reply. Other hosts react in character (annoyed/teasing).
+                if sfx_on && r.character == 1u64 && bit_pos >= bit_pcm.len() && i >= benji_eat_at && !presenting && !away_mode {
+                    let eat_path = benji_eat_clips[benji_eat_ix % benji_eat_clips.len()]
+                    let eat_pcm = blood_live.bits.load_pcm(eat_path.clone())
+                    if eat_pcm.len() > 0u64 {
+                        bit_pcm = eat_pcm
+                        bit_pos = 0u64
+                        benji_eat_ix += 1u64
+                        benji_eat_at = i + 780u64
+                        let eline = "[bit] Benji eating <- ${eat_path}\n"
+                        std.sys.Stdio.write_out(eline) catch { _ => () }
+                    } else {
+                        benji_eat_at = i + 300u64
+                    }
+                }
                 // Big flashing username banner for every special viewer action (join,
                 // comment, like, follow, share, gift) and whenever ICEMAN names a viewer.
                 // It stays up for the whole spoken reply, not just a few seconds.
