@@ -18,6 +18,7 @@ CDP only: Studio is started by STATION with --remote-debugging-port=9222.
 """
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -174,6 +175,43 @@ QUICK_SEND = r"""
 """
 
 
+
+MULTI_AVAILABLE = r"""
+(() => {
+  const out = [];
+  const btns = [...document.querySelectorAll('button,[role=button]')];
+  for (const b of btns) {
+    const label = (b.innerText || '').trim();
+    if (!/^(Invite|Accept|Accept guest|Allow)$/i.test(label)) continue;
+    const cls = String(b.className || '');
+    if (/tabItem/i.test(cls) || b.disabled) continue;
+    const r = b.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) continue;
+    let row = b.parentElement, name = '';
+    for (let i = 0; i < 5 && row; i++) {
+      const t = (row.innerText || '').split('\n').map(x => x.trim()).filter(Boolean);
+      const other = t.find(x => !/^(Invite|Accept|Accept guest|Allow|Refresh|History|Settings|Introduction|Disconnect all|Manage guests|No guest requests yet|Invite viewers or friends to join LIVE as guests\.)$/i.test(x));
+      if (other && other.length > 1) { name = other.slice(0, 80); break; }
+      row = row.parentElement;
+    }
+    b.click();
+    out.push(name || label);
+  }
+  return JSON.stringify({clicked: out});
+})()
+"""
+
+MULTI_REFRESH = r"""
+(() => {
+  const btn = [...document.querySelectorAll('button,[role=button]')].find(b => (b.innerText || '').trim() === 'Refresh');
+  if (!btn) return JSON.stringify({refreshed: false});
+  const r = btn.getBoundingClientRect();
+  if (!(r.width > 0 && r.height > 0)) return JSON.stringify({refreshed: false});
+  btn.click();
+  return JSON.stringify({refreshed: true});
+})()
+"""
+
 def log(msg):
     try:
         with open(LOG, 'a') as f:
@@ -191,6 +229,81 @@ def studio_tab():
         if 'main/index.html' in (t.get('url') or ''):
             return t
     return None
+
+
+def popup_tab():
+    """The Multi-guest LIVE popup window target, if it is open."""
+    try:
+        tabs = json.load(urllib.request.urlopen('http://127.0.0.1:9222/json/list', timeout=3))
+    except Exception:
+        return None
+    for t in tabs:
+        if 'html/popup/index.html' in (t.get('url') or ''):
+            return t
+    return None
+
+
+def open_multiguest(ws):
+    """Open TikTok Studio's Multi-guest LIVE popup if it is not already open."""
+    if popup_tab():
+        return True
+    js = r"""
+    (() => {
+      const el = [...document.querySelectorAll('span')].find(e => (e.innerText || '').trim() === 'Multi-guest');
+      if (!el) return 'no-multi-guest-button';
+      const item = el.closest('.tool-item-mW0BTL') || el.parentElement.parentElement;
+      item.click();
+      return 'clicked-multi-guest';
+    })()
+    """
+    res = eval_js(ws, js, mid=90)
+    if res == 'clicked-multi-guest':
+        time.sleep(0.8)
+    return res
+
+
+def manage_multiguest(main_ws=None):
+    """Keep Multi-guest popup open, refresh its guest list, and invite everyone listed."""
+    opened = ''
+    if not popup_tab() and main_ws is not None:
+        opened = open_multiguest(main_ws)
+        time.sleep(1.0)
+    tab = popup_tab()
+    if not tab:
+        if opened:
+            log(f'multi-guest: {opened}')
+        return
+    try:
+        pws = websocket.create_connection(tab['webSocketDebuggerUrl'], timeout=8, suppress_origin=True)
+        try:
+            txt = eval_js(pws, "(document.body.innerText||'').slice(0,1200)", mid=91) or ''
+            res = eval_js(pws, MULTI_AVAILABLE, mid=92) or '{}'
+            try:
+                clicked = json.loads(res).get('clicked', [])
+            except Exception:
+                clicked = []
+            if clicked:
+                log(f'multi-guest invited: {clicked}')
+            if 'No viewers or friends to invite' in txt:
+                # periodic refresh so a newly-arrived viewer/friend becomes invitable
+                now = time.time()
+                if now - getattr(manage_multiguest, '_last_refresh', 0) > 10:
+                    pws.send(json.dumps({'id': 93, 'method': 'Runtime.evaluate',
+                                         'params': {'expression': MULTI_REFRESH, 'returnByValue': True}}))
+                    manage_multiguest._last_refresh = now
+            elif 'No guest requests yet' in txt:
+                now = time.time()
+                if now - getattr(manage_multiguest, '_last_refresh', 0) > 15:
+                    pws.send(json.dumps({'id': 93, 'method': 'Runtime.evaluate',
+                                         'params': {'expression': MULTI_REFRESH, 'returnByValue': True}}))
+                    manage_multiguest._last_refresh = now
+        finally:
+            try:
+                pws.close()
+            except Exception:
+                pass
+    except Exception as e:
+        log(f'multi-guest manage error: {type(e).__name__}')
 
 
 def eval_js(ws, expr, mid=1):
@@ -258,6 +371,26 @@ def sweep(once=False):
                 actions = []
             log(f"cleaned: {st} -> {actions}")
         closed = close_live_modal_targets()
+        # Auto co-host: if a Co-host panel asks for Quick invites, send it once.
+        if os.environ.get('BLOOD_AUTO_COHOST', '1') != '0':
+            try:
+                ch_raw = eval_js(ws, COHOST_STATE, mid=6) or '{}'
+                ch = json.loads(ch_raw)
+                if ch.get('panel') and not ch.get('connecting') and not ch.get('connected'):
+                    last = getattr(sweep, '_cohost_sent', 0)
+                    if time.time() - last > 20:
+                        sent = json.loads(eval_js(ws, QUICK_SEND, mid=7) or '{}')
+                        if sent.get('sent'):
+                            sweep._cohost_sent = time.time()
+                            log('cohost quick-invite sent')
+            except Exception:
+                pass
+        # Keep TikTok's native Multi-guest LIVE panel open and invite anyone shown.
+        if os.environ.get('BLOOD_AUTO_MULTIGUEST', '1') != '0':
+            try:
+                manage_multiguest(ws)
+            except Exception as e:
+                log(f'multi-guest error: {type(e).__name__}')
         if once:
             print(json.dumps({'state': st, 'actions': actions, 'modal_windows_closed': closed}, indent=2))
         return True
