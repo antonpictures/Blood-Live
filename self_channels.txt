@@ -1,0 +1,7 @@
+# Handles / names that belong to THIS station. Any Chrome tab matching one of
+# these (or the brand words in brand.txt) is never captured back into the show —
+# its video is muted/paused automatically so the station never hears itself.
+georgeanton
+igeorgeanton
+antonpictures
+blood live

@@ -52,12 +52,85 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
 def _brand_tokens():
+    words = []
     try:
         brand = open(os.path.join(ROOT, 'brand.txt')).read().strip().lower()
+        words += [w for w in re.split(r'[^a-z]+', brand) if len(w) >= 4 and w not in ('live', 'show', 'station')]
     except Exception:
-        brand = ''
-    words = [w for w in re.split(r'[^a-z]+', brand) if len(w) >= 4 and w not in ('live', 'show', 'station')]
+        pass
+    try:
+        for line in open(os.path.join(ROOT, 'self_channels.txt')):
+            w = line.strip().lower()
+            if w and not w.startswith('#'):
+                words.append(w)
+    except Exception:
+        pass
     return words
+
+
+def _quote_as(s):
+    return s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', ' ')
+
+
+MUTE_JS = "(function(){var v=document.querySelectorAll('video,audio');var n=0;for(var i=0;i<v.length;i++){try{var m=v[i];if(!m.paused||!m.muted){n++;m.muted=true;if(!m.paused)m.pause();}}catch(e){}}return ''+n;})()"
+
+
+def mute_self_tabs():
+    """Pause + mute any Chrome tab that is OUR OWN station (active or background).
+    Chrome audio is tapped per-process, so an own-live tab playing in the
+    background would be re-broadcast with delay = echo. Returns (any_self_tab,
+    active_tab_is_self)."""
+    script = """tell application "Google Chrome"
+  set out to ""
+  if (count of windows) is 0 then return ""
+  set wi to 0
+  repeat with w in windows
+    set wi to wi + 1
+    set ti to 0
+    repeat with t in tabs of w
+      set ti to ti + 1
+      try
+        set out to out & wi & "|" & ti & "|" & (title of t) & "|" & (URL of t) & linefeed
+      end try
+    end repeat
+  end repeat
+  return out
+end tell"""
+    any_self = False
+    active_self = False
+    try:
+        r = subprocess.run(['osascript', '-e', script], capture_output=True, text=True, timeout=4)
+        rows = r.stdout.splitlines()
+    except Exception:
+        rows = []
+    for line in rows:
+        parts = line.split('|', 3)
+        if len(parts) < 4:
+            continue
+        wi, ti, title, url = parts[0].strip(), parts[1].strip(), parts[2].strip(), parts[3].strip()
+        if is_self_content(title, url):
+            any_self = True
+            if wi == '1' and ti == str(active_tab_index()):
+                active_self = True
+            # mute the media inside that tab (AppleScript JS needs the tab ref)
+            js = _quote_as(MUTE_JS)
+            try:
+                subprocess.run(['osascript', '-e',
+                    f'tell application "Google Chrome" to execute tab {ti} of window {wi} javascript "{js}"'],
+                    capture_output=True, text=True, timeout=3)
+            except Exception:
+                pass
+    return any_self, active_self
+
+
+def active_tab_index():
+    try:
+        r = subprocess.run(['osascript', '-e',
+            'tell application "Google Chrome" to get index of active tab of front window'],
+            capture_output=True, text=True, timeout=2)
+        return int((r.stdout or '0').strip() or 0)
+    except Exception:
+        return 0
 
 
 def chrome_title():
@@ -183,8 +256,11 @@ def main():
                 last_title_check = now
                 t = chrome_title()
                 u = chrome_url()
-                self_now = is_self_content(t, u)
+                any_self, active_self = mute_self_tabs()
+                self_now = active_self or is_self_content(t, u)
                 write_self_flag(self_now)
+                if any_self:
+                    log('muted own station tab(s); active_self=' + str(self_now))
                 if self_now:
                     cur_title = '__self__'
                     continue
