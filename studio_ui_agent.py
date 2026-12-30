@@ -260,6 +260,18 @@ def popup_tab():
     return None
 
 
+def cohost_tab():
+    """The Co-host invite/join popup window target (popupMulti)."""
+    try:
+        tabs = json.load(urllib.request.urlopen('http://127.0.0.1:9222/json/list', timeout=3))
+    except Exception:
+        return None
+    for t in tabs:
+        if 'popupMulti/index.html' in (t.get('url') or ''):
+            return t
+    return None
+
+
 def open_multiguest(ws):
     """Open TikTok Studio's Multi-guest LIVE popup if it is not already open."""
     if popup_tab():
@@ -373,42 +385,56 @@ COHOST_JOIN_STATE = r"""
 """
 
 
-def join_cohost(ws, loops=8):
-    """TikTok Studio join flow: Tools -> Co-host, then click every visible Join
-    button on creators who are co-hosting, scrolling the list for more."""
+def join_cohost(ws, loops=10):
+    """TikTok Studio join flow: Tools -> Co-host (main window), then in the
+    Co-host popup window (popupMulti) click every visible Join button on
+    creators who are co-hosting, scrolling for more. The main window's DOM
+    does not contain the Co-host buttons — the popup does."""
     joined = []
-    # 1. make sure the Co-host panel is open (click the Tools button if not)
-    try:
-        st = json.loads(eval_js(ws, COHOST_JOIN_STATE, mid=80) or '{}')
-    except Exception:
-        st = {}
-    if not st.get('panel'):
+    names_clicked = set()
+    # make sure the Co-host window exists (click the Tools button if not)
+    if not cohost_tab():
         _ui_click(ws, 'Co-host')
         time.sleep(1.2)
-    for _ in range(loops):
+    tab = cohost_tab()
+    if not tab:
+        log('co-host join: no Co-host popup window found')
+        print(json.dumps({'cohost_joined': []}))
+        return []
+    pws = websocket.create_connection(tab['webSocketDebuggerUrl'], timeout=10, suppress_origin=True)
+    try:
+        for _ in range(loops):
+            try:
+                res = eval_js(pws, COHOST_JOIN, mid=81) or '{}'
+                got = json.loads(res).get('joined', [])
+            except Exception:
+                got = []
+            fresh = []
+            for g in got:
+                if g not in names_clicked:
+                    names_clicked.add(g)
+                    fresh.append(g)
+            if fresh:
+                joined += fresh
+                time.sleep(0.8)
+            sc = eval_js(pws, COHOST_SCROLL, mid=82) or '{}'
+            try:
+                more = json.loads(sc).get('scrolled', False)
+            except Exception:
+                more = False
+            if not got and not more:
+                break
+            time.sleep(0.4)
+    finally:
         try:
-            res = eval_js(ws, COHOST_JOIN, mid=81) or '{}'
-            got = json.loads(res).get('joined', [])
+            pws.close()
         except Exception:
-            got = []
-        fresh = [g for g in got if g not in joined]
-        if got:
-            joined += fresh
-            time.sleep(0.8)
-        sc = eval_js(ws, COHOST_SCROLL, mid=82) or '{}'
-        try:
-            more = json.loads(sc).get('scrolled', False)
-        except Exception:
-            more = False
-        if not got and not more:
-            break
-        time.sleep(0.4)
+            pass
     if joined:
         log(f'co-host joined: {joined}')
-        print(json.dumps({'cohost_joined': joined}))
     else:
         log('co-host join: no Join buttons found')
-        print(json.dumps({'cohost_joined': []}))
+    print(json.dumps({'cohost_joined': joined}))
     return joined
 
 

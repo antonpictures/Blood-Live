@@ -52,10 +52,10 @@ def load_model():
 def transcribe(model, frames):
     samples = np.concatenate(frames).astype(np.float32)
     audio16 = resample_poly(samples, 1, 3).astype(np.float32)
+    # Auto-detect language (callers may speak English or Spanish — e.g. Shira).
     segs, _ = model.transcribe(
-        audio16, language='en', beam_size=1, vad_filter=False,
+        audio16, language=None, beam_size=1, vad_filter=False,
         condition_on_previous_text=False,
-        initial_prompt='George Anton Live, Iceman, Dario, Benji, Susan, Bishop, live phone caller guest speech.',
     )
     parts = []
     for s in segs:

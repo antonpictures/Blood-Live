@@ -3564,7 +3564,9 @@ pub fn run_live(
                                 // Delay duplicate: the human says the same thing twice waiting for
                                 // the slow clone voice; drop the repeat so the host does not answer
                                 // the same question twice in a row.
-                                let dup_owner = i < last_owner_repeat_until && blood_live.live.is_repeat_question(aev.text.clone(), last_owner_text.clone())
+                                // Coding-desk instructions are never deduped as repeat questions.
+                                let is_desk_msg = std.text.contains(std.text.lower(aev.text.clone()), "coding desk") || std.text.contains(std.text.lower(aev.text.clone()), "coding room")
+                                let dup_owner = !is_desk_msg && i < last_owner_repeat_until && blood_live.live.is_repeat_question(aev.text.clone(), last_owner_text.clone())
                                 if dup_owner {
                                     std.sys.Stdio.write_out("[owner] repeat question ignored (delay duplicate)\n") catch { _ => () }
                                 } else {
@@ -3572,7 +3574,7 @@ pub fn run_live(
                                     // Relax: wait ~2s after George's latest words
                                     // before the room answers.
                                     event_hold_until = i + 90u64
-                                    if aev.text.trim().len() >= 4u64 {
+                                    if aev.text.trim().len() >= 4u64 && !is_desk_msg {
                                         last_owner_text = aev.text.clone()
                                         last_owner_repeat_until = i + 1500u64
                                     }

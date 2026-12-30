@@ -59,7 +59,7 @@ def main():
         try:
             req = urllib.request.Request(url, data=payload, method="POST",
                                          headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=90) as r:
+            with urllib.request.urlopen(req, timeout=25) as r:
                 if r.status != 200:
                     continue
                 data = r.read()
