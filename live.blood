@@ -1829,7 +1829,9 @@ fn upload_card(mut sh: ui.Window, mut pv: ui.Window, path: str) -> (ui.ImageId, 
 
 /// Live solo-host run: renders the stage at 30 fps, mixes TTS audio in Blood, pipes video frames
 /// into ffmpeg and mixed PCM into a FIFO writer task, and lets the brain worker answer comments.
-/// Place the owner-only Winamp tools window just to the right of the studio preview.
+/// Keep the owner-only Studio Preview visible beside the Winamp tools panel:
+/// dock the preview immediately left of the Winamp window, raise it and bring the
+/// station's windows to the front (the preview must never hide on another display).
 fn place_owner_tools() needs { std.sys.Process } {
     let cmd = std.sys.command("/usr/bin/osascript")
     std.sys.arg(mut cmd, "-e")
@@ -1837,13 +1839,23 @@ fn place_owner_tools() needs { std.sys.Process } {
     std.sys.arg(mut cmd, "-e")
     std.sys.arg(mut cmd, "tell process \"blood-live\"")
     std.sys.arg(mut cmd, "-e")
-    std.sys.arg(mut cmd, "set pvPos to position of window \"STUDIO PREVIEW (what TikTok sees)\"")
+    std.sys.arg(mut cmd, "set twPos to position of window \"OWNER TOOLS — WINAMP\"")
     std.sys.arg(mut cmd, "-e")
-    std.sys.arg(mut cmd, "set pvSize to size of window \"STUDIO PREVIEW (what TikTok sees)\"")
+    std.sys.arg(mut cmd, "set pv to window \"STUDIO PREVIEW (what TikTok sees)\"")
     std.sys.arg(mut cmd, "-e")
-    std.sys.arg(mut cmd, "set position of window \"OWNER TOOLS — WINAMP\" to {(item 1 of pvPos) + (item 1 of pvSize) + 12, item 2 of pvPos}")
+    std.sys.arg(mut cmd, "set pvSize to size of pv")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "set position of pv to {(item 1 of twPos) - (item 1 of pvSize) - 12, item 2 of twPos}")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "try")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "perform action \"AXRaise\" of pv")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "end try")
     std.sys.arg(mut cmd, "-e")
     std.sys.arg(mut cmd, "end tell")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "set frontmost of process \"blood-live\" to true")
     std.sys.arg(mut cmd, "-e")
     std.sys.arg(mut cmd, "end tell")
     let _ = try { std.sys.Process.run(cmd)?; true } catch { _ => false }
@@ -1880,6 +1892,7 @@ pub fn run_live(
     defer pv.close()
     if pv.is_open() {
         pv.set_visible(true)
+        let _ = pv.set_window_level(ui.WindowLevel.Floating)
         std.sys.Stdio.write_out("live: studio preview window open\n") catch { _ => () }
     }
     let pv_events: Vec<ui.engine.HostEvent> = Vec.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
@@ -2278,7 +2291,7 @@ pub fn run_live(
         while i < max_frames {
             // Let the preview window settle into its restored screen position, then dock
             // the Winamp tools panel beside it.
-            if i == 90u64 && tw.is_open() { place_owner_tools() }
+            if (i == 90u64 || i == 300u64) && tw.is_open() { place_owner_tools() }
             // Winamp remote command from ICEMAN's hidden reply tag (written by the worker).
             let wcmd_raw = try { std.sys.Fs.read_text(blood_live.winamp.CMD_PATH)? } catch { _ => "" }
             if wcmd_raw.trim().len() > 0u64 {
