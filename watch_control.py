@@ -56,7 +56,7 @@ def applescript(browser, js, stop_on_result=False):
       try
         set u to URL of t
       end try
-      if u contains "youtube.com/watch" or u contains "youtu.be/" then
+      if u starts with "http" then
         try
           {runline}
           if r is not "" then set out to out & r & linefeed
@@ -95,21 +95,24 @@ def pause_videos():
                     idxs = []
                 if idxs:
                     found.append({'browser': br, 'url': p[1], 'indexes': idxs})
-    return found[:1]
+    return found
 
 
 def resume_videos(entries):
     if not entries:
         return False
-    e = entries[0]
-    br = e.get('browser')
-    if br not in ('chrome', 'safari') or not running(br):
-        return False
-    try:
-        out = subprocess.run([OSA, '-'], input=applescript(br, resume_js(entries)), capture_output=True, text=True, timeout=8).stdout
-    except Exception:
-        return False
-    return 'R' in out
+    any_resumed = False
+    for e in entries:
+        br = e.get('browser')
+        if br not in ('chrome', 'safari') or not running(br):
+            continue
+        try:
+            out = subprocess.run([OSA, '-'], input=applescript(br, resume_js([e])), capture_output=True, text=True, timeout=8).stdout
+            if 'R' in out:
+                any_resumed = True
+        except Exception:
+            pass
+    return any_resumed
 
 
 def save(entries):
@@ -148,7 +151,7 @@ def main():
                     if found:
                         paused = found
                         save(paused)
-                        log(f'host speaking -> paused {found[0]["browser"]} {found[0]["url"][:80]}')
+                        log(f'host speaking -> paused {len(found)} tab(s): {found[0]["browser"]} {found[0]["url"][:100]}')
                 time.sleep(0.08)
                 continue
             # not speaking
