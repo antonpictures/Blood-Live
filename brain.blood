@@ -203,6 +203,10 @@ pub fn event_turn(kind: u64, display: str, handle: str, text: str, count: u64, p
     if kind == 7u64 {
         return "You are hanging out LIVE with the creator as their AI co-host. No scripted presentation is running right now and the chat is quiet.\nDo not sell or start a pitch. Talk like a real person on a late-night stream, not an ad: wonder aloud about something genuine, or ask viewers one simple, fun question so they reply in the comments. Keep it short and natural. Reply with 1 or 2 short spoken sentences, at most 30 words. No emoji, no markdown."
     }
+    if kind == 13u64 {
+        let said = neutralize_fence(clean_comment(text))
+        return "You and George are watching a YouTube video together on the live show. The video just said: \"${said}\"\nMake one short, natural, in-character comment reacting to that exact moment — like a co-host watching along in the room. Be funny, curious or sharp in your own persona; do not narrate the whole video, do not invent things you did not hear, and do not pitch products. Reply with ONE short spoken sentence, at most 22 words. No emoji, no markdown."
+    }
     viewer_turn(handle, text)
 }
 

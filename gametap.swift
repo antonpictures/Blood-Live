@@ -43,6 +43,7 @@ var outPath = "/tmp/blood-live-game-chunk.pcm"
 var gain: Float = 1.0
 var streamPath = ""
 var listOnly = false
+var helperChoice: AudioObjectID? = nil
 var i = 1
 var argv = CommandLine.arguments
 while i < argv.count {
@@ -76,6 +77,33 @@ func processObject(for pid: pid_t) -> AudioObjectID? {
     return (st == noErr && obj != kAudioObjectUnknown) ? obj : nil
 }
 
+func audioProcessObject(bundlePrefix: String) -> AudioObjectID? {
+    var listAddr = addr(kAudioHardwarePropertyProcessObjectList)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &listAddr, 0, nil, &size) == noErr, size > 0 else { return nil }
+    let n = Int(size) / MemoryLayout<AudioObjectID>.size
+    var objs = [AudioObjectID](repeating: 0, count: n)
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &listAddr, 0, nil, &size, &objs) == noErr else { return nil }
+    var fallback: AudioObjectID? = nil
+    for o in objs {
+        var ba = addr(kAudioProcessPropertyBundleID)
+        var cf: CFString = "" as CFString
+        var bsz = UInt32(MemoryLayout<CFString>.size)
+        let st = withUnsafeMutablePointer(to: &cf) { AudioObjectGetPropertyData(o, &ba, 0, nil, &bsz, $0) }
+        if st != noErr { continue }
+        let bid = cf as String
+        if bid == bundlePrefix || bid.hasPrefix(bundlePrefix + ".") {
+            var oa = addr(kAudioProcessPropertyIsRunningOutput)
+            var running: UInt32 = 0
+            var rsz = UInt32(MemoryLayout<UInt32>.size)
+            _ = withUnsafeMutablePointer(to: &running) { AudioObjectGetPropertyData(o, &oa, 0, nil, &rsz, $0) }
+            if running != 0 { return o }
+            if fallback == nil { fallback = o }
+        }
+    }
+    return fallback
+}
+
 func tapFormat(_ tap: AudioObjectID) -> AudioStreamBasicDescription? {
     var a = addr(kAudioTapPropertyFormat)
     var asbd = AudioStreamBasicDescription()
@@ -107,9 +135,35 @@ if pid == 0 {
     }
     guard let app = match else { die("no running process named \(appName)") }
     pid = app.processIdentifier
+    // Browsers play audio from a helper process. Find the process that is
+    // actually sending output (Chrome: audio.mojom.AudioService helper).
+    let ps = Process()
+    ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+    ps.arguments = ["-axo", "pid=,command="]
+    let pipe = Pipe()
+    ps.standardOutput = pipe
+    try? ps.run()
+    let psData = pipe.fileHandleForReading.readDataToEndOfFile()
+    let psOut = String(data: psData, encoding: .utf8) ?? ""
+    let appToken = appName
+    for line in psOut.split(separator: "\n") {
+        let text = String(line)
+        if !text.contains("--utility-sub-type=audio.mojom.AudioService") { continue }
+        if !appToken.isEmpty && !text.lowercased().contains(appToken.lowercased()) { continue }
+        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1)
+        guard let first = parts.first, let hp = pid_t(first) else { continue }
+        guard let o = processObject(for: hp) else { continue }
+        var oa = addr(kAudioProcessPropertyIsRunningOutput)
+        var ro: UInt32 = 0
+        var rsz = UInt32(MemoryLayout<UInt32>.size)
+        _ = withUnsafeMutablePointer(to: &ro) { AudioObjectGetPropertyData(o, &oa, 0, nil, &rsz, $0) }
+        if ro != 0 { helperChoice = o; note("routing tap to audio helper pid \(hp) obj \(o) for \(appName)"); break }
+    }
 }
 
-guard let obj = processObject(for: pid) else {
+
+
+guard let obj = helperChoice ?? processObject(for: pid) else {
     die("process \(pid) exposes no audio object (is it playing audio yet?)")
 }
 note("tapping pid \(pid) (audio object \(obj)) -> \(outPath)")

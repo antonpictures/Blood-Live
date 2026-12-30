@@ -39,6 +39,7 @@ pub const EV_OWNER: u64 = 8u64
 pub const EV_SAY: u64 = 9u64
 /// Real Muse reply from muse_bridge.py (Meta Model API) — spoken verbatim as MUSE.
 pub const EV_MUSE: u64 = 10u64
+pub const EV_VIDEO: u64 = 13u64
 /// Scene beat: a cast member's turn in a scripted speaking permutation.
 pub const EV_SCENE: u64 = 11u64
 /// Look turn: the active host looks at a camera snapshot (vision model) and comments.
@@ -2059,6 +2060,9 @@ pub fn run_live(
         let awaiting = false
         let awaiting_kind: u64 = EV_COMMENT
         let reply_playing = false
+        let agent_speaking_flag = false
+        let video_caption_prev: str = ""
+        let video_comment_next: u64 = 0u64
         let turn_seq: u64 = 0u64
         let active_seq: u64 = 0u64
         let preempt_owner = false
@@ -2286,6 +2290,25 @@ pub fn run_live(
                 add_transcript(session, "MUSE", mcap_t.clone())
                 let mcl = "[muse] caption: ${mcap_t}\n"
                 std.sys.Stdio.write_out(mcl) catch { _ => () }
+            }
+            // YouTube / video audio captions: let the cast follow what is playing
+            // and occasionally react on their own (watch-together commentary).
+            let vcap_raw = try { std.sys.Fs.read_text("/tmp/blood-live-video-caption.txt")? } catch { _ => "" }
+            let vcap_t = vcap_raw.trim()
+            if vcap_t.len() > 0u64 && vcap_t != video_caption_prev {
+                video_caption_prev = vcap_t.clone()
+                add_transcript(session, "VIDEO", vcap_t.clone())
+                let vcl = "[video] caption: ${vcap_t}\n"
+                std.sys.Stdio.write_out(vcl) catch { _ => () }
+                let vwords = vcap_t.split(" ").len()
+                let v_last = vcap_t.byte(vcap_t.len() - 1u64)
+                let v_done = v_last == 46u8 || v_last == 33u8 || v_last == 63u8
+                if blood_live.game.live_present() && vwords >= 5u64 && v_done && i >= video_comment_next && !awaiting && !reply_playing && !mixer.is_speaking() && !muse_speaking && pending_events.len() == 0u64 {
+                    video_comment_next = i + 420u64
+                    pending_events.push(ViewerEvent { kind: EV_VIDEO, handle: "video".clone(), display: "Video".clone(), text: vcap_t.clone(), label: "watching".clone(), count: 0u64, ts_ms: 0u64 })
+                    let vq = "[video] host reaction queued\n"
+                    std.sys.Stdio.write_out(vq) catch { _ => () }
+                }
             }
             // 1. take any finished replies from the brain worker. A reply cuts the pitch
             //    immediately (interrupt replaces the queued pitch audio with the reply).
@@ -3833,6 +3856,13 @@ pub fn run_live(
             mouth_smooth = blood_live.stage.smooth_level(mouth_smooth, raw_level)
             let mouth_lv = blood_live.stage.mouth_level(mouth_smooth)
             if current_face >= blood_live.stage.face_count(character_ix) { current_face = 0u64 }
+            let speaking_now = mixer.is_speaking() || reply_playing
+            if speaking_now != agent_speaking_flag {
+                agent_speaking_flag = speaking_now
+                let sf: Vec<u8> = []
+                sf.push_byte(if speaking_now { 49u8 } else { 48u8 })
+                std.sys.Fs.write("/tmp/blood-live-host-speaking", sf) catch { _ => () }
+            }
             app.speaking = mixer.is_speaking()
             app.tick = i
             app.brb = brb_mode

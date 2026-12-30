@@ -704,7 +704,7 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 } else if show_game {
                     // Full content width (1080 - 2*64 pad) at the source's 800:520 ratio:
                     // 952 x 619 — the gameplay reads big on a phone.
-                    v.image("game", ui.Size { w: 952.0 * s.k, h: 619.0 * s.k }, s.game)
+                    v.image("game", ui.Size { w: 1020.0 * s.k, h: 663.0 * s.k }, s.game)
                 }
                 // Yellow call-to-action on a solid black plate sits directly under the game
                 // panel so TikTok's bottom chat/title overlay never covers it on a phone.
