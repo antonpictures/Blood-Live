@@ -368,6 +368,24 @@ def main():
             if stop['v']:
                 child.terminate()
                 break
+            # Never block on the stderr pipe while ffmpeg is still alive: terminate,
+            # wait briefly, then kill if it ignored SIGTERM before draining stderr.
+            if child.poll() is None:
+                try:
+                    child.terminate()
+                except Exception:
+                    pass
+                try:
+                    child.wait(timeout=1.5)
+                except Exception:
+                    try:
+                        child.kill()
+                    except Exception:
+                        pass
+                    try:
+                        child.wait(timeout=2)
+                    except Exception:
+                        pass
             try:
                 err = (child.stderr.read() or b'').decode('utf-8', 'replace').strip().splitlines()[-1]
             except Exception:

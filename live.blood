@@ -41,6 +41,7 @@ pub const EV_SAY: u64 = 9u64
 pub const EV_MUSE: u64 = 10u64
 pub const EV_VIDEO: u64 = 13u64
 pub const EV_CALLER: u64 = 14u64
+pub const EV_CAST: u64 = 15u64
 /// Scene beat: a cast member's turn in a scripted speaking permutation.
 pub const EV_SCENE: u64 = 11u64
 /// Look turn: the active host looks at a camera snapshot (vision model) and comments.
@@ -96,6 +97,16 @@ pub struct Session {
     pub last_thought_host: u64 = 999u64
     /// Monotonic ms gate shared by both brain workers so calls never burst into 429s.
     pub next_llm_ms: u64 = 0u64
+    /// Pending cast-to-cast handoff (one co-host directly addressed another in its reply).
+    pub handoff_to: u64 = 999u64
+    pub handoff_from: u64 = 999u64
+    pub handoff_text: str = ""
+}
+
+pub struct Handoff {
+    pub to: u64
+    pub from: u64
+    pub text: str
 }
 
 /// Audio waiting for the FIFO writer task.
@@ -212,6 +223,17 @@ fn get_character(session: std.sync.Shared<std.sync.Mutex<Session>>) -> u64 {
 
 fn set_character(session: std.sync.Shared<std.sync.Mutex<Session>>, ch: u64) {
     std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| { s.character = ch })
+}
+
+fn take_handoff(session: std.sync.Shared<std.sync.Mutex<Session>>) -> Option<Handoff> {
+    std.sync.Shared.with_mutex<Session, Option<Handoff>>(session, |mut s: Session| -> Option<Handoff> {
+        if s.handoff_to == 999u64 { return Option.None }
+        let h = Handoff { to: s.handoff_to, from: s.handoff_from, text: s.handoff_text.clone() }
+        s.handoff_to = 999u64
+        s.handoff_from = 999u64
+        s.handoff_text = "".clone()
+        Option.Some { value: h }
+    })
 }
 
 fn get_show(session: std.sync.Shared<std.sync.Mutex<Session>>) -> str {
@@ -980,6 +1002,43 @@ pub fn addresses_host(text: str, name: str, alias: str) -> bool {
     false
 }
 
+/// If a host's spoken reply directly addresses another co-host (vocative, "Dario, ...",
+/// "Benji, you're up"), return that host's character id (0 DARIO, 1 BENJI, 2 ICEMAN,
+/// 3 SUSAN, 5 BISHOP); else u64.MAX. Picks the earliest direct address not equal to current.
+pub fn cast_target_from_text(text: str, current: u64) -> u64 {
+    let low = std.text.lower(text.trim())
+    if low.len() == 0u64 { return u64.MAX }
+    let best = u64.MAX
+    let target = u64.MAX
+    if current != 1u64 && (addresses_host(text, "benji", "benji brox") || addresses_host(text, "benny", "beni")) {
+        let p1 = try { std.text.find(low, "benji")? } catch { _ => u64.MAX }
+        let p2 = try { std.text.find(low, "benny")? } catch { _ => u64.MAX }
+        let p = if p1 < p2 { p1 } else { p2 }
+        if p < best { best = p; target = 1u64 }
+    }
+    if current != 0u64 && addresses_host(text, "dario", "amodei") {
+        let p = try { std.text.find(low, "dario")? } catch { _ => u64.MAX }
+        if p < best { best = p; target = 0u64 }
+    }
+    if current != 3u64 && addresses_host(text, "susan", "susan dell") {
+        let p = try { std.text.find(low, "susan")? } catch { _ => u64.MAX }
+        if p < best { best = p; target = 3u64 }
+    }
+    if current != 2u64 && addresses_host(text, "iceman", "ice man") {
+        let p1 = try { std.text.find(low, "iceman")? } catch { _ => u64.MAX }
+        let p2 = try { std.text.find(low, "ice man")? } catch { _ => u64.MAX }
+        let p = if p1 < p2 { p1 } else { p2 }
+        if p < best { best = p; target = 2u64 }
+    }
+    if current != 5u64 && (addresses_host(text, "bishop", "bishop oracle") || addresses_host(text, "bish", "")) {
+        let p1 = try { std.text.find(low, "bishop")? } catch { _ => u64.MAX }
+        let p2 = try { std.text.find(low, "bish")? } catch { _ => u64.MAX }
+        let p = if p1 < p2 { p1 } else { p2 }
+        if p < best { best = p; target = 5u64 }
+    }
+    target
+}
+
 /// Pull the target username out of owner phrases like
 /// "Hey ICEMAN, say hi to thug shaker" / "wave to Masonp14".
 pub fn extract_wave_target(text: str) -> str {
@@ -1472,8 +1531,16 @@ fn worker(
             let kind_copy = c.kind
             let said_copy = reply_text.clone()
             let pcm_copy = pcm.clone()
+            let handoff_to = if c.kind != EV_CAST && c.kind != EV_SCENE && c.kind != EV_SAY {
+                cast_target_from_text(reply_text.clone(), ch)
+            } else { 999u64 }
             std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
                 s.outbox.push(Reply { handle: handle_out.clone(), comment: comment_out.clone(), text: said_copy.clone(), pcm: pcm_copy.clone(), face_ix, kind: kind_copy, seq: c.seq, character: ch, mood: mood_now.clone() })
+                if handoff_to != 999u64 {
+                    s.handoff_to = handoff_to
+                    s.handoff_from = ch
+                    s.handoff_text = said_copy.clone()
+                }
                 s.processed += 1u64
             })
         } else {
@@ -2455,6 +2522,37 @@ pub fn run_live(
                 hold_until = i + HOLD_FRAMES
                 if scene_active {
                     scene_next_at = i + scene_gap_frames
+                }
+                // Cast-to-cast engagement: a host directly asked/tossed to a co-host; give that
+                // co-host the next turn so the room actually answers each other (not just George).
+                let hopt = take_handoff(session)
+                if hopt is .Some(h) {
+                    if !awaiting && !muse_speaking && pending_events.len() == 0u64 {
+                        let tix = if h.to == 2u64 { idle_ix } else if h.to == 1u64 { benji_ix } else if h.to == 0u64 { dario_ix } else if h.to == 3u64 { susan_ix } else if h.to == 5u64 { bishop_ix } else { idle_ix }
+                        character_ix = valid_packs[tix].character
+                        set_character(session, character_ix)
+                        set_show(session, valid_packs[tix].name.clone())
+                        set_voice(session, valid_packs[tix].voice.clone())
+                        benji_live = true
+                        app.cohost = true
+                        app.link = valid_packs[tix].link.clone()
+                        app.brand = valid_packs[tix].brand.clone()
+                        app.caption = "${speaker_name(character_ix)} IS UP"
+                        let from_name = speaker_name(h.from)
+                        let to_name = speaker_name(character_ix)
+                        turn_seq += 1u64
+                        active_seq = turn_seq
+                        let hseq = turn_seq
+                        std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
+                            s.inbox.push(ViewerEvent { kind: EV_CAST, handle: "cast".clone(), display: from_name.clone(), text: h.text.clone(), label: "cast handoff".clone(), count: 0u64, ts_ms: 0u64, seq: hseq })
+                        })
+                        awaiting = true
+                        awaiting_kind = EV_CAST
+                        hold_until = i + HOLD_FRAMES
+                        next_chatter = i + CAST_CHATTER_FRAMES
+                        let hline = "[cast] ${from_name} -> ${to_name} handoff\n"
+                        std.sys.Stdio.write_out(hline) catch { _ => () }
+                    }
                 }
             }
             // Go-live intro: 45 frames (~1.5s) after launch, ICEMAN announces the station
