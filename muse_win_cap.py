@@ -45,7 +45,7 @@ def main():
             time.sleep(1)
             continue
         try:
-            p = subprocess.Popen([SCK, '--title', 'AmbientPanel', '--fps', '15'], stdout=subprocess.PIPE,
+            p = subprocess.Popen([SCK, '--app', 'Muse', '--fps', '15'], stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, bufsize=0)
         except Exception as e:
             log(f'spawn err {e}')
