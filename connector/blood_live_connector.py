@@ -70,21 +70,18 @@ THOUGHT_STEPS = [
 # Map show folders to the on-screen host name (kept in sync with Blood Live).
 SHOW_HOSTS = {
     'iceman': 'ICEMAN',
+    'benji': 'BENJI',
     'dell-datacenter-evasion': 'BENJI',
     'anton-suits': 'DARIO',
     'susan': 'SUSAN',
-    'muse': 'MUSE SPARK',
-    'muse-glimmer': 'MUSE GLIMMER',
     'bishop': 'BISHOP',
 }
-HOST_ORDER = ['ICEMAN', 'DARIO', 'BENJI', 'SUSAN', 'MUSE SPARK', 'MUSE GLIMMER', 'BISHOP']
+HOST_ORDER = ['ICEMAN', 'DARIO', 'BENJI', 'SUSAN', 'BISHOP']
 HOST_ROLES = {
     'ICEMAN': 'AI administrator & default co-host — British, relaxed, runs the station',
     'DARIO': 'Anton Suits host — curious suit salesman and resident joke writer',
     'BENJI': 'Dell Datacenter Evasion host — reluctant game salesman, mumbles, thinks computers are alive',
     'SUSAN': 'Heart and conscience of the show — people first, local AI first',
-    'MUSE SPARK': "Meta's witty AI guest host (Muse Spark) — curious, quick, here to riff",
-    'MUSE GLIMMER': "Meta's luminous AI guest host (Muse Glimmer) — bright, playful, curious",
     'BISHOP': "SIFTA swarm's oracle outside the skin — quiet, precise, biology-first systems thinker",
 }
 
@@ -92,10 +89,6 @@ HOST_ROLES = {
 def normalize_host(name):
     """Map log/display host names to the canonical cast name."""
     low = ' '.join(str(name or '').strip().lower().split())
-    if low in ('muse', 'muse spark', 'spark'):
-        return 'MUSE SPARK'
-    if low in ('glimmer', 'muse glimmer'):
-        return 'MUSE GLIMMER'
     if low in ('ice man', 'iceman'):
         return 'ICEMAN'
     return str(name or '').strip().upper()

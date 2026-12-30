@@ -37,6 +37,78 @@ test "mouth_overlay returns none when the mouth is closed" {
 test "face_count matches uploaded expression sets" {
     assert blood_live.stage.face_count(1u64) == 10u64
     assert blood_live.stage.face_count(0u64) == 12u64
+    assert blood_live.stage.face_count(3u64) == 11u64
+    assert blood_live.stage.face_count(2u64) == 1u64
+    assert blood_live.stage.face_count(5u64) == 1u64
+}
+
+test "card_wave is a smooth -1..1 cycle with soft peaks" {
+    let lo = blood_live.stage.card_wave(0u64, 120u64, 0u64)
+    assert lo < -0.99 && lo > -1.01
+    let hi = blood_live.stage.card_wave(60u64, 120u64, 0u64)
+    assert hi > 0.99 && hi < 1.01
+    let mid = blood_live.stage.card_wave(30u64, 120u64, 0u64)
+    assert mid > -0.01 && mid < 0.01
+    // periodic and phase-shiftable
+    assert blood_live.stage.card_wave(120u64, 120u64, 0u64) == lo
+    assert blood_live.stage.card_wave(0u64, 120u64, 15u64) == blood_live.stage.card_wave(15u64, 120u64, 0u64)
+    assert blood_live.stage.card_wave(5u64, 0u64, 0u64) == 0.0
+}
+
+test "card_pose breathes, sways and only glows while the active host speaks" {
+    let a = blood_live.stage.card_pose(0u64, 0u64, false)
+    let b = blood_live.stage.card_pose(60u64, 0u64, false)
+    assert b.scale > a.scale // breath in = bigger
+    assert a.scale > 0.97 && a.scale < 1.001
+    assert a.glow == 0.0
+    let spk = blood_live.stage.card_pose(8u64, 0u64, true)
+    assert spk.glow > 0.0 && spk.glow <= 1.0
+    let idle = blood_live.stage.card_pose(8u64, 0u64, false)
+    assert idle.glow == 0.0 // a non-active or silent card never glows
+    let other = blood_live.stage.card_pose(0u64, 1u64, false)
+    assert other.scale != a.scale // phase-offset: no lockstep
+    assert spk.scale > a.scale
+}
+
+test "card blink: quick, recurring and never in sync across the row" {
+    let b0: u64 = 0u64
+    let b1: u64 = 0u64
+    let same: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 3000u64 {
+        let s0 = blood_live.stage.card_blink(i, 0u64)
+        let s1 = blood_live.stage.card_blink(i, 1u64)
+        if s0 { b0 += 1u64 }
+        if s1 { b1 += 1u64 }
+        if s0 == s1 { same += 1u64 }
+        i += 1u64
+    }
+    // ~3000/135 * 5 ≈ 111 blink frames each over 100 s
+    assert b0 > 40u64 && b0 < 200u64
+    assert b1 > 40u64 && b1 < 200u64
+    assert same < 2900u64 // schedules differ: the row does not blink in unison
+    // a blink starts, holds BLINK_FRAMES frames, then opens again
+    let s: u64 = u64.MAX
+    let k: u64 = 1u64
+    while k < 500u64 {
+        if blood_live.stage.card_blink(k, 0u64) && !blood_live.stage.card_blink(k - 1u64, 0u64) { s = k; break }
+        k += 1u64
+    }
+    assert s != u64.MAX
+    assert blood_live.stage.card_blink(s, 0u64)
+    assert blood_live.stage.card_blink(s + 4u64, 0u64)
+    assert !blood_live.stage.card_blink(s + 5u64, 0u64)
+    assert !blood_live.stage.card_blink(s + 6u64, 0u64)
+}
+
+test "face crossfade fades the old expression out over 9 frames" {
+    assert blood_live.stage.face_fade_alpha(0u64) == 1.0
+    let mid = blood_live.stage.face_fade_alpha(4u64)
+    assert mid > 0.5 && mid < 0.6
+    let last = blood_live.stage.face_fade_alpha(8u64)
+    assert last > 0.0 && last < 0.2
+    assert blood_live.stage.face_fade_alpha(blood_live.stage.FACE_FADE_FRAMES) == 0.0
+    assert blood_live.stage.face_fade_alpha(500u64) == 0.0
 }
 
 test "caption_chunks splits speech into short pop-up subtitles" {

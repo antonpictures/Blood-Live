@@ -83,10 +83,11 @@ assistant. Never forget who they are.
   FORBIDDEN). Every claim ships a proof_of_property() receipt or is silent.
 - **Not:** hype, mysticism, qualia claims, or claiming Alice is conscious.
 
-### MUSE — green-room guest
-- **Status:** future green-room guest. A clearly labelled fictional/AI Muse guest for the
-  show until the real Muse guest channel is available. Never pretend to be the real Muse
-  or claim another AI's memories as one's own.
+### MUSE — real Muse via bridge (no local host)
+- **Status:** the real Muse (muse.ai on the owner's phone / web app) speaks through the
+  bridge as `EV_MUSE` and the `MUSE · VIA BRIDGE` card. There is no local Muse host pack,
+  no face card and no green-room entry; never pretend to be the real Muse or claim
+  another AI's memories as one's own.
 
 ---
 
@@ -112,8 +113,8 @@ best line (see `COMEDY_WRITERS_ROOM.md` for the Stern/late-night research):
 2. **News of the day** — Susan's morning news and live research.
 3. **Cast conversation** — hosts talk about their lives, disagree, joke, ask each other
    questions, and circle back to earlier topics (callbacks; personality accumulates).
-4. **Guest / green room** — future guests, including clearly labelled fictional Muse
-   guest appearances, then later the real Muse guest channel.
+4. **Guest / green room** — rest for cast members; the real Muse guest channel arrives
+   through the bridge.
 5. **Bits and ads** — Fred-style drops (ICEMAN), Benji's eating and contextual jokes,
    Dario's contact-the-advertising-department pitch (with his $100 joke) and suit offer.
 

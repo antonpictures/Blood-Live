@@ -601,14 +601,14 @@ fn contains_ci(text: str, lower: str, upper: str) -> bool {
 /// ICEMAN (2, iceman_0): single card.
 /// SUSAN (3, susan_0..10): 0 neutral, 1 warm smile, 2 happy, 3 laughing, 4 curious,
 ///   5 excited, 6 serious, 7 playful, 8 surprised, 9 empathetic, 10 thinking/skeptical.
-/// MUSE SPARK (4, muse_0) / BISHOP (5, bishop_0) / MUSE GLIMMER (6, glimmer_0): single card.
+/// BISHOP (5, bishop_0): single card.
 ///
 /// Map a scene/beat mood to the matching expression photo. Returns 0 for the
 /// single-card characters and for unknown moods (safe default).
 pub fn face_for_mood(character: u64, mood: str) -> u64 {
     let m = std.text.lower(mood.trim())
     if m.len() == 0u64 || m == "neutral" { return 0u64 }
-    if character == 2u64 || character == 4u64 || character == 5u64 || character == 6u64 { return 0u64 }
+    if character == 2u64 || character == 5u64 { return 0u64 }
     if character == 3u64 {
         // Susan (11 expressions)
         if m == "love" || m == "empathetic" { return 9u64 }
@@ -654,7 +654,7 @@ pub fn face_for_mood(character: u64, mood: str) -> u64 {
 /// Expression cutout from the reply's own feeling words. Returns u64.MAX when the
 /// text carries no explicit emotion (so the caller can fall back to scene mood).
 pub fn emotion_face(character: u64, text: str) -> u64 {
-    if character == 5u64 || character == 4u64 || character == 6u64 {
+    if character == 5u64 {
         return u64.MAX
     }
     if character == 3u64 {
@@ -757,7 +757,7 @@ pub fn pick_face_for(character: u64, text: str) -> u64 {
     if e != u64.MAX { return e }
     if character == 3u64 { return 1u64 }
     if character == 1u64 { return 3u64 }
-    if character == 2u64 || character == 4u64 || character == 5u64 || character == 6u64 { return 0u64 }
+    if character == 2u64 || character == 5u64 { return 0u64 }
     1u64
 }
 

@@ -36,7 +36,7 @@ def main():
     C.NET_STATUS_PATH.write_text('{"station_live":true,"live":{"tiktok":true,"youtube":false,"kick":true,"twitch":false}}')
     C.THOUGHTS_PATH.write_text(
         '[thought] SUSAN (love_moment, mood love): Trigger: ICEMAN said it softly. | Reflection: The room needs warmth. | Decision: Add one kind line. | Re-commitment: Lean in and smile. | Conclusion: Make chat feel seen.\n'
-        '[thought] MUSE SPARK (spotlight_glimmer, mood curious): Trigger: Dario winked at the camera. | Reflection: That is a good opening. | Decision: Riff on it. | Re-commitment: Jump in fast. | Conclusion: Get one honest laugh.\n'
+        '[thought] BISHOP (bishop_oracle, mood science): Trigger: Dario winked at the camera. | Reflection: That is a good opening. | Decision: Riff on it. | Re-commitment: Jump in fast. | Conclusion: Get one honest laugh.\n'
         'garbage line without a header\n'
     )
     key = 'test-key-123'
@@ -49,7 +49,7 @@ def main():
         code, body = call(base + '/health')
         assert code == 200 and json.loads(body)['ok'] is True, (code, body)
         code, body = call(base + '/page')
-        assert code == 200 and 'GEORGE ANTON LIVE' in body and 'MUSE' in body and 'SUSAN' in body
+        assert code == 200 and 'GEORGE ANTON LIVE' in body and 'SUSAN' in body
         # Security headers + no Python runtime version leak + no wildcard CORS
         with urllib.request.urlopen(base + '/page', timeout=5) as r:
             hdr = {k.lower(): v for k, v in r.headers.items()}
@@ -74,9 +74,9 @@ def main():
         assert code == 200 and fol['ok'] is True and 'youtube' in fol and 'kick' in fol, fol
         code, body = call(base + '/api/public/station')
         pub = json.loads(body)
-        assert code == 200 and any(c['name'] == 'MUSE SPARK' for c in pub['cast']) and any(c['name'] == 'MUSE GLIMMER' for c in pub['cast'])
+        assert code == 200 and [c['name'] for c in pub['cast']] == ['ICEMAN', 'DARIO', 'BENJI', 'SUSAN', 'BISHOP'], pub['cast']
         assert 'networks' in pub and isinstance(pub['networks'], list), pub.get('networks')
-        assert any(s['name'] == 'muse' for s in pub['shows'])
+        assert any(s['name'] == 'susan' for s in pub['shows']) and not any(s['name'] == 'muse' for s in pub['shows'])
         # auth gate
         code, _ = call(base + '/api/status')
         assert code == 401, code
@@ -103,7 +103,7 @@ def main():
         assert t0['decision'] == 'Add one kind line.' and t0['recommitment'] == 'Lean in and smile.'
         assert t0['conclusion'] == 'Make chat feel seen.' and t0['raw'] is False, t0
         t1 = th['thoughts'][1]
-        assert t1['host'] == 'MUSE SPARK' and t1['scene'] == 'spotlight_glimmer' and t1['mood'] == 'curious', t1
+        assert t1['host'] == 'BISHOP' and t1['scene'] == 'bishop_oracle' and t1['mood'] == 'science', t1
         t2 = th['thoughts'][2]
         assert t2['raw'] is True and t2['text'] == 'garbage line without a header' and t2['host'] == '', t2
         code, body = call(base + '/api/thoughts?limit=1', headers=auth)
@@ -120,8 +120,8 @@ def main():
         code, body = call(base + '/api/shows', headers=auth)
         shows = json.loads(body)['shows']
         hosts = {s['name']: s['host'] for s in shows}
-        assert hosts.get('anton-suits') == 'DARIO' and hosts.get('dell-datacenter-evasion') == 'BENJI'
-        assert hosts.get('susan') == 'SUSAN' and hosts.get('muse') == 'MUSE SPARK' and hosts.get('muse-glimmer') == 'MUSE GLIMMER'
+        assert hosts.get('anton-suits') == 'DARIO' and hosts.get('benji') == 'BENJI'
+        assert hosts.get('susan') == 'SUSAN' and hosts.get('bishop') == 'BISHOP' and 'muse' not in hosts and 'muse-glimmer' not in hosts
         # X-API-Key header accepted
         code, _ = call(base + '/api/status', headers={'X-API-Key': key})
         assert code == 200
@@ -174,7 +174,7 @@ def main():
         res = json.loads(body)['result']
         assert not res['isError'], res
         payload = json.loads(res['content'][0]['text'])
-        assert len(payload['thoughts']) == 2 and payload['thoughts'][0]['host'] == 'MUSE SPARK', payload
+        assert len(payload['thoughts']) == 2 and payload['thoughts'][0]['host'] == 'BISHOP', payload
         # unknown tool
         code, body = call(base + '/mcp', 'POST', {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'nope'}}, auth)
         assert json.loads(body)['error']['code'] == -32602

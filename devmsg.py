@@ -29,7 +29,7 @@ CHAT_RESULT = Path('/tmp/blood-live-chat-result.txt')
 OWNER = 'igeorgeanton'
 
 
-HOSTS = ('iceman', 'ice man', 'benji', 'dario', 'susan', 'bishop', 'muse', 'glimmer')
+HOSTS = ('iceman', 'ice man', 'benji', 'dario', 'susan', 'bishop')
 
 
 def send_say(text, tag, to='Susan'):

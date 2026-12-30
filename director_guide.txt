@@ -1,7 +1,7 @@
 GEORGE ANTON LIVE — DIRECTOR'S QUICK GUIDE
 (Owner/admin only: say these out loud or type them in admin chat / the connector.)
 WHO COMES OUT (character switch):
-- "Hey ICEMAN..." / "Hey Benji..." / "Hey Dario..." / "Hey Susan..." / "Hey Muse..." (Muse Spark) / "Hey Glimmer..." (Muse Glimmer) / "Hey Bishop..."
+- "Hey ICEMAN..." / "Hey Benji..." / "Hey Dario..." / "Hey Susan..." / "Hey Bishop..."
 - "Hey Muse, what do you think?" -> real Meta Muse bridge answers (Meta Model API key at ~/.config/blood-live/meta_api_key; otherwise real Muse Ember fallback)
 - "Muse stop" / "Muse resume" -> mute or unmute the Muse bridge
 - "Muse, read this: <text>" / "Muse, remember this: <text>" -> transfer text into Muse's context (muse_drop.txt)
@@ -19,8 +19,8 @@ SCENES (programmed speaking permutations):
 - "tower of babel" — stack every scene into one
 - "list scenes" — print all scenes
 GREEN ROOM (off-stage rest without deleting a character):
-- "go to the green room" / "put Muse Spark in the green room" -> host steps off stage (kept, memory intact)
-- "come back from the green room" / "bring Glimmer back" -> host returns
+- "go to the green room" / "put Benji in the green room" -> host steps off stage (kept, memory intact)
+- "come back from the green room" / "bring Benji back" -> host returns
 - "who is in the green room" -> list
 - Calling a host by name also brings them out of the green room.
 MUSIC (playlist in music.txt):

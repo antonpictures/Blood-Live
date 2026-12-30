@@ -80,6 +80,16 @@ pub struct OnAir {
     pub cast_susan: ui.ImageId = ui.ImageId.none()
     pub cast_benji: ui.ImageId = ui.ImageId.none()
     pub cast_bishop: ui.ImageId = ui.ImageId.none()
+    /// Closed-eyes frames for the cast-row cards: a blink swaps the face briefly.
+    pub cast_iceman_blink: ui.ImageId = ui.ImageId.none()
+    pub cast_dario_blink: ui.ImageId = ui.ImageId.none()
+    pub cast_susan_blink: ui.ImageId = ui.ImageId.none()
+    pub cast_benji_blink: ui.ImageId = ui.ImageId.none()
+    pub cast_bishop_blink: ui.ImageId = ui.ImageId.none()
+    /// Emotion crossfade on the active host's card: the previous face, still
+    /// fading out over the new one (opacity 1 → 0), while changing expression.
+    pub cast_fade: ui.ImageId = ui.ImageId.none()
+    pub cast_fade_alpha: f32 = 0.0f32
 }
 
 /// Uploaded Dario face expression variants (transparent cutouts).
@@ -115,7 +125,7 @@ pub fn face_at(f: FaceImages, ix: u64) -> ui.ImageId {
 }
 
 pub fn face_count(character: u64) -> u64 {
-    if character == 1u64 { 10u64 } else if character == 2u64 { 1u64 } else if character == 4u64 { 1u64 } else if character == 5u64 { 1u64 } else if character == 6u64 { 1u64 } else if character == 3u64 { 11u64 } else { 12u64 }
+    if character == 1u64 { 10u64 } else if character == 2u64 { 1u64 } else if character == 5u64 { 1u64 } else if character == 3u64 { 11u64 } else { 12u64 }
 }
 
 /// Pre-baked mouth overlays for every expression, one set per openness level
@@ -158,9 +168,106 @@ pub fn mouth_level(level: f32) -> u64 {
     3u64
 }
 
+/// One cast-row card's idle pose for a frame (tick is 30 fps).
+pub struct CardPose {
+    /// Breathing scale around 1.0 (bigger on the breath in).
+    pub scale: f32
+    /// Sway in radians about the card's bottom-centre.
+    pub rotation: f32
+    /// 0..1 speaking-glow pulse on the active host while they speak.
+    pub glow: f32
+}
+
+/// Smooth periodic wave in -1..1 over `period` frames, phase-shifted by `offset`.
+/// A triangle eased with smootherstep: no trig, pure, and zero slope at the peaks
+/// so a breath turns softly instead of bouncing. Unit-tested without a canvas.
+pub fn card_wave(tick: u64, period: u64, offset: u64) -> f32 {
+    if period == 0u64 { return 0.0f32 }
+    let p = ((tick + offset) % period).to_f32() / period.to_f32()
+    let tri = if p < 0.5f32 { 4.0f32 * p - 1.0f32 } else { 3.0f32 - 4.0f32 * p }
+    let a = if tri < 0.0f32 { 0.0f32 - tri } else { tri }
+    let s = a * a * a * (a * (a * 6.0f32 - 15.0f32) + 10.0f32)
+    if tri < 0.0f32 { 0.0f32 - s } else { s }
+}
+
+/// Idle life for one cast-row card: a 4 s breath (scale), a ~6.3 s sway
+/// (rotation) and, while `glowing` (the active host speaking), a warm ~0.53 s
+/// glow pulse. `slot` phase-offsets each card so the row never moves in lockstep.
+pub fn card_pose(tick: u64, slot: u64, glowing: bool) -> CardPose {
+    let off = slot * 29u64
+    let breath = card_wave(tick, 120u64, off)
+    let sway = card_wave(tick, 190u64, off * 2u64 + 41u64)
+    let glow = if glowing { 0.5f32 + 0.5f32 * card_wave(tick, 16u64, 0u64) } else { 0.0f32 }
+    CardPose {
+        scale: 1.0f32 + 0.014f32 * breath + 0.010f32 * glow,
+        rotation: 0.009f32 * sway,
+        glow: glow,
+    }
+}
+
+/// Frames a blink keeps the eyes shut (~167 ms at 30 fps).
+pub const BLINK_FRAMES: u64 = 5u64
+/// Mean frames between blink starts (~4.5 s at 30 fps).
+pub const BLINK_MEAN_FRAMES: u64 = 135u64
+
+/// 32-bit integer hash (two multiply/xor-shift rounds) — good avalanche, no
+/// overflow past 2^64, and deterministic across platforms.
+fn blink_mix32(v: u64) -> u64 {
+    let x = v % 4294967296u64
+    let a = ((x ^ (x >> 16u64)) * 0x45d9f3bu64) % 4294967296u64
+    let b = ((a ^ (a >> 16u64)) * 0x45d9f3bu64) % 4294967296u64
+    (b ^ (b >> 16u64)) % 4294967296u64
+}
+
+/// Deterministic 0..2^32 hash of a slot and frame; no state, no clock, so the
+/// schedule is testable and every card blinks on its own irregular rhythm.
+pub fn blink_hash(slot: u64, frame: u64) -> u64 {
+    blink_mix32((slot * 0x9e3779b1u64 + frame) % 4294967296u64)
+}
+
+/// True while `slot`'s card has its eyes closed this frame: a blink starts on
+/// ~1 frame in BLINK_MEAN_FRAMES and lasts BLINK_FRAMES (so the eye closes for
+/// a few frames and opens again — natural length, never in sync across slots).
+pub fn card_blink(tick: u64, slot: u64) -> bool {
+    let k: u64 = 0u64
+    while k < BLINK_FRAMES {
+        if tick >= k {
+            let start = tick - k
+            if blink_hash(slot, start) % BLINK_MEAN_FRAMES == 0u64 { return true }
+        }
+        k += 1u64
+    }
+    false
+}
+
+/// Frames the emotion crossfade on the active card's face lasts (~0.3 s).
+pub const FACE_FADE_FRAMES: u64 = 9u64
+
+/// Remaining opacity of the outgoing face during the emotion crossfade:
+/// 1 on the change frame, easing to 0 over FACE_FADE_FRAMES, then 0.
+pub fn face_fade_alpha(age: u64) -> f32 {
+    if age < FACE_FADE_FRAMES { 1.0f32 - age.to_f32() / FACE_FADE_FRAMES.to_f32() } else { 0.0f32 }
+}
+
 fn upload_face(mut sh: ui.Window, path: str) -> ui.ImageId needs { ui.WindowHost, std.sys.Fs } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     sh.upload_image(bytes, 600u64, 947u64)
+}
+
+/// Upload one member's closed-eyes blink frame (same 600x947 cutout box).
+pub fn upload_blink(mut sh: ui.Window, character: u64) -> ui.ImageId needs { ui.WindowHost, std.sys.Fs } fails { std.sys.IoError } {
+    let path = if character == 2u64 {
+        "assets/fx/iceman_blink.rgba"
+    } else if character == 1u64 {
+        "assets/fx/dario_blink.rgba"
+    } else if character == 3u64 {
+        "assets/fx/susan_blink.rgba"
+    } else if character == 5u64 {
+        "assets/fx/bishop_blink.rgba"
+    } else {
+        "assets/fx/george_blink.rgba"
+    }
+    upload_face(mut sh, path)?
 }
 
 pub fn upload_faces(mut sh: ui.Window, character: u64) -> FaceImages needs { ui.WindowHost, std.sys.Fs } fails { std.sys.IoError } {
@@ -184,17 +291,9 @@ pub fn upload_faces(mut sh: ui.Window, character: u64) -> FaceImages needs { ui.
             e11: upload_face(mut sh, "assets/fx/dario_1.rgba")?
         }
     }
-    if character == 6u64 {
-        let gl0 = upload_face(mut sh, "assets/fx/glimmer_0.rgba")?
-        return FaceImages { e0: gl0, e1: gl0, e2: gl0, e3: gl0, e4: gl0, e5: gl0, e6: gl0, e7: gl0, e8: gl0, e9: gl0, e10: gl0, e11: gl0 }
-    }
     if character == 5u64 {
         let b0 = upload_face(mut sh, "assets/fx/bishop_0.rgba")?
         return FaceImages { e0: b0, e1: b0, e2: b0, e3: b0, e4: b0, e5: b0, e6: b0, e7: b0, e8: b0, e9: b0, e10: b0, e11: b0 }
-    }
-    if character == 4u64 {
-        let m0 = upload_face(mut sh, "assets/fx/muse_0.rgba")?
-        return FaceImages { e0: m0, e1: m0, e2: m0, e3: m0, e4: m0, e5: m0, e6: m0, e7: m0, e8: m0, e9: m0, e10: m0, e11: m0 }
     }
     if character == 3u64 {
         return FaceImages {
@@ -229,7 +328,68 @@ pub fn upload_faces(mut sh: ui.Window, character: u64) -> FaceImages needs { ui.
 }
 
 pub fn upload_mouths(mut sh: ui.Window, character: u64) -> MouthImages needs { ui.WindowHost, std.sys.Fs } fails { std.sys.IoError } {
-    if character == 2u64 || character == 3u64 || character == 4u64 || character == 5u64 || character == 6u64 { return none_mouths() }
+    // ICEMAN has no mouth overlays yet: his card keeps the still.
+    if character == 2u64 { return none_mouths() }
+    if character == 5u64 {
+        // BISHOP: single neutral face (bishop_0), three speaking levels.
+        let s0 = upload_face(mut sh, "assets/mouth/bishop_0_1.rgba")?
+        let m0 = upload_face(mut sh, "assets/mouth/bishop_0_2.rgba")?
+        let w0 = upload_face(mut sh, "assets/mouth/bishop_0_3.rgba")?
+        return MouthImages {
+            small: FaceImages { e0: s0, e1: s0, e2: s0, e3: s0, e4: s0, e5: s0, e6: s0, e7: s0, e8: s0, e9: s0, e10: s0, e11: s0 }
+            mid: FaceImages { e0: m0, e1: m0, e2: m0, e3: m0, e4: m0, e5: m0, e6: m0, e7: m0, e8: m0, e9: m0, e10: m0, e11: m0 }
+            wide: FaceImages { e0: w0, e1: w0, e2: w0, e3: w0, e4: w0, e5: w0, e6: w0, e7: w0, e8: w0, e9: w0, e10: w0, e11: w0 }
+        }
+    }
+    if character == 3u64 {
+        // SUSAN: open-mouth levels derived from her own expression frames. The
+        // already-open expressions (2 happy, 3 laughing, 4 curious, 5 excited,
+        // 7 playful, 8 surprised) keep their own generated mouths (none here);
+        // the closed-mouth ones (0, 1, 6, 9, 10) get the three speaking levels.
+        let s = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/susan_0_1.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/susan_1_1.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/susan_6_1.rgba")?
+            e7: ui.ImageId.none()
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/susan_9_1.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/susan_10_1.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/susan_0_1.rgba")?
+        }
+        let m = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/susan_0_2.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/susan_1_2.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/susan_6_2.rgba")?
+            e7: ui.ImageId.none()
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/susan_9_2.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/susan_10_2.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/susan_0_2.rgba")?
+        }
+        let wd = FaceImages {
+            e0: upload_face(mut sh, "assets/mouth/susan_0_3.rgba")?
+            e1: upload_face(mut sh, "assets/mouth/susan_1_3.rgba")?
+            e2: ui.ImageId.none()
+            e3: ui.ImageId.none()
+            e4: ui.ImageId.none()
+            e5: ui.ImageId.none()
+            e6: upload_face(mut sh, "assets/mouth/susan_6_3.rgba")?
+            e7: ui.ImageId.none()
+            e8: ui.ImageId.none()
+            e9: upload_face(mut sh, "assets/mouth/susan_9_3.rgba")?
+            e10: upload_face(mut sh, "assets/mouth/susan_10_3.rgba")?
+            e11: upload_face(mut sh, "assets/mouth/susan_0_3.rgba")?
+        }
+        return MouthImages { small: s, mid: m, wide: wd }
+    }
     if character == 1u64 {
         let s = FaceImages {
             e0: upload_face(mut sh, "assets/mouth/dario_0_1.rgba")?
@@ -527,6 +687,77 @@ fn draw_wave_backdrop(level: f32, bars: Vec<f32>, ch: u64, tick: u64, k: f32, mu
     }
 }
 
+/// Draw one cast-row card: idle breath + sway, blinks, the speaking glow and
+/// the active host's mouth overlay and expression crossfade. `sfx` is the key
+/// suffix (i/d/s/b/p), matching the original hand-written card keys.
+priv fn draw_cast_card(
+    mut v: ui.View<Msg>,
+    sfx: str,
+    name: str,
+    active: bool,
+    speaking: bool,
+    face: ui.ImageId,
+    blink_face: ui.ImageId,
+    mouth: ui.ImageId,
+    fade_face: ui.ImageId,
+    fade_alpha: f32,
+    slot: u64,
+    tick: u64,
+    k: f32,
+    cw: f32,
+    chh: f32,
+    ow: f32,
+    oh: f32,
+    bar_ok: ui.StyleId,
+    bar_dim: ui.StyleId,
+) {
+    let pose = card_pose(tick, slot, active && speaking)
+    let glow = pose.glow
+    // A blinking card shows its closed-eyes frame; every other frame is the face.
+    let shown = if card_blink(tick, slot) && !blink_face.is_none() { blink_face } else { face }
+    let glowing = active && speaking
+    let bg_c = if active {
+        if speaking { col(40u8, (30.0f32 + 18.0f32 * glow).to_u8(), 12u8) } else { col(40u8, 34u8, 12u8) }
+    } else {
+        col(16u8, 16u8, 22u8)
+    }
+    let border_c = if active {
+        if speaking {
+            col(255u8, (198.0f32 + 50.0f32 * glow).to_u8(), (92.0f32 + 110.0f32 * glow).to_u8())
+        } else {
+            col(255u8, 214u8, 102u8)
+        }
+    } else {
+        col(70u8, 62u8, 44u8)
+    }
+    let cs = v.style(ui.Style {
+        bg: .Some(bg_c)
+        border: .Some(border_c)
+        border_w: if active { 6.0 * k } else { 2.0 * k }
+        radius: 18.0 * k
+        scale: pose.scale
+        rotation: pose.rotation
+        anchor_x: 0.5
+        anchor_y: 1.0
+        // Speaking glow: a warm halo that brightens with the voice pulse.
+        shadow_blur: if glowing { (16.0 + 16.0 * glow) * k } else { 0.0 }
+        shadow_alpha: if glowing { 0.25 + 0.35 * glow } else { 0.0 }
+    })
+    v.stack("cast_${sfx}", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: cs, align: .Center, justify: .Center }) { mut v =>
+        v.image("cast_face_${sfx}", ui.Size { w: cw, h: chh }, shown)
+        if fade_alpha > 0.001f32 && !fade_face.is_none() {
+            let fade_st = v.style(ui.Style { opacity: fade_alpha })
+            v.image_styled("cast_fade_${sfx}", ui.Size { w: cw, h: chh }, fade_face, fade_st)
+        }
+        if !mouth.is_none() {
+            v.image("cast_mouth_${sfx}", ui.Size { w: cw, h: chh }, mouth)
+        }
+        v.col("cast_ov_${sfx}", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * k, top: 0.0, right: 6.0 * k, bottom: 6.0 * k, specified: true } }) { mut v =>
+            v.col("cast_bar_${sfx}", ui.Box { w: .Fill, h: .Hug, style: if active { bar_ok } else { bar_dim }, align: .Center }) { mut v => v.text("cast_name_${sfx}", name, ui.StyleId.none()) }
+        }
+    }
+}
+
 pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
     let bg = col(9u8, 10u8, 18u8)
     let panel = col(20u8, 23u8, 38u8)
@@ -689,7 +920,7 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
             let miclblcol = if s.mic_on { col(180u8, 255u8, 210u8) } else { ink }
             let camcbcol = if s.cam_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
             let miccbcol = if s.mic_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
-            let charlbl = if s.character == 2u64 { "ICEMAN ⇄" } else if s.character == 1u64 { "BENJI ⇄" } else if s.character == 3u64 { "SUSAN ⇄" } else if s.character == 4u64 { "MUSE SPARK ⇄" } else if s.character == 5u64 { "BISHOP ⇄" } else if s.character == 6u64 { "MUSE GLIMMER ⇄" } else { "DARIO ⇄" }
+            let charlbl = if s.character == 2u64 { "ICEMAN ⇄" } else if s.character == 1u64 { "BENJI ⇄" } else if s.character == 3u64 { "SUSAN ⇄" } else if s.character == 5u64 { "BISHOP ⇄" } else { "DARIO ⇄" }
             let chp = v.style(ui.Style {
                 bg: .Some(chip)
                 radius: 999.0
@@ -832,22 +1063,17 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     }
                 }
                 // ALL CAST row: every host gets the same size card, close together.
-                // The active speaker's card is selected and flashes until the floor moves.
+                // Every card breathes and sways on its own phase and blinks on its
+                // own rhythm; the active host's card glows warm while they speak,
+                // their mouth overlay rides the voice, and expression changes
+                // cross-fade instead of cutting.
                 let cw = 190.0 * s.k
                 let chh = 300.0 * s.k
                 let ow = 198.0 * s.k
                 let oh = 308.0 * s.k
-                let flash_on = ((s.tick / 8u64) % 2u64) == 0u64
-                let flash_err = v.style(ui.Style {
-                    bg: .Some(col(0u8, 0u8, 0u8))
-                    border: .Some(col(255u8, 70u8, 70u8))
-                    border_w: 4.0 * s.k
-                    radius: 12.0 * s.k
-                    pad: ui.Insets.xy(8.0 * s.k, 4.0 * s.k)
-                    font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
-                    color: .Some(col(255u8, 235u8, 150u8))
-                })
-                let flash_ok = v.style(ui.Style {
+                let t = s.tick
+                let spk = s.speaking
+                let bar_ok = v.style(ui.Style {
                     bg: .Some(col(0u8, 0u8, 0u8))
                     border: .Some(col(255u8, 235u8, 110u8))
                     border_w: 4.0 * s.k
@@ -865,57 +1091,37 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
                     color: .Some(col(170u8, 155u8, 114u8))
                 })
+                let none_id = ui.ImageId.none()
                 v.row("castrow", ui.Box { w: .Fill, h: .Hug, gap: 12.0 * s.k, align: .Center, justify: .Center }) { mut v =>
-                    // ICEMAN (2)
+                    // ICEMAN (2) — one face, so his blink frame works in any state.
                     let ic_act = s.active_host == 2u64
-                    let ic_bc = if ic_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
-                    let ic_cs = v.style(ui.Style { bg: .Some(if ic_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(ic_bc), border_w: if ic_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
-                    v.stack("cast_i", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: ic_cs, align: .Center, justify: .Center }) { mut v =>
-                        v.image("cast_face_i", ui.Size { w: cw, h: chh }, s.cast_iceman)
-                        v.col("cast_ov_i", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
-                            v.col("cast_bar_i", ui.Box { w: .Fill, h: .Hug, style: if ic_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_i", "ICEMAN", ui.StyleId.none()) }
-                        }
-                    }
-                    // DARIO (0)
+                    let ic_mouth = if ic_act { s.mouth } else { none_id }
+                    draw_cast_card(mut v, "i", "ICEMAN", ic_act, spk, s.cast_iceman, s.cast_iceman_blink, ic_mouth, none_id, 0.0f32, 0u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
+                    // DARIO (0) — expression + mouth + crossfade while active.
                     let da_act = s.active_host == 0u64
-                    let da_bc = if da_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
-                    let da_cs = v.style(ui.Style { bg: .Some(if da_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(da_bc), border_w: if da_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
-                    v.stack("cast_d", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: da_cs, align: .Center, justify: .Center }) { mut v =>
-                        v.image("cast_face_d", ui.Size { w: cw, h: chh }, s.cast_dario)
-                        v.col("cast_ov_d", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
-                            v.col("cast_bar_d", ui.Box { w: .Fill, h: .Hug, style: if da_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_d", "DARIO", ui.StyleId.none()) }
-                        }
-                    }
+                    let da_blink = if da_act { none_id } else { s.cast_dario_blink }
+                    let da_mouth = if da_act { s.mouth } else { none_id }
+                    let da_fade = if da_act { s.cast_fade } else { none_id }
+                    let da_alpha = if da_act { s.cast_fade_alpha } else { 0.0f32 }
+                    draw_cast_card(mut v, "d", "DARIO", da_act, spk, s.cast_dario, da_blink, da_mouth, da_fade, da_alpha, 1u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
                     // SUSAN (3)
                     let su_act = s.active_host == 3u64
-                    let su_bc = if su_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
-                    let su_cs = v.style(ui.Style { bg: .Some(if su_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(su_bc), border_w: if su_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
-                    v.stack("cast_s", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: su_cs, align: .Center, justify: .Center }) { mut v =>
-                        v.image("cast_face_s", ui.Size { w: cw, h: chh }, s.cast_susan)
-                        v.col("cast_ov_s", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
-                            v.col("cast_bar_s", ui.Box { w: .Fill, h: .Hug, style: if su_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_s", "SUSAN", ui.StyleId.none()) }
-                        }
-                    }
+                    let su_blink = if su_act { none_id } else { s.cast_susan_blink }
+                    let su_mouth = if su_act { s.mouth } else { none_id }
+                    let su_fade = if su_act { s.cast_fade } else { none_id }
+                    let su_alpha = if su_act { s.cast_fade_alpha } else { 0.0f32 }
+                    draw_cast_card(mut v, "s", "SUSAN", su_act, spk, s.cast_susan, su_blink, su_mouth, su_fade, su_alpha, 2u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
                     // BENJI (1)
                     let be_act = s.active_host == 1u64
-                    let be_bc = if be_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
-                    let be_cs = v.style(ui.Style { bg: .Some(if be_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(be_bc), border_w: if be_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
-                    v.stack("cast_b", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: be_cs, align: .Center, justify: .Center }) { mut v =>
-                        v.image("cast_face_b", ui.Size { w: cw, h: chh }, s.cast_benji)
-                        v.col("cast_ov_b", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
-                            v.col("cast_bar_b", ui.Box { w: .Fill, h: .Hug, style: if be_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_b", "BENJI", ui.StyleId.none()) }
-                        }
-                    }
-                    // BISHOP (5)
+                    let be_blink = if be_act { none_id } else { s.cast_benji_blink }
+                    let be_mouth = if be_act { s.mouth } else { none_id }
+                    let be_fade = if be_act { s.cast_fade } else { none_id }
+                    let be_alpha = if be_act { s.cast_fade_alpha } else { 0.0f32 }
+                    draw_cast_card(mut v, "b", "BENJI", be_act, spk, s.cast_benji, be_blink, be_mouth, be_fade, be_alpha, 3u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
+                    // BISHOP (5) — one face, like ICEMAN.
                     let bi_act = s.active_host == 5u64
-                    let bi_bc = if bi_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
-                    let bi_cs = v.style(ui.Style { bg: .Some(if bi_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(bi_bc), border_w: if bi_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
-                    v.stack("cast_p", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: bi_cs, align: .Center, justify: .Center }) { mut v =>
-                        v.image("cast_face_p", ui.Size { w: cw, h: chh }, s.cast_bishop)
-                        v.col("cast_ov_p", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
-                            v.col("cast_bar_p", ui.Box { w: .Fill, h: .Hug, style: if bi_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_p", "BISHOP", ui.StyleId.none()) }
-                        }
-                    }
+                    let bi_mouth = if bi_act { s.mouth } else { none_id }
+                    draw_cast_card(mut v, "p", "BISHOP", bi_act, spk, s.cast_bishop, s.cast_bishop_blink, bi_mouth, none_id, 0.0f32, 4u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar)
                 }
             }
         }

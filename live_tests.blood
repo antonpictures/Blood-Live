@@ -122,8 +122,11 @@ test "addresses_host only fires on vocatives and commands, not mentions" {
     assert !blood_live.live.addresses_host("I am amused by that", "muse", "muse ai")
 }
 
-test "muse guest has one face card" {
-    assert blood_live.stage.face_count(4u64) == 1u64
+test "fake Muse hosts are not cast members" {
+    assert blood_live.live.scene_char_for("Muse") == u64.MAX
+    assert blood_live.live.scene_char_for("Glimmer") == u64.MAX
+    assert blood_live.live.parse_scenes("muse_only|MUSE:1|warm|cue\n").len() == 0u64
+    assert blood_live.live.parse_scene_dna("scene dna muse glimmer iceman two").len() == 2u64
 }
 
 test "bishop guest has one face card" {
@@ -141,7 +144,7 @@ test "parse_golive reads announce, music and caption lines" {
 }
 
 test "parse_scenes builds 1-2 line runs and caps counts at 2" {
-    let defs = blood_live.live.parse_scenes("# c\ndemo|ICEMAN:2,BENJI:3,MUSE:1,BISHOP:1|scene cue here\n")
+    let defs = blood_live.live.parse_scenes("# c\ndemo|ICEMAN:2,BENJI:3,SUSAN:1,BISHOP:1|scene cue here\n")
     assert defs.len() == 1u64
     assert defs[0].name == "demo"
     assert defs[0].cue == "scene cue here"
@@ -150,54 +153,52 @@ test "parse_scenes builds 1-2 line runs and caps counts at 2" {
     assert defs[0].beats[1] == 2u64
     assert defs[0].beats[2] == 1u64
     assert defs[0].beats[3] == 1u64
-    assert defs[0].beats[4] == 4u64
+    assert defs[0].beats[4] == 3u64
     assert defs[0].beats[5] == 5u64
 }
 
-test "scene_char_for maps the seven cast names" {
+test "scene_char_for maps the five cast names" {
     assert blood_live.live.scene_char_for("ICEMAN") == 2u64
     assert blood_live.live.scene_char_for("Benji") == 1u64
     assert blood_live.live.scene_char_for("Susan") == 3u64
     assert blood_live.live.scene_char_for("Dario") == 0u64
-    assert blood_live.live.scene_char_for("Muse") == 4u64
     assert blood_live.live.scene_char_for("Bishop") == 5u64
-    assert blood_live.live.scene_char_for("Glimmer") == 6u64
     assert blood_live.live.scene_char_for("nobody") == u64.MAX
 }
 
 test "green room keeps characters without deleting them" {
-    let list = blood_live.live.parse_green_room("# comment\nMUSE SPARK\nBENJI\n")
+    let list = blood_live.live.parse_green_room("# comment\nSUSAN\nBENJI\n")
     assert list.len() == 2u64
-    assert blood_live.live.in_green_room(list.clone(), "Muse Spark")
+    assert blood_live.live.in_green_room(list.clone(), "Susan")
     assert blood_live.live.in_green_room(list.clone(), "BENJI")
-    assert !blood_live.live.in_green_room(list.clone(), "SUSAN")
-    let after = blood_live.live.remove_from_list(list.clone(), "muse spark")
+    assert !blood_live.live.in_green_room(list.clone(), "DARIO")
+    let after = blood_live.live.remove_from_list(list.clone(), "susan")
     assert after.len() == 1u64 && after[0] == "BENJI"
     let added = blood_live.live.add_unique(list.clone(), "BENJI")
     assert added.len() == 2u64
-    let added2 = blood_live.live.add_unique(list.clone(), "SUSAN")
+    let added2 = blood_live.live.add_unique(list.clone(), "DARIO")
     assert added2.len() == 3u64
-    assert blood_live.live.is_green_command("put muse spark in the green room")
+    assert blood_live.live.is_green_command("put susan in the green room")
     assert blood_live.live.is_green_command("back from the green room")
     assert blood_live.live.is_green_back_command("come back from the green room")
     assert !blood_live.live.is_green_back_command("go in the green room")
-    assert blood_live.live.green_target_from_text("put glimmer in the green room", "ICEMAN") == "MUSE GLIMMER"
-    assert blood_live.live.green_target_from_text("put muse in the green room", "ICEMAN") == "MUSE SPARK"
-    assert blood_live.live.green_target_from_text("go in the green room", "MUSE SPARK") == "MUSE SPARK"
     assert blood_live.live.green_target_from_text("put benji in the green room", "ICEMAN") == "BENJI"
+    // "Muse" is the real guest via the bridge, never a cast host: the phrase
+    // falls through to the active host instead of a fake Muse Spark/Glimmer.
+    assert blood_live.live.green_target_from_text("put glimmer in the green room", "ICEMAN") == "ICEMAN"
+    assert blood_live.live.green_target_from_text("put muse in the green room", "ICEMAN") == "ICEMAN"
 }
 
-test "glimmer has one card and muse spark/glimmer names map to single faces" {
-    assert blood_live.stage.face_count(6u64) == 1u64
-    assert blood_live.brain.pick_face_for_scene(6u64, "Hello there.", "science") == 0u64
-    assert blood_live.brain.pick_face_for_scene(4u64, "Hello there.", "love") == 0u64
-    assert blood_live.brain.face_for_mood(6u64, "love") == 0u64
-    assert blood_live.live.host_code(4u64) == "MUSE SPARK"
-    assert blood_live.live.host_code(6u64) == "MUSE GLIMMER"
+test "cast face cards map only the five real hosts" {
+    assert blood_live.stage.face_count(5u64) == 1u64
+    assert blood_live.brain.pick_face_for_scene(5u64, "Hello there.", "science") == 0u64
+    assert blood_live.brain.face_for_mood(5u64, "love") == 0u64
+    assert blood_live.live.host_code(2u64) == "ICEMAN"
+    assert blood_live.live.host_code(5u64) == "BISHOP"
 }
 
 test "parse_scenes reads mood field and per-beat mood overrides" {
-    let defs = blood_live.live.parse_scenes("demo|ICEMAN:2:serious,MUSE:1|love|warm scene\nold|BENJI:1,SUSAN:2|plain cue\n")
+    let defs = blood_live.live.parse_scenes("demo|ICEMAN:2:serious,SUSAN:1|love|warm scene\nold|BENJI:1,SUSAN:2|plain cue\n")
     assert defs.len() == 2u64
     assert defs[0].mood == "love"
     assert defs[0].cue == "warm scene"
@@ -243,7 +244,6 @@ test "face_for_mood picks the right photo index per character" {
     assert blood_live.brain.face_for_mood(3u64, "love") == 9u64
     assert blood_live.brain.face_for_mood(3u64, "funny") == 3u64
     assert blood_live.brain.face_for_mood(2u64, "love") == 0u64
-    assert blood_live.brain.face_for_mood(4u64, "curious") == 0u64
     assert blood_live.brain.face_for_mood(5u64, "science") == 0u64
 }
 

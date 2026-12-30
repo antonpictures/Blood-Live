@@ -2,7 +2,7 @@
 
 <h1 align="center">Blood Live — Station Software</h1><p align="center"><strong>The software station behind the show:</strong> AI agents host, direct, remember and react in real time, while chat, gift, status, news, voice and music <strong>bridges</strong> connect one live TV/radio engine — built and rendered in <strong>100% Blood</strong> — to TikTok, YouTube, Twitch and Kick from one encode and one operator desk, with on-screen <strong>LIVE ON</strong> badges for every network actually connected.</p><p align="center">Built for <strong>monetized live entertainment</strong> — gifts, subscriptions, Bits/KICKs, Super Chat, callers, songs, scenes, soundboard and agent-run segments. The station, its agents and its bridges are the product; George Anton is the human host and small logo at the center of the cast.</p>
 
-<p align="center"><strong>Watch live:</strong> <a href="https://www.youtube.com/@georgeanton/live">YouTube</a> · <a href="https://www.twitch.tv/antonpictures">Twitch</a> · <a href="https://kick.com/antonpictures">Kick</a> · <a href="https://www.tiktok.com/@igeorgeanton/live">TikTok</a></p><p align="center">The cast today: <strong>ICEMAN</strong> (station administrator and idle co-host), <strong>DARIO</strong> (Anton Suits), <strong>BENJI</strong> (Dell Datacenter Evasion), <strong>SUSAN</strong> (heart, conscience and news lady), <strong>MUSE SPARK</strong> and <strong>MUSE GLIMMER</strong> (guest hosts), and <strong>BISHOP</strong> (the SIFTA oracle).</p> They answer comments and greetings, run scripted-but-live scenes with a private 5-step inner thought before every spoken line, read the news wire, play their own Suno music, remember people, and stream to TikTok, YouTube, Kick and Twitch from one encode — with on-screen <strong>LIVE ON</strong> badges showing which networks are actually connected. A local connector exposes the station over REST and MCP so other agents and tools can read it and call the show.
+<p align="center"><strong>Watch live:</strong> <a href="https://www.youtube.com/@georgeanton/live">YouTube</a> · <a href="https://www.twitch.tv/antonpictures">Twitch</a> · <a href="https://kick.com/antonpictures">Kick</a> · <a href="https://www.tiktok.com/@igeorgeanton/live">TikTok</a></p><p align="center">The cast today: <strong>ICEMAN</strong> (station administrator and idle co-host), <strong>DARIO</strong> (Anton Suits), <strong>BENJI</strong> (Dell Datacenter Evasion), <strong>SUSAN</strong> (heart, conscience and news lady), and <strong>BISHOP</strong> (the SIFTA oracle). The real Muse joins as a guest through her own bridge, never as a cast character.</p> They answer comments and greetings, run scripted-but-live scenes with a private 5-step inner thought before every spoken line, read the news wire, play their own Suno music, remember people, and stream to TikTok, YouTube, Kick and Twitch from one encode — with on-screen <strong>LIVE ON</strong> badges showing which networks are actually connected. A local connector exposes the station over REST and MCP so other agents and tools can read it and call the show.
 
 Separate codebase from Imperial Daily; the optional clone-voice feature calls Imperial Daily's local voice API, and falls back to macOS `say` when it is not running.
 
@@ -37,9 +37,9 @@ Runtime knobs worth knowing:
 
 **Speak as George (owner voice).** The active host hears you live, answers, and cancels any running scene. Owner speech wins over the show.
 
-**Call a host by name.** "ICEMAN", "Dario", "Benji", "Susan", "Muse Spark", "Muse Glimmer", "Bishop" — switches the active host (and brings them back from the green room if they were resting).
+**Call a host by name.** "ICEMAN", "Dario", "Benji", "Susan", "Bishop" — switches the active host (and brings them back from the green room if they were resting).
 
-**Green room** (off-stage rest, memory kept): "put Muse Spark in the green room", "bring Glimmer back", "who is in the green room".
+**Green room** (off-stage rest, memory kept): "put Benji in the green room", "bring him back", "who is in the green room".
 
 
 ## Watch everywhere
@@ -457,7 +457,9 @@ Expression photos follow the feeling: `pick_face_for_scene(character, reply_text
 `brain.blood` uses explicit emotion words in the reply first, then the scene/beat mood
 (`face_for_mood`), then the character's warm default. DARIO has 12 expression photos
 (`assets/fx/george_0..11.rgba`), BENJI 10 (`dario_0..9.rgba`), SUSAN 11
-(`susan_0..10.rgba`); ICEMAN, MUSE and BISHOP are single cards.
+(`susan_0..10.rgba`); ICEMAN and BISHOP are single cards. The real Muse has no local host
+card — she speaks through the bridge (`MUSE · VIA BRIDGE`). See `CAST-RIG.md` for the
+blink frames, mouth overlays and emotion crossfade.
 
 Operator commands (admin chat / owner voice):
 
@@ -569,9 +571,9 @@ JavaScript from Apple Events) and posts it through the connector:
   `~/.config/blood-live/muse_drop.txt`; Blood Live injects it into every host's prompt
   (including SUSAN) as "TEXT TRANSFERRED FROM MUSE (the other side) — EXACT WORDS" with the
   rule to answer it verbatim when George asks "did Muse tell you the secret?". Say
-  **"Muse, speak the transfer"** on air to have MUSE SPARK speak it verbatim too. No Meta API
+  **"Muse, speak the transfer"** on air to have the current host speak it verbatim as Muse. No Meta API
   key and no OpenCode Go credits needed, and no auto-speak collisions with the show.
-- `mode=both`: also speak every new Muse web-app reply automatically as MUSE SPARK
+- `mode=both`: also speak every new Muse web-app reply automatically as Muse
   (`POST /api/admin {"text": ..., "host": "MUSE"}` → `musesay` → `EV_MUSE`).
 - `mode=say`: only speak the transferred text on air immediately (cleaned, max 400 chars).
 - Only **new** assistant replies after the bridge starts are transferred (the current reply is
@@ -700,7 +702,7 @@ Current tests: **112/112**.
 When George speaks during a presentation, the show **pauses instead of dying**:
 
 - The presentation's **own host stays on stage and answers George** (Dario answers during Dario's show; ICEMAN no longer takes the room mid-pitch).
-- Calling **another host** (Benji, Susan, Dario, Muse, Bishop, Glimmer) mid-presentation switches to them, but the presentation stays paused with its `pitch_ix` intact.
+- Calling **another host** (Benji, Susan, Dario, Bishop) mid-presentation switches to them, but the presentation stays paused with its `pitch_ix` intact.
 - When the conversation goes quiet, the presentation **resumes from the exact next pitch line** (`[presentation] resume`), or immediately when George says **"finish your presentation" / "continue your show" / "finish it"**.
 - Noisy speech-to-text names still work: **Beni/Benny**, **Dari/Dary**, **Suzan/Susanne**, "I just called ice man", and the earlier short-name/switch-verb rules.
 

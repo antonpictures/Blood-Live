@@ -1,6 +1,6 @@
 # SCENES — programmed speaking permutations for GEORGE ANTON LIVE.
 # Format: name|SPEAKER:count[:mood],SPEAKER:count[:mood],...|mood|scene cue
-# SPEAKER = ICEMAN | BENJI | SUSAN | DARIO | MUSE SPARK (MUSE) | BISHOP | MUSE GLIMMER (GLIMMER)
+# SPEAKER = ICEMAN | BENJI | SUSAN | DARIO | BISHOP (the real Muse is a guest via the bridge, not a scene speaker)
 # count   = consecutive quick lines for that speaker (1 or 2 only, max 2 in a row).
 # mood    = optional scene mood (default warm) used for faces in photos + prompt color:
 #           neutral, warm, love, happy, funny, curious, excited, serious, thinking,

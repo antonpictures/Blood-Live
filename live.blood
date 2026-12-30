@@ -549,9 +549,7 @@ pub fn scene_char_for(token: str) -> u64 {
     if low == "benji" || low == "b" { return 1u64 }
     if low == "susan" || low == "s" { return 3u64 }
     if low == "dario" || low == "d" { return 0u64 }
-    if low == "muse" || low == "m" { return 4u64 }
     if low == "bishop" || low == "bi" || low == "p" { return 5u64 }
-    if low == "glimmer" || low == "gl" { return 6u64 }
     u64.MAX
 }
 
@@ -656,7 +654,6 @@ pub fn pick_scene_for_context(defs: Vec<SceneDef>, context: str) -> u64 {
     if std.text.contains(low, "data center") || std.text.contains(low, "datacenter") || std.text.contains(low, "dell") || std.text.contains(low, "game") || std.text.contains(low, "computer") || std.text.contains(low, "ai ") || low == "ai" { keys.push("benji_rant".clone()) }
     if std.text.contains(low, "sifta") || std.text.contains(low, "swarm") || std.text.contains(low, "oracle") || std.text.contains(low, "kleiber") || std.text.contains(low, "abliteration") { keys.push("bishop_oracle".clone()) }
     if std.text.contains(low, "science") || std.text.contains(low, "paper") || std.text.contains(low, "physics") || std.text.contains(low, "quantum") || std.text.contains(low, "research") { keys.push("bish_science".clone()) }
-    if std.text.contains(low, "glimmer") { keys.push("spotlight_glimmer".clone()) }
     if std.text.contains(low, "muse") || std.text.contains(low, "meta ") || std.text.contains(low, "facebook") { keys.push("muse_questions".clone()) }
     if std.text.contains(low, "bishop") { keys.push("spotlight_bishop".clone()) }
     if std.text.contains(low, "susan") { keys.push("spotlight_susan".clone()) }
@@ -719,7 +716,7 @@ pub fn find_music_track(tracks: Vec<MusicTrack>, text_low: str) -> u64 {
 
 /// Short display code for a host (used in scene DNA strings and logs).
 pub fn host_code(ch: u64) -> str {
-    if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "BENJI" } else if ch == 0u64 { "DARIO" } else if ch == 3u64 { "SUSAN" } else if ch == 4u64 { "MUSE SPARK" } else if ch == 6u64 { "MUSE GLIMMER" } else { "BISHOP" }
+    if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "BENJI" } else if ch == 0u64 { "DARIO" } else if ch == 3u64 { "SUSAN" } else if ch == 5u64 { "BISHOP" } else { "?" }
 }
 
 /// Encode beats as DNA: `ICEMAN:2,BENJI:1,SUSAN:2`.
@@ -755,7 +752,7 @@ pub fn parse_scene_dna(text: str) -> Vec<u64> {
         let tok = tok_raw.replace(",", "").replace(".", "").replace("!", "")
         let sub = tok.split(":")
         let ht = std.text.lower(sub[0].clone())
-        let ch = if ht == "iceman" || ht == "ice" { 2u64 } else if ht == "benji" { 1u64 } else if ht == "susan" || ht == "sue" { 3u64 } else if ht == "dario" { 0u64 } else if ht == "muse" { 4u64 } else if ht == "bishop" { 5u64 } else { u64.MAX }
+        let ch = if ht == "iceman" || ht == "ice" { 2u64 } else if ht == "benji" { 1u64 } else if ht == "susan" || ht == "sue" { 3u64 } else if ht == "dario" { 0u64 } else if ht == "bishop" { 5u64 } else { u64.MAX }
         if ch != u64.MAX {
             let count = if sub.len() >= 2u64 { std.num.parse_u64(sub[1].trim()) ?? 1u64 } else { 1u64 }
             let c = if count >= 2u64 { 2u64 } else { 1u64 }
@@ -919,8 +916,6 @@ pub fn add_unique(list: Vec<str>, name: str) -> Vec<str> {
 /// Which host a "green room" phrase refers to (explicit name, else active host).
 pub fn green_target_from_text(text: str, active_name: str) -> str {
     let low = std.text.lower(text)
-    if std.text.contains(low, "glimmer") { return "MUSE GLIMMER" }
-    if std.text.contains(low, "spark") || std.text.contains(low, "muse") { return "MUSE SPARK" }
     if std.text.contains(low, "benji") { return "BENJI" }
     if std.text.contains(low, "susan") { return "SUSAN" }
     if std.text.contains(low, "dario") { return "DARIO" }
@@ -938,7 +933,7 @@ pub fn is_green_back_command(low: str) -> bool {
 }
 
 fn speaker_name(ch: u64) -> str {
-    if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "BENJI" } else if ch == 3u64 { "SUSAN" } else if ch == 4u64 { "MUSE SPARK" } else if ch == 5u64 { "BISHOP" } else if ch == 6u64 { "MUSE GLIMMER" } else { "DARIO" }
+    if ch == 2u64 { "ICEMAN" } else if ch == 1u64 { "BENJI" } else if ch == 3u64 { "SUSAN" } else if ch == 5u64 { "BISHOP" } else { "DARIO" }
 }
 
 /// True when George is actually addressing a host by name (vocative / command),
@@ -1907,12 +1902,17 @@ pub fn run_live(
     let faces_d = blood_live.stage.upload_faces(mut sh, 1u64)?
     let faces_i = blood_live.stage.upload_faces(mut sh, 2u64)?
     let faces_s = blood_live.stage.upload_faces(mut sh, 3u64)?
-    let faces_m = blood_live.stage.upload_faces(mut sh, 4u64)?
-    let faces_gl = blood_live.stage.upload_faces(mut sh, 6u64)?
     let faces_b = blood_live.stage.upload_faces(mut sh, 5u64)?
     let mouths_g = blood_live.stage.upload_mouths(mut sh, 0u64)?
     let mouths_d = blood_live.stage.upload_mouths(mut sh, 1u64)?
+    let mouths_s = blood_live.stage.upload_mouths(mut sh, 3u64)?
     let mouths_i = blood_live.stage.upload_mouths(mut sh, 2u64)?
+    let mouths_b = blood_live.stage.upload_mouths(mut sh, 5u64)?
+    let blink_i = blood_live.stage.upload_blink(mut sh, 2u64)?
+    let blink_g = blood_live.stage.upload_blink(mut sh, 0u64)?
+    let blink_s = blood_live.stage.upload_blink(mut sh, 3u64)?
+    let blink_d = blood_live.stage.upload_blink(mut sh, 1u64)?
+    let blink_b = blood_live.stage.upload_blink(mut sh, 5u64)?
     // Visible studio copy: exactly the same OnAir state rendered for the stream.
     let pv = ui.Window.open(405.0, 720.0, "STUDIO PREVIEW (what TikTok sees)", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 270.0, min_h_pt: 480.0 })
     defer pv.close()
@@ -1940,12 +1940,17 @@ pub fn run_live(
     let pv_faces_d = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 1u64)? } else { pv_none }
     let pv_faces_i = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 2u64)? } else { pv_none }
     let pv_faces_s = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 3u64)? } else { pv_none }
-    let pv_faces_m = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 4u64)? } else { pv_none }
-    let pv_faces_gl = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 6u64)? } else { pv_none }
     let pv_faces_b = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 5u64)? } else { pv_none }
     let pv_mouths_g = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 0u64)? } else { blood_live.stage.none_mouths() }
     let pv_mouths_d = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 1u64)? } else { blood_live.stage.none_mouths() }
+    let pv_mouths_s = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 3u64)? } else { blood_live.stage.none_mouths() }
     let pv_mouths_i = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 2u64)? } else { blood_live.stage.none_mouths() }
+    let pv_mouths_b = if pv.is_open() { blood_live.stage.upload_mouths(mut pv, 5u64)? } else { blood_live.stage.none_mouths() }
+    let pv_blink_i = if pv.is_open() { blood_live.stage.upload_blink(mut pv, 2u64)? } else { ui.ImageId.none() }
+    let pv_blink_g = if pv.is_open() { blood_live.stage.upload_blink(mut pv, 0u64)? } else { ui.ImageId.none() }
+    let pv_blink_s = if pv.is_open() { blood_live.stage.upload_blink(mut pv, 3u64)? } else { ui.ImageId.none() }
+    let pv_blink_d = if pv.is_open() { blood_live.stage.upload_blink(mut pv, 1u64)? } else { ui.ImageId.none() }
+    let pv_blink_b = if pv.is_open() { blood_live.stage.upload_blink(mut pv, 5u64)? } else { ui.ImageId.none() }
     let wp = ui.Scene.open<blood_live.stage.Msg>(160u64, 405.0, 720.0)
     wp.prefer(.Instant)
     let sh_cam: ui.ImageId = ui.ImageId.none()
@@ -2055,16 +2060,12 @@ pub fn run_live(
     let benji_ix = idle_ix
     let dario_ix = idle_ix
     let susan_ix = idle_ix
-    let muse_ix = idle_ix
     let bishop_ix = idle_ix
-    let glimmer_ix = idle_ix
     let bj_i: u64 = 0u64
     while bj_i < valid_packs.len() {
         if valid_packs[bj_i].name == "dell-datacenter-evasion" || valid_packs[bj_i].name == "benji" || valid_packs[bj_i].character == 1u64 { benji_ix = bj_i }
         if valid_packs[bj_i].name == "anton-suits" { dario_ix = bj_i }
         if valid_packs[bj_i].name == "susan" { susan_ix = bj_i }
-        if valid_packs[bj_i].name == "muse" { muse_ix = bj_i }
-        if valid_packs[bj_i].name == "muse-glimmer" { glimmer_ix = bj_i }
         if valid_packs[bj_i].name == "bishop" { bishop_ix = bj_i }
         bj_i += 1u64
     }
@@ -2247,6 +2248,13 @@ pub fn run_live(
         // Benji's expression on the right in two-host mode (kept when ICEMAN speaks).
         let benji_face: u64 = 1u64
         let character_ix: u64 = initial_char
+        // Emotion crossfade on the active host's cast card: the face that was
+        // showing before an expression change, and the frame it changed at.
+        let drawn_face: u64 = current_face
+        let drawn_char: u64 = character_ix
+        let face_fade_from: u64 = u64.MAX
+        let face_fade_at: u64 = 0u64
+        let face_fade_alpha: f32 = 0.0f32
         // Defaults: webcam picture ON, microphone ON so the creator is heard live.
         let cam_on = true
         let mic_on = true
@@ -3432,7 +3440,7 @@ pub fn run_live(
                                 let dtext = read_muse_drop()
                                 if dtext.len() > 0u64 {
                                     let dcut = if dtext.len() > 420u64 { dtext[0..dtext.floor_char_boundary(420u64)].trim().clone() } else { dtext.clone() }
-                                    let drop_lbl = if std.text.contains(aev_low.clone(), "glimmer") { "glimmer drop".clone() } else { "muse drop".clone() }
+                                    let drop_lbl = "muse drop".clone()
                                     pending_events.push(ViewerEvent { kind: EV_MUSE, handle: "muse".clone(), display: "Muse".clone(), text: dcut.clone(), label: drop_lbl.clone(), count: 0u64, ts_ms: aev.ts_ms })
                                     std.sys.Stdio.write_out("[muse] speaking transferred text as ${drop_lbl} (${dcut.len()} chars)\n") catch { _ => () }
                                 } else {
@@ -3551,7 +3559,7 @@ pub fn run_live(
                     } else {
                     let beat_mood = scene_defs[scene_cur].beat_moods[scene_beat_ix].clone()
                     let prev_ch = if scene_beat_ix > 0u64 { scene_defs[scene_cur].beats[scene_beat_ix - 1u64] } else { u64.MAX }
-                    let target_ix = if beat_ch == 2u64 { idle_ix } else if beat_ch == 1u64 { benji_ix } else if beat_ch == 0u64 { dario_ix } else if beat_ch == 3u64 { susan_ix } else if beat_ch == 4u64 { muse_ix } else { bishop_ix }
+                    let target_ix = if beat_ch == 2u64 { idle_ix } else if beat_ch == 1u64 { benji_ix } else if beat_ch == 0u64 { dario_ix } else if beat_ch == 3u64 { susan_ix } else { bishop_ix }
                     presenting = false
                     present_paused = false
                     panel_on = false
@@ -3735,10 +3743,8 @@ pub fn run_live(
                     let pi = addresses_host(pev.text, "iceman", "ice man")
                     let pd = addresses_host(pev.text, "dario", "amodei")
                     let ps = addresses_host(pev.text, "susan", "susan dell")
-                    let pm = addresses_host(pev.text, "muse", "muse ai")
                     let pbi = addresses_host(pev.text, "bishop", "bishop oracle")
-                    let pgl = addresses_host(pev.text, "glimmer", "muse glimmer")
-                    let want_h = if pb && !pi && !pd && !ps && !pm && !pbi && !pgl { 1u64 } else if pd && !pb && !pi && !ps && !pm && !pbi && !pgl { 0u64 } else if ps && !pb && !pi && !pd && !pm && !pbi && !pgl { 3u64 } else if pm && !pb && !pi && !pd && !ps && !pbi && !pgl { 4u64 } else if pbi && !pb && !pi && !pd && !ps && !pm && !pgl { 5u64 } else if pgl && !pb && !pi && !pd && !ps && !pm && !pbi { 6u64 } else if pi && !pb && !pd && !ps && !pm && !pbi && !pgl { 2u64 } else { character_ix }
+                    let want_h = if pb && !pi && !pd && !ps && !pbi { 1u64 } else if pd && !pb && !pi && !ps && !pbi { 0u64 } else if ps && !pb && !pi && !pd && !pbi { 3u64 } else if pbi && !pb && !pi && !pd && !ps { 5u64 } else if pi && !pb && !pd && !ps && !pbi { 2u64 } else { character_ix }
                     // Only cut the current turn when George explicitly calls the OTHER host.
                     // Same-host follow-ups coalesce instead of cancelling every sentence.
                     if want_h != character_ix {
@@ -3794,25 +3800,19 @@ pub fn run_live(
                         let addr_iceman = addresses_host(ev.text, "iceman", "ice man") || wants_host(ev.text, "iceman", "ice man")
                         let addr_dario = addresses_host(ev.text, "dario", "amodei") || wants_host(ev.text, "dario", "amodei") || wants_host(ev.text, "dari", "dary")
                         let addr_susan = addresses_host(ev.text, "susan", "susan dell") || wants_host(ev.text, "susan", "susan dell") || wants_host(ev.text, "suzan", "susanne")
-                        let addr_muse = false
                         let addr_bishop = addresses_host(ev.text, "bishop", "bishop oracle") || wants_host(ev.text, "bishop", "bishop oracle") || wants_host(ev.text, "bish", "")
-                        let addr_glimmer = false
-                        let want_benji = addr_benji && !addr_iceman && !addr_dario && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
-                        let want_iceman = addr_iceman && !addr_benji && !addr_dario && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
-                        let want_dario = addr_dario && !addr_benji && !addr_iceman && !addr_susan && !addr_muse && !addr_bishop && !addr_glimmer
-                        let want_susan = addr_susan && !addr_benji && !addr_iceman && !addr_dario && !addr_muse && !addr_bishop && !addr_glimmer
-                        let want_muse = addr_muse && !addr_benji && !addr_iceman && !addr_dario && !addr_susan && !addr_bishop && !addr_glimmer
-                        let want_bishop = addr_bishop && !addr_benji && !addr_iceman && !addr_dario && !addr_susan && !addr_muse && !addr_glimmer
-                        let want_glimmer = addr_glimmer && !addr_benji && !addr_iceman && !addr_dario && !addr_susan && !addr_muse && !addr_bishop
+                        let want_benji = addr_benji && !addr_iceman && !addr_dario && !addr_susan && !addr_bishop
+                        let want_iceman = addr_iceman && !addr_benji && !addr_dario && !addr_susan && !addr_bishop
+                        let want_dario = addr_dario && !addr_benji && !addr_iceman && !addr_susan && !addr_bishop
+                        let want_susan = addr_susan && !addr_benji && !addr_iceman && !addr_dario && !addr_bishop
+                        let want_bishop = addr_bishop && !addr_benji && !addr_iceman && !addr_dario && !addr_susan
                         // Calling a host by name brings them OUT of the green room.
                         if want_benji { green_room = remove_from_list(green_room.clone(), "BENJI".clone()) }
                         if want_dario { green_room = remove_from_list(green_room.clone(), "DARIO".clone()) }
                         if want_susan { green_room = remove_from_list(green_room.clone(), "SUSAN".clone()) }
-                        if want_muse { green_room = remove_from_list(green_room.clone(), "MUSE SPARK".clone()) }
                         if want_bishop { green_room = remove_from_list(green_room.clone(), "BISHOP".clone()) }
-                        if want_glimmer { green_room = remove_from_list(green_room.clone(), "MUSE GLIMMER".clone()) }
                         if want_iceman { green_room = remove_from_list(green_room.clone(), "ICEMAN".clone()) }
-                        if want_benji || want_dario || want_susan || want_muse || want_bishop || want_glimmer || want_iceman { save_green_room(green_room.clone()) }
+                        if want_benji || want_dario || want_susan || want_bishop || want_iceman { save_green_room(green_room.clone()) }
                         if present_paused && is_finish_presentation_cmd(ev.text.clone()) {
                             // Resume the paused presentation from the exact pitch line.
                             present_paused = false
@@ -3871,20 +3871,6 @@ pub fn run_live(
                                 set_voice(session, valid_packs[present_ix].voice.clone())
                                 app.brand = valid_packs[present_ix].brand.clone()
                                 std.sys.Stdio.write_out("[presentation] paused for owner (Susan answers)\n") catch { _ => () }
-                            } else if want_muse && present_ix == muse_ix {
-                                // Muse's own show: pause so Muse answers, then resume the pitch.
-                                presenting = false
-                                present_paused = true
-                                panel_on = false
-                                photo_kind = 0u64
-                                app.cohost = true
-                                app.link = ""
-                                character_ix = valid_packs[present_ix].character
-                                set_character(session, character_ix)
-                                set_show(session, valid_packs[present_ix].name.clone())
-                                set_voice(session, valid_packs[present_ix].voice.clone())
-                                app.brand = valid_packs[present_ix].brand.clone()
-                                std.sys.Stdio.write_out("[presentation] paused for owner (Muse answers)\n") catch { _ => () }
                             } else if want_bishop && present_ix == bishop_ix {
                                 presenting = false
                                 present_paused = true
@@ -3898,19 +3884,6 @@ pub fn run_live(
                                 set_voice(session, valid_packs[present_ix].voice.clone())
                                 app.brand = valid_packs[present_ix].brand.clone()
                                 std.sys.Stdio.write_out("[presentation] paused for owner (Bishop answers)\n") catch { _ => () }
-                            } else if want_glimmer && present_ix == glimmer_ix {
-                                presenting = false
-                                present_paused = true
-                                panel_on = false
-                                photo_kind = 0u64
-                                app.cohost = true
-                                app.link = ""
-                                character_ix = valid_packs[present_ix].character
-                                set_character(session, character_ix)
-                                set_show(session, valid_packs[present_ix].name.clone())
-                                set_voice(session, valid_packs[present_ix].voice.clone())
-                                app.brand = valid_packs[present_ix].brand.clone()
-                                std.sys.Stdio.write_out("[presentation] paused for owner (Glimmer answers)\n") catch { _ => () }
                             } else if want_benji {
                                 // Another show is on: cut to Benji live instead of ICEMAN.
                                 presenting = false
@@ -3959,22 +3932,6 @@ pub fn run_live(
                                 app.brand = valid_packs[susan_ix].brand.clone()
                                 app.caption = "SUSAN IS LIVE"
                                 std.sys.Stdio.write_out("[host] Susan live (addressed by owner)\n") catch { _ => () }
-                            } else if want_muse {
-                                // Cut to Muse live (guest host from Meta).
-                                presenting = false
-                                present_paused = true
-                                panel_on = false
-                                photo_kind = 0u64
-                                benji_live = true
-                                app.cohost = true
-                                app.link = valid_packs[muse_ix].link.clone()
-                                character_ix = valid_packs[muse_ix].character
-                                set_character(session, character_ix)
-                                set_show(session, valid_packs[muse_ix].name.clone())
-                                set_voice(session, valid_packs[muse_ix].voice.clone())
-                                app.brand = valid_packs[muse_ix].brand.clone()
-                                app.caption = "MUSE SPARK IS LIVE"
-                                std.sys.Stdio.write_out("[host] Muse live (addressed by owner)\n") catch { _ => () }
                             } else if want_bishop {
                                 // Cut to Bishop live (the swarm's oracle outside the skin).
                                 presenting = false
@@ -3991,21 +3948,6 @@ pub fn run_live(
                                 app.brand = valid_packs[bishop_ix].brand.clone()
                                 app.caption = "BISHOP IS LIVE"
                                 std.sys.Stdio.write_out("[host] Bishop live (addressed by owner)\n") catch { _ => () }
-                            } else if want_glimmer {
-                                presenting = false
-                                present_paused = true
-                                panel_on = false
-                                photo_kind = 0u64
-                                benji_live = true
-                                app.cohost = true
-                                app.link = valid_packs[glimmer_ix].link.clone()
-                                character_ix = valid_packs[glimmer_ix].character
-                                set_character(session, character_ix)
-                                set_show(session, valid_packs[glimmer_ix].name.clone())
-                                set_voice(session, valid_packs[glimmer_ix].voice.clone())
-                                app.brand = valid_packs[glimmer_ix].brand.clone()
-                                app.caption = "MUSE GLIMMER IS LIVE"
-                                std.sys.Stdio.write_out("[host] Muse Glimmer live (addressed by owner)\n") catch { _ => () }
                             } else {
                                 presenting = false
                                 present_paused = true
@@ -4055,17 +3997,6 @@ pub fn run_live(
                             app.brand = valid_packs[susan_ix].brand.clone()
                             app.caption = "SUSAN IS LIVE"
                             std.sys.Stdio.write_out("[host] Susan live (addressed by owner)\n") catch { _ => () }
-                        } else if want_muse && character_ix != 4u64 {
-                            benji_live = true
-                            app.cohost = true
-                            app.link = valid_packs[muse_ix].link.clone()
-                            character_ix = valid_packs[muse_ix].character
-                            set_character(session, character_ix)
-                            set_show(session, valid_packs[muse_ix].name.clone())
-                            set_voice(session, valid_packs[muse_ix].voice.clone())
-                            app.brand = valid_packs[muse_ix].brand.clone()
-                            app.caption = "MUSE SPARK IS LIVE"
-                            std.sys.Stdio.write_out("[host] Muse live (addressed by owner)\n") catch { _ => () }
                         } else if want_bishop && character_ix != 5u64 {
                             benji_live = true
                             app.cohost = true
@@ -4077,17 +4008,6 @@ pub fn run_live(
                             app.brand = valid_packs[bishop_ix].brand.clone()
                             app.caption = "BISHOP IS LIVE"
                             std.sys.Stdio.write_out("[host] Bishop live (addressed by owner)\n") catch { _ => () }
-                        } else if want_glimmer && character_ix != 6u64 {
-                            benji_live = true
-                            app.cohost = true
-                            app.link = valid_packs[glimmer_ix].link.clone()
-                            character_ix = valid_packs[glimmer_ix].character
-                            set_character(session, character_ix)
-                            set_show(session, valid_packs[glimmer_ix].name.clone())
-                            set_voice(session, valid_packs[glimmer_ix].voice.clone())
-                            app.brand = valid_packs[glimmer_ix].brand.clone()
-                            app.caption = "MUSE GLIMMER IS LIVE"
-                            std.sys.Stdio.write_out("[host] Muse Glimmer live (addressed by owner)\n") catch { _ => () }
                         } else if want_iceman && character_ix != 2u64 {
                             benji_live = false
                             app.cohost = true
@@ -4101,8 +4021,9 @@ pub fn run_live(
                         }
                     }
                     if ev.kind == EV_MUSE {
-                        // Real Muse reply (Meta Model API / Muse tab drop): cut to Muse live
-                        // and speak the pre-written line verbatim (TTS, caption, Muse card).
+                        // Real Muse reply (Meta Model API / Muse tab drop): speak the
+                        // pre-written line verbatim (TTS, caption, MUSE · VIA BRIDGE card).
+                        // Muse has no host pack; the current on-screen host stays put.
                         presenting = false
                         present_paused = false
                         panel_on = false
@@ -4110,17 +4031,10 @@ pub fn run_live(
                         photo_kind = 0u64
                         benji_live = true
                         app.cohost = true
-                        let ev_muse_ix = if ev.label == "glimmer drop" { glimmer_ix } else { muse_ix }
-                        app.link = valid_packs[ev_muse_ix].link.clone()
-                        character_ix = valid_packs[ev_muse_ix].character
-                        set_character(session, character_ix)
-                        set_show(session, valid_packs[ev_muse_ix].name.clone())
-                        set_voice(session, valid_packs[ev_muse_ix].voice.clone())
-                        app.brand = valid_packs[ev_muse_ix].brand.clone()
-                        app.caption = "${speaker_name(character_ix)} IS LIVE"
+                        app.caption = "MUSE IS LIVE"
                         current_face = 0u64
                         mixer.stop()
-                        std.sys.Stdio.write_out("[host] ${speaker_name(character_ix)} live (muse bridge reply)\n") catch { _ => () }
+                        std.sys.Stdio.write_out("[host] Muse live (muse bridge reply)\n") catch { _ => () }
                     }
                     if ev.kind == EV_OWNER {
                         add_transcript(session, "GEORGE (owner)", ev.text.clone())
@@ -4140,12 +4054,12 @@ pub fn run_live(
                     } else {
                         "".clone()
                     }
-                    let owner_calls_muse = ev.kind == EV_OWNER && secret_answer.len() == 0u64 && !muse_bridge_off && meta_key_ok && (addresses_host(ev.text, "muse", "muse ai") || character_ix == 4u64)
+                    let owner_calls_muse = ev.kind == EV_OWNER && secret_answer.len() == 0u64 && !muse_bridge_off && meta_key_ok && addresses_host(ev.text, "muse", "muse ai")
                     if owner_calls_muse {
                         // Real Muse answers through muse_bridge.py (Meta Model API / Muse tab),
                         // not the local brain. Hand the exact words to the bridge via a file.
                         send_muse_ask(ev.text.clone())
-                        app.caption = "MUSE SPARK IS THINKING..."
+                        app.caption = "MUSE IS THINKING..."
                         hold_until = i + HOLD_FRAMES
                         std.sys.Stdio.write_out("[muse] owner called Muse — bridge reply expected\n") catch { _ => () }
                     } else {
@@ -4372,17 +4286,32 @@ pub fn run_live(
             app.show_ui = false
             app.character = character_ix
             app.cohost = !presenting && !app.game_on
-            let faces = if character_ix == 2u64 { faces_i } else if character_ix == 1u64 { faces_d } else if character_ix == 3u64 { faces_s } else if character_ix == 4u64 { faces_m } else if character_ix == 5u64 { faces_b } else if character_ix == 6u64 { faces_gl } else { faces_g }
+            let faces = if character_ix == 2u64 { faces_i } else if character_ix == 1u64 { faces_d } else if character_ix == 3u64 { faces_s } else if character_ix == 5u64 { faces_b } else { faces_g }
             app.face = blood_live.stage.face_at(faces, current_face)
             app.mouth = if character_ix == 2u64 {
                 blood_live.stage.mouth_overlay(mouths_i, mouth_lv, current_face)
             } else if character_ix == 1u64 {
                 blood_live.stage.mouth_overlay(mouths_d, mouth_lv, current_face)
-            } else if character_ix == 3u64 || character_ix == 4u64 || character_ix == 5u64 || character_ix == 6u64 {
-                ui.ImageId.none()
+            } else if character_ix == 3u64 {
+                blood_live.stage.mouth_overlay(mouths_s, mouth_lv, current_face)
+            } else if character_ix == 5u64 {
+                blood_live.stage.mouth_overlay(mouths_b, mouth_lv, current_face)
             } else {
                 blood_live.stage.mouth_overlay(mouths_g, mouth_lv, current_face)
             }
+            // Emotion crossfade: a new expression on the same host's card fades
+            // in over the old face for ~9 frames instead of cutting; a host switch
+            // just cuts.
+            if drawn_char == character_ix && drawn_face != current_face {
+                face_fade_from = drawn_face
+                face_fade_at = i
+            } else if drawn_char != character_ix {
+                face_fade_from = u64.MAX
+            }
+            drawn_face = current_face
+            drawn_char = character_ix
+            let fade_age = i - face_fade_at
+            face_fade_alpha = if face_fade_from != u64.MAX { blood_live.stage.face_fade_alpha(fade_age) } else { 0.0f32 }
             // Two-host "just us" stage: ICEMAN left, BENJI right; active speaker highlighted.
             app.left_face = blood_live.stage.face_at(faces_i, 0u64)
             app.left_mouth = ui.ImageId.none()
@@ -4403,6 +4332,17 @@ pub fn run_live(
             app.cast_susan = blood_live.stage.face_at(faces_s, cast_s_ix)
             app.cast_benji = blood_live.stage.face_at(faces_d, cast_b_ix)
             app.cast_bishop = blood_live.stage.face_at(faces_b, cast_p_ix)
+            app.cast_iceman_blink = blink_i
+            app.cast_dario_blink = blink_g
+            app.cast_susan_blink = blink_s
+            app.cast_benji_blink = blink_d
+            app.cast_bishop_blink = blink_b
+            app.cast_fade = if face_fade_from != u64.MAX && face_fade_alpha > 0.0f32 {
+                blood_live.stage.face_at(faces, face_fade_from)
+            } else {
+                ui.ImageId.none()
+            }
+            app.cast_fade_alpha = face_fade_alpha
             w.invalidate()
             let kind = w.step_host_with(app, mut sh, blood_live.stage.draw_stage)
             let _ = sh.flush_offscreen(w.slab.v.decl.bytes.view_of(), kind, false)
@@ -4425,14 +4365,16 @@ pub fn run_live(
                 app.show_ui = true
                 app.character = character_ix
                 app.cohost = !presenting && !app.game_on
-                let pv_faces = if character_ix == 2u64 { pv_faces_i } else if character_ix == 1u64 { pv_faces_d } else if character_ix == 3u64 { pv_faces_s } else if character_ix == 4u64 { pv_faces_m } else if character_ix == 5u64 { pv_faces_b } else if character_ix == 6u64 { pv_faces_gl } else { pv_faces_g }
+                let pv_faces = if character_ix == 2u64 { pv_faces_i } else if character_ix == 1u64 { pv_faces_d } else if character_ix == 3u64 { pv_faces_s } else if character_ix == 5u64 { pv_faces_b } else { pv_faces_g }
                 app.face = blood_live.stage.face_at(pv_faces, current_face)
                 app.mouth = if character_ix == 2u64 {
                     blood_live.stage.mouth_overlay(pv_mouths_i, mouth_lv, current_face)
                 } else if character_ix == 1u64 {
                     blood_live.stage.mouth_overlay(pv_mouths_d, mouth_lv, current_face)
-                } else if character_ix == 3u64 || character_ix == 4u64 || character_ix == 5u64 || character_ix == 6u64 {
-                    ui.ImageId.none()
+                } else if character_ix == 3u64 {
+                    blood_live.stage.mouth_overlay(pv_mouths_s, mouth_lv, current_face)
+                } else if character_ix == 5u64 {
+                    blood_live.stage.mouth_overlay(pv_mouths_b, mouth_lv, current_face)
                 } else {
                     blood_live.stage.mouth_overlay(pv_mouths_g, mouth_lv, current_face)
                 }
@@ -4454,6 +4396,17 @@ pub fn run_live(
                 app.cast_susan = blood_live.stage.face_at(pv_faces_s, cast_s_ix)
                 app.cast_benji = blood_live.stage.face_at(pv_faces_d, cast_b_ix)
                 app.cast_bishop = blood_live.stage.face_at(pv_faces_b, cast_p_ix)
+                app.cast_iceman_blink = pv_blink_i
+                app.cast_dario_blink = pv_blink_g
+                app.cast_susan_blink = pv_blink_s
+                app.cast_benji_blink = pv_blink_d
+                app.cast_bishop_blink = pv_blink_b
+                app.cast_fade = if face_fade_from != u64.MAX && face_fade_alpha > 0.0f32 {
+                    blood_live.stage.face_at(pv_faces, face_fade_from)
+                } else {
+                    ui.ImageId.none()
+                }
+                app.cast_fade_alpha = face_fade_alpha
                 app.active_host = character_ix
                 wp.invalidate()
                 let pkind = wp.step_host_with(app, mut pv, blood_live.stage.draw_stage)
