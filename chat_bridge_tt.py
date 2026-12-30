@@ -214,7 +214,7 @@ def heartbeat_writer():
     while True:
         alive = False
         try:
-            alive = state['connected_at'] > 0.0 and (time.time() - state['connected_at']) < 600.0
+            alive = state['connected_at'] > 0.0 and (time.time() - state['connected_at']) < 45.0
         except Exception:
             pass
         try:

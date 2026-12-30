@@ -4273,18 +4273,12 @@ pub fn run_live(
                 let wgain = (winamp_volume.to_f32() / 100.0) * winamp_duck
                 winamp_pos = mix_bed(mut pcm_out.items.slice_mut(0u64, pcm_out.len()), winamp_pcm.view_of(), winamp_pos, wgain)
                 if winamp_pos >= winamp_pcm.len() {
-                    if winamp_tracks.len() > 0u64 {
-                        winamp_ix = (winamp_ix + 1u64) % winamp_tracks.len()
-                        winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
-                        winamp_pos = 0u64
-                        winamp_paused = false
-                        winamp_playing = winamp_pcm.len() > 0u64
-                        let wnlog = "[winamp] next ${winamp_tracks[winamp_ix].name}\n"
-                        std.sys.Stdio.write_out(wnlog) catch { _ => () }
-                    } else {
-                        winamp_playing = false
-                        winamp_paused = false
-                    }
+                    // One song per play: when the track ends, stop instead of rolling on
+                    // forever. The owner/ICEMAN can start the next song when they want it.
+                    winamp_playing = false
+                    winamp_paused = false
+                    winamp_pos = 0u64
+                    std.sys.Stdio.write_out("[winamp] track ended — stopped (say play for another)\n") catch { _ => () }
                 }
             }
             // Automatic Fred-style drops: a rotating sound effect every `auto_every_seconds`
