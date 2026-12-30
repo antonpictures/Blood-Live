@@ -4340,6 +4340,8 @@ pub fn run_live(
             app.flash_label = if flash_frames > 0u64 { flash_label.clone() } else { "" }
             app.flash_tick = flash_frames
             let raw_level = blood_live.audio.rms_level(pcm_out.view_of())
+            app.wave_level = raw_level
+            app.wave_bars = blood_live.stage.wave_bands(pcm_out.view_of(), 20u64)
             mouth_smooth = blood_live.stage.smooth_level(mouth_smooth, raw_level)
             let mouth_lv = blood_live.stage.mouth_level(mouth_smooth)
             if current_face >= blood_live.stage.face_count(character_ix) { current_face = 0u64 }

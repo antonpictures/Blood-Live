@@ -18,6 +18,9 @@ pub struct OnAir {
     pub handle: str = ""
     pub comment: str = ""
     pub speaking: bool = false
+    /// Live show audio energy (0..1 RMS) and spectrum-ish bands for the sound-wave backdrop.
+    pub wave_level: f32 = 0.0
+    pub wave_bars: Vec<f32> = []
     pub live: bool = false
     pub tick: u64 = 0u64
     pub face: ui.ImageId = ui.ImageId.none()
@@ -428,6 +431,102 @@ pub fn link_lines(link: str) -> (str, str) {
     (a, b)
 }
 
+/// Split one audio frame into `n` energy bands (0..1) for the sound-wave backdrop.
+pub fn wave_bands(pcm: [i16], n: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    if n == 0u64 || pcm.len() == 0u64 { return out }
+    let total = pcm.len()
+    let bi: u64 = 0u64
+    while bi < n {
+        let start = (total * bi) / n
+        let end = (total * (bi + 1u64)) / n
+        let sum: u64 = 0u64
+        let j = start
+        while j < end {
+            let v = pcm[j].to_i64()
+            sum += (v * v).to_u64()
+            j += 1u64
+        }
+        let cnt = if end > start { end - start } else { 1u64 }
+        let mean = sum.to_f32() / cnt.to_f32()
+        let rms = std.f32.sqrt(mean) / 32768.0
+        let scaled = rms * 3.2
+        let vv = if scaled > 1.0 { 1.0f32 } else { scaled }
+        out.push(vv)
+        bi += 1u64
+    }
+    out
+}
+
+fn wave_color(ch: u64, ix: u64, alpha: f32) -> ui.Color {
+    let j = ix % 3u64
+    if ch == 2u64 {
+        if j == 0u64 { return ui.Color.srgb(40u8, 230u8, 255u8, alpha) }
+        if j == 1u64 { return ui.Color.srgb(90u8, 255u8, 210u8, alpha) }
+        return ui.Color.srgb(170u8, 240u8, 255u8, alpha)
+    }
+    if ch == 0u64 {
+        if j == 0u64 { return ui.Color.srgb(255u8, 190u8, 60u8, alpha) }
+        if j == 1u64 { return ui.Color.srgb(255u8, 120u8, 60u8, alpha) }
+        return ui.Color.srgb(255u8, 230u8, 150u8, alpha)
+    }
+    if ch == 1u64 {
+        if j == 0u64 { return ui.Color.srgb(160u8, 255u8, 80u8, alpha) }
+        if j == 1u64 { return ui.Color.srgb(255u8, 240u8, 100u8, alpha) }
+        return ui.Color.srgb(90u8, 220u8, 150u8, alpha)
+    }
+    if ch == 3u64 {
+        if j == 0u64 { return ui.Color.srgb(255u8, 90u8, 180u8, alpha) }
+        if j == 1u64 { return ui.Color.srgb(255u8, 140u8, 120u8, alpha) }
+        return ui.Color.srgb(255u8, 170u8, 230u8, alpha)
+    }
+    if ch == 5u64 {
+        if j == 0u64 { return ui.Color.srgb(160u8, 120u8, 255u8, alpha) }
+        if j == 1u64 { return ui.Color.srgb(80u8, 220u8, 255u8, alpha) }
+        return ui.Color.srgb(220u8, 190u8, 255u8, alpha)
+    }
+    if j == 0u64 { return ui.Color.srgb(200u8, 130u8, 255u8, alpha) }
+    if j == 1u64 { return ui.Color.srgb(255u8, 120u8, 220u8, alpha) }
+    ui.Color.srgb(255u8, 200u8, 255u8, alpha)
+}
+
+/// Stigmergy-style sound-wave field: small glowing dots swarm in wave rows in the
+/// background ONLY while the show audio has energy; quiet frames stay flat dark.
+fn draw_wave_backdrop(level: f32, bars: Vec<f32>, ch: u64, tick: u64, k: f32, mut v: ui.View<Msg>) {
+    let nbars = bars.len()
+    if nbars == 0u64 || level <= 0.006 { return }
+    let lev_raw = level * 11.0
+    let lev = if lev_raw > 1.0 { 1.0f32 } else { lev_raw }
+    let dots: u64 = 18u64
+    let rows: u64 = 10u64
+    let cont = v.style(ui.Style { bg: .Some(col(9u8, 10u8, 18u8)) })
+    v.col("wavebg", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 8.0 * k, top: 18.0 * k, right: 8.0 * k, bottom: 18.0 * k, specified: true } }) { mut v =>
+        let r: u64 = 0u64
+        while r < rows {
+            if r == 5u64 { v.col("wavegap", ui.Box { w: .Fill, h: .Fill, style: cont }) { mut v => } }
+            let band = if r < 5u64 { 0u64 } else { 1u64 }
+            let row_i = r % 5u64
+            v.row("wrow${r}", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 * k }, align: .Center, justify: .SpaceBetween }) { mut v =>
+                let c: u64 = 0u64
+                while c < dots {
+                    let bi = (c * 3u64 + row_i * 7u64 + band * 5u64) % nbars
+                    let loud = bars[bi]
+                    let osc_i = (tick * 13u64 + c * 37u64 + r * 23u64 + band * 11u64) % 64u64
+                    let osc = if osc_i < 32u64 { osc_i.to_f32() / 32.0 } else { (64u64 - osc_i).to_f32() / 32.0 }
+                    let e = loud * (0.50 + 0.50 * osc) * (0.35 + 0.65 * lev)
+                    let sz = (4.0 + 25.0 * e) * k
+                    let alpha = 0.08 + 0.86 * e
+                    let cc = wave_color(ch, c + row_i + (tick / 10u64) % 3u64, alpha)
+                    let dotp = v.style(ui.Style { bg: .Some(cc), radius: 999.0 })
+                    v.rect("wd_${r}_${c}", ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz }, style: dotp })
+                    c += 1u64
+                }
+            }
+            r += 1u64
+        }
+    }
+}
+
 pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
     let bg = col(9u8, 10u8, 18u8)
     let panel = col(20u8, 23u8, 38u8)
@@ -438,23 +537,19 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
     let live_red = col(238u8, 64u8, 72u8)
     let orb_a = if s.speaking { col(244u8, 152u8, 82u8) } else { col(232u8, 120u8, 64u8) }
 
-    let (bg1, bg2) = bg_pair(s.tick)
     let chip = col(24u8, 12u8, 34u8)
     let cam_active = s.cam_on && !s.cam.is_none()
     let root = if cam_active {
         v.style(ui.Style { pad: ui.Insets.all(64.0 * s.k) })
     } else {
         v.style(ui.Style {
-            bg: .Some(bg1)
-            gradient: .Some(ui.Gradient { from: bg1, to: bg2, vertical: true })
+            bg: .Some(bg)
             pad: ui.Insets.all(64.0 * s.k)
         })
     }
-    // Gradient plate always at the back: visible where the camera is letterboxed.
-    let plate = v.style(ui.Style {
-        bg: .Some(bg1)
-        gradient: .Some(ui.Gradient { from: bg1, to: bg2, vertical: true })
-    })
+    // Flat dark plate at the back: no constant rainbow. The sound-wave field
+    // appears only while show audio (speech / music / Muse) has energy.
+    let plate = v.style(ui.Style { bg: .Some(bg) })
     v.stack("rootstack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("bgplate", ui.Box { w: .Fill, h: .Fill, style: plate }) { mut v => }
         if cam_active {
@@ -476,6 +571,10 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                     v.image("cambg", ui.Size { w: cw, h: ch }, s.cam)
                 }
             }
+        }
+        // Sound-wave backdrop sits over the camera/plate but below all UI content.
+        if s.wave_level > 0.006 && s.wave_bars.len() > 0u64 {
+            draw_wave_backdrop(s.wave_level, s.wave_bars.clone(), s.character, s.tick, s.k, mut v)
         }
         v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 36.0 * s.k, style: root }) { mut v =>
         // header: name plate + LIVE pill

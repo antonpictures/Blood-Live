@@ -67,3 +67,15 @@ test "link_lines breaks a long non-URL link at a space and keeps short links who
     let (e, f) = blood_live.stage.link_lines("FREE ▶ example.com")
     assert e == "FREE ▶ example.com" && f == ""
 }
+
+test "wave_bands maps audio energy into bars and stays silent for silence" {
+    let silent: Vec<i16> = Vec.filled<i16>(1600u64, 0i16)
+    let z = blood_live.stage.wave_bands(silent.view_of(), 8u64)
+    assert z.len() == 8u64
+    assert z[0] == 0.0
+    let loud: Vec<i16> = Vec.filled<i16>(1600u64, 16000i16)
+    let w = blood_live.stage.wave_bands(loud.view_of(), 8u64)
+    assert w.len() == 8u64
+    assert w[0] > 0.5
+    assert w[0] <= 1.0
+}
