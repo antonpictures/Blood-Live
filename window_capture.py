@@ -118,6 +118,15 @@ def crop_filter(box, size, screen=None):
     return f'crop={cwd}:{chd}:{cx}:{cy}'
 
 
+def avf_device_for(screen, idx_map):
+    """Pick the avfoundation device for this display (Capture screen N)."""
+    try:
+        want = int(screen.get('i', 0))
+        return idx_map.get(want) or idx_map.get(0)
+    except Exception:
+        return None
+
+
 def _list_capture_screens():
     """{n: device_index} for every "Capture screen N" in the avfoundation list."""
     try:
@@ -281,11 +290,8 @@ def main():
         sc = pick_screen(probe_box, screens()) if probe_box else None
         log(f'window box: {probe_box}')
         if sc is not None:
-            # avfoundation device indices shift (cameras/phones come and go) —
-            # look the index up for "Capture screen <N>" instead of assuming 7 + N.
             idx_map = _list_capture_screens()
-            want = int(sc.get('i', 0))
-            dev = idx_map.get(want) or idx_map.get(0) or dev
+            dev = avf_device_for(sc, idx_map) or idx_map.get(0) or dev
             log(f'display {sc} -> avfoundation screen [{dev}] (map {idx_map})')
         log(f'engine: avfoundation screen [{dev}], panel {GW}x{GH} @ {args.fps} fps')
         last_box = None
@@ -303,7 +309,7 @@ def main():
             if sc_now is not None:
                 sc = sc_now
                 idx_map = _list_capture_screens()
-                dev = idx_map.get(int(sc.get('i', 0))) or dev
+                dev = avf_device_for(sc, idx_map) or dev
                 log(f'follow window -> display {sc} -> avfoundation screen [{dev}]')
             crop = crop_fraction(box, sc) if sc else None
             last_box = box
