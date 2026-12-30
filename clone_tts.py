@@ -52,24 +52,39 @@ def main():
     payload = json.dumps({"text": text, "profileId": args.profile, "speed": 1}).encode("utf-8")
     raw = None
     rate = 24000
-    for url in ENDPOINTS:
+
+    def ask(url, box):
         try:
             req = urllib.request.Request(url, data=payload, method="POST",
                                          headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=45) as r:
+            with urllib.request.urlopen(req, timeout=60) as r:
                 if r.status != 200:
-                    continue
+                    return
                 data = r.read()
                 if len(data) < 4000:
-                    continue
-                rate = int(r.headers.get("x-sample-rate") or 24000)
-                raw = data
-                break
+                    return
+                box.append((data, int(r.headers.get("x-sample-rate") or 24000)))
         except Exception as e:
             log(f"{url} err {type(e).__name__}: {str(e)[:120]}")
-            if type(e).__name__ == 'TimeoutError' or 'timed out' in str(e).lower():
-                break
-            continue
+
+    # Race both local voice servers (3000 / 3001) at once: whichever clone worker
+    # is free answers first. Avoids queueing behind a slow/abandoned job on one port.
+    import threading
+    results = []
+    threads = []
+    for url in ENDPOINTS:
+        t = threading.Thread(target=ask, args=(url, results), daemon=True)
+        t.start()
+        threads.append(t)
+    deadline = time.time() + 62
+    while time.time() < deadline:
+        if results:
+            break
+        if all(not t.is_alive() for t in threads):
+            break
+        time.sleep(0.1)
+    if results:
+        raw, rate = results[0]
     if raw is None:
         log("no endpoint produced audio")
         return 3

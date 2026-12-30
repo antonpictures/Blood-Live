@@ -41,3 +41,9 @@ heartbeat, heart beat, nervous, tense | bits/heartbeat.wav | Heartbeat
 mic drop, micdrop, drop the mic, boom | bits/micdrop.wav | Mic Drop
 sparkle, magic, shiny, sparkles | bits/sparkle.wav | Sparkle
 victory, winner, we won, win | bits/victory.wav | Victory
+
+# --- ICEMAN fart pack (original, locally synthesized — royalty-free) ---
+farting, farts, fart sound, butt trumpet, flatulence | bits/fart_short.wav | Fart
+farting, farts, fart joke, poot, brown note | bits/fart_long.wav | Long Fart
+farting, toot, squeak fart, poot | bits/fart_squeak.wav | Squeaker
+farting, wet fart, splutter, fart sound | bits/fart_wet.wav | Wet Fart
