@@ -56,7 +56,7 @@ def main():
         try:
             req = urllib.request.Request(url, data=payload, method="POST",
                                          headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=15) as r:
                 if r.status != 200:
                     continue
                 data = r.read()
@@ -67,6 +67,8 @@ def main():
                 break
         except Exception as e:
             log(f"{url} err {type(e).__name__}: {str(e)[:120]}")
+            if type(e).__name__ == 'TimeoutError' or 'timed out' in str(e).lower():
+                break
             continue
     if raw is None:
         log("no endpoint produced audio")

@@ -1894,7 +1894,7 @@ pub fn run_live(
     let glimmer_ix = idle_ix
     let bj_i: u64 = 0u64
     while bj_i < valid_packs.len() {
-        if valid_packs[bj_i].name == "dell-datacenter-evasion" { benji_ix = bj_i }
+        if valid_packs[bj_i].name == "dell-datacenter-evasion" || valid_packs[bj_i].name == "benji" || valid_packs[bj_i].character == 1u64 { benji_ix = bj_i }
         if valid_packs[bj_i].name == "anton-suits" { dario_ix = bj_i }
         if valid_packs[bj_i].name == "susan" { susan_ix = bj_i }
         if valid_packs[bj_i].name == "muse" { muse_ix = bj_i }
