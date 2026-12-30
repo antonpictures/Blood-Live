@@ -3508,7 +3508,14 @@ pub fn run_live(
                             }
                             let low_ot = std.text.lower(aev.text.clone())
                             let owner_keys: Vec<str> = ["iceman", "ice man", "benji", "benji brox", "dario", "amodei", "susan", "susan dell", "bishop", "george", "whisper", "in my ear", "stop", "pause", "play", "music", "scene", "mute", "video", "youtube", "skip", "next", "comment", "what do you think", "thoughts", "hello", "hey", "sound", "sound effect", "sound effects", "sfx", "drops", "effects", "another one"]
-                            let owner_keep = !blood_live.game.live_present()
+                            // "Video playing" owner-speech filter only applies when the panel
+                            // is genuinely a browser/video window — not when the panel is
+                            // TikTok LIVE Studio (co-hosts on the stream): then George can
+                            // talk to the cast normally.
+                            let gw_raw = try { std.sys.Fs.read_text("game_window.txt")? } catch { _ => "" }
+                            let gw_low = std.text.lower(gw_raw.trim())
+                            let video_panel = std.text.contains(gw_low, "chrome") || std.text.contains(gw_low, "safari") || std.text.contains(gw_low, "youtube") || std.text.contains(gw_low, "firefox")
+                            let owner_keep = !blood_live.game.live_present() || !video_panel
                             if !owner_keep {
                                 for k in owner_keys {
                                     if std.text.contains(low_ot.clone(), k.clone()) { owner_keep = true }
