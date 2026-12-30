@@ -3874,6 +3874,16 @@ pub fn run_live(
                 ui.ImageId.none()
             }
             app.active_host = character_ix
+            let cast_i_ix = if character_ix == 2u64 { current_face } else { 0u64 }
+            let cast_d_ix = if character_ix == 0u64 { current_face } else { 1u64 }
+            let cast_s_ix = if character_ix == 3u64 { current_face } else { 0u64 }
+            let cast_b_ix = if character_ix == 1u64 { current_face } else { 1u64 }
+            let cast_p_ix = if character_ix == 5u64 { current_face } else { 0u64 }
+            app.cast_iceman = blood_live.stage.face_at(faces_i, cast_i_ix)
+            app.cast_dario = blood_live.stage.face_at(faces_g, cast_d_ix)
+            app.cast_susan = blood_live.stage.face_at(faces_s, cast_s_ix)
+            app.cast_benji = blood_live.stage.face_at(faces_d, cast_b_ix)
+            app.cast_bishop = blood_live.stage.face_at(faces_b, cast_p_ix)
             w.invalidate()
             let kind = w.step_host_with(app, mut sh, blood_live.stage.draw_stage)
             let _ = sh.flush_offscreen(w.slab.v.decl.bytes.view_of(), kind, false)
@@ -3915,6 +3925,16 @@ pub fn run_live(
                 } else {
                     ui.ImageId.none()
                 }
+                let cast_i_ix = if character_ix == 2u64 { current_face } else { 0u64 }
+                let cast_d_ix = if character_ix == 0u64 { current_face } else { 1u64 }
+                let cast_s_ix = if character_ix == 3u64 { current_face } else { 0u64 }
+                let cast_b_ix = if character_ix == 1u64 { current_face } else { 1u64 }
+                let cast_p_ix = if character_ix == 5u64 { current_face } else { 0u64 }
+                app.cast_iceman = blood_live.stage.face_at(pv_faces_i, cast_i_ix)
+                app.cast_dario = blood_live.stage.face_at(pv_faces_g, cast_d_ix)
+                app.cast_susan = blood_live.stage.face_at(pv_faces_s, cast_s_ix)
+                app.cast_benji = blood_live.stage.face_at(pv_faces_d, cast_b_ix)
+                app.cast_bishop = blood_live.stage.face_at(pv_faces_b, cast_p_ix)
                 app.active_host = character_ix
                 wp.invalidate()
                 let pkind = wp.step_host_with(app, mut pv, blood_live.stage.draw_stage)

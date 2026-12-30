@@ -57,7 +57,7 @@ pub struct OnAir {
     pub game_live: bool = false
     /// The pill is a patch/install progress note rather than a gameplay note.
     pub game_patch: bool = false
-    /// Networks actually live right now (drives the "LIVE ON TikTok / YouTube" badges).
+    /// Networks actually live right now (used by station status, not drawn on video).
     /// Set from the stream targets at start; YouTube is switched off if ffmpeg's tee
     /// reports its slave failed.
     pub net_tiktok: bool = false
@@ -69,8 +69,14 @@ pub struct OnAir {
     pub left_mouth: ui.ImageId = ui.ImageId.none()
     pub right_face: ui.ImageId = ui.ImageId.none()
     pub right_mouth: ui.ImageId = ui.ImageId.none()
-    /// Active speaker: 2 = ICEMAN (left), 0 = BENJI (right).
+    /// Active speaker: 2 = ICEMAN, 0 = DARIO, 3 = SUSAN, 1 = BENJI, 5 = BISHOP.
     pub active_host: u64 = 2u64
+    /// All-cast row portraits (same-size cards; active host flashes).
+    pub cast_iceman: ui.ImageId = ui.ImageId.none()
+    pub cast_dario: ui.ImageId = ui.ImageId.none()
+    pub cast_susan: ui.ImageId = ui.ImageId.none()
+    pub cast_benji: ui.ImageId = ui.ImageId.none()
+    pub cast_bishop: ui.ImageId = ui.ImageId.none()
 }
 
 /// Uploaded Dario face expression variants (transparent cutouts).
@@ -494,51 +500,6 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
             })
             v.text("live", if s.live { "● LIVE" } else { "STANDBY" }, livep)
         }
-        // Where we are live: network badges under the header (TikTok / YouTube).
-        // Only networks the encoder is actually pushing to are shown.
-        if s.live && (s.net_tiktok || s.net_youtube || s.net_kick || s.net_twitch) {
-            let netlblp = v.style(ui.Style {
-                font: ui.Font.sized(26.0 * s.k, ui.FACE_BOLD)
-                color: .Some(soft)
-            })
-            let tiktokp = v.style(ui.Style {
-                bg: .Some(col(8u8, 8u8, 12u8))
-                border: .Some(col(37u8, 244u8, 238u8))
-                border_w: 3.0 * s.k
-                radius: 999.0
-                pad: ui.Insets.xy(18.0 * s.k, 8.0 * s.k)
-                font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
-                color: .Some(col(255u8, 255u8, 255u8))
-            })
-            let youtubep = v.style(ui.Style {
-                bg: .Some(col(255u8, 0u8, 51u8))
-                radius: 999.0
-                pad: ui.Insets.xy(18.0 * s.k, 8.0 * s.k)
-                font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
-                color: .Some(col(255u8, 255u8, 255u8))
-            })
-            let kickp = v.style(ui.Style {
-                bg: .Some(col(83u8, 252u8, 24u8))
-                radius: 999.0
-                pad: ui.Insets.xy(18.0 * s.k, 8.0 * s.k)
-                font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
-                color: .Some(col(10u8, 10u8, 12u8))
-            })
-            let twitchp = v.style(ui.Style {
-                bg: .Some(col(145u8, 70u8, 255u8))
-                radius: 999.0
-                pad: ui.Insets.xy(18.0 * s.k, 8.0 * s.k)
-                font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
-                color: .Some(col(255u8, 255u8, 255u8))
-            })
-            v.row("nets", ui.Box { w: .Fill, h: .Hug, gap: 12.0 * s.k, align: .Center }) { mut v =>
-                v.text("netslbl", "LIVE ON", netlblp)
-                if s.net_tiktok { v.text("nettiktok", "TikTok LIVE", tiktokp) }
-                if s.net_youtube { v.text("netyoutube", "YouTube LIVE", youtubep) }
-                if s.net_kick { v.text("netkick", "Kick LIVE", kickp) }
-                if s.net_twitch { v.text("nettwitch", "Twitch LIVE", twitchp) }
-            }
-        }
         // Live gameplay pill: what George is actually doing in Path of Exile 2 —
         // area and level straight from the game's own client log, or install progress.
         if s.live && s.game_note.len() > 0u64 {
@@ -763,122 +724,91 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                         }
                     }
                 }
-                let who = v.style(ui.Style {
-                    bg: .Some(chip)
-                    radius: 999.0
-                    pad: ui.Insets.xy(22.0 * s.k, 8.0 * s.k)
-                    font: ui.Font.sized(40.0 * s.k, ui.FACE_BOLD)
-                    color: .Some(gold)
+                // ALL CAST row: every host gets the same size card, close together.
+                // The active speaker's card is selected and flashes until the floor moves.
+                let cw = 190.0 * s.k
+                let chh = 300.0 * s.k
+                let ow = 198.0 * s.k
+                let oh = 308.0 * s.k
+                let flash_on = ((s.tick / 8u64) % 2u64) == 0u64
+                let flash_err = v.style(ui.Style {
+                    bg: .Some(col(0u8, 0u8, 0u8))
+                    border: .Some(col(255u8, 70u8, 70u8))
+                    border_w: 4.0 * s.k
+                    radius: 12.0 * s.k
+                    pad: ui.Insets.xy(8.0 * s.k, 4.0 * s.k)
+                    font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                    color: .Some(col(255u8, 235u8, 150u8))
                 })
-                let hostname = if s.character == 2u64 { "ICEMAN" } else if s.character == 1u64 { "BENJI" } else if s.character == 3u64 { "SUSAN" } else if s.character == 4u64 { "MUSE SPARK" } else if s.character == 5u64 { "BISHOP" } else if s.character == 6u64 { "MUSE GLIMMER" } else { "DARIO" }
-                // The host who is speaking gets the screen: single active host (ICEMAN or BENJI).
-                let two_host_ok = false
-                if two_host_ok {
-                    let cw = 300.0 * s.k
-                    let ch = 473.0 * s.k
-                    let bar_act = v.style(ui.Style {
-                        bg: .Some(col(0u8, 0u8, 0u8))
-                        border: .Some(gold)
-                        border_w: 4.0 * s.k
-                        radius: 14.0 * s.k
-                        pad: ui.Insets.xy(8.0 * s.k, 6.0 * s.k)
-                    })
-                    let bar_dim = v.style(ui.Style {
-                        bg: .Some(col(0u8, 0u8, 0u8))
-                        border: .Some(col(120u8, 96u8, 40u8))
-                        border_w: 2.0 * s.k
-                        radius: 14.0 * s.k
-                        pad: ui.Insets.xy(8.0 * s.k, 6.0 * s.k)
-                    })
-                    let txt_act = v.style(ui.Style {
-                        font: ui.Font.sized(46.0 * s.k, ui.FACE_BOLD)
-                        color: .Some(col(255u8, 224u8, 110u8))
-                    })
-                    let txt_dim = v.style(ui.Style {
-                        font: ui.Font.sized(46.0 * s.k, ui.FACE_BOLD)
-                        color: .Some(col(205u8, 188u8, 138u8))
-                    })
-                    v.row("twohosts", ui.Box { w: .Fill, h: .Hug, gap: 34.0 * s.k, align: .Center, justify: .Center }) { mut v =>
-                        // ICEMAN — left-middle
-                        v.stack("leftwrap", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch } }) { mut v =>
-                            v.image("leftface", ui.Size { w: cw, h: ch }, s.left_face)
-                            if !s.left_mouth.is_none() {
-                                v.image("leftmouth", ui.Size { w: cw, h: ch }, s.left_mouth)
-                            }
-                            let lbar = if s.active_host == 2u64 { bar_act } else { bar_dim }
-                            let ltxt = if s.active_host == 2u64 { txt_act } else { txt_dim }
-                            v.col("leftoverlay", ui.Box {
-                                w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, justify: .End, align: .Center,
-                                pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 8.0 * s.k, specified: true }
-                            }) { mut v =>
-                                v.col("leftbar", ui.Box { w: .Fill, h: .Hug, style: lbar, align: .Center }) { mut v =>
-                                    v.text("lname", "ICEMAN", ltxt)
-                                }
-                            }
-                        }
-                        // BENJI — right-middle
-                        v.stack("rightwrap", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch } }) { mut v =>
-                            v.image("rightface", ui.Size { w: cw, h: ch }, s.right_face)
-                            if !s.right_mouth.is_none() {
-                                v.image("rightmouth", ui.Size { w: cw, h: ch }, s.right_mouth)
-                            }
-                            let rbar = if s.active_host == 0u64 { bar_act } else { bar_dim }
-                            let rtxt = if s.active_host == 0u64 { txt_act } else { txt_dim }
-                            v.col("rightoverlay", ui.Box {
-                                w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, justify: .End, align: .Center,
-                                pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 8.0 * s.k, specified: true }
-                            }) { mut v =>
-                                v.col("rightbar", ui.Box { w: .Fill, h: .Hug, style: rbar, align: .Center }) { mut v =>
-                                    v.text("rname", "BENJI", rtxt)
-                                }
-                            }
+                let flash_ok = v.style(ui.Style {
+                    bg: .Some(col(0u8, 0u8, 0u8))
+                    border: .Some(col(255u8, 235u8, 110u8))
+                    border_w: 4.0 * s.k
+                    radius: 12.0 * s.k
+                    pad: ui.Insets.xy(8.0 * s.k, 4.0 * s.k)
+                    font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                    color: .Some(col(255u8, 235u8, 110u8))
+                })
+                let dim_bar = v.style(ui.Style {
+                    bg: .Some(col(0u8, 0u8, 0u8))
+                    border: .Some(col(90u8, 78u8, 44u8))
+                    border_w: 2.0 * s.k
+                    radius: 12.0 * s.k
+                    pad: ui.Insets.xy(8.0 * s.k, 4.0 * s.k)
+                    font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                    color: .Some(col(170u8, 155u8, 114u8))
+                })
+                v.row("castrow", ui.Box { w: .Fill, h: .Hug, gap: 12.0 * s.k, align: .Center, justify: .Center }) { mut v =>
+                    // ICEMAN (2)
+                    let ic_act = s.active_host == 2u64
+                    let ic_bc = if ic_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
+                    let ic_cs = v.style(ui.Style { bg: .Some(if ic_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(ic_bc), border_w: if ic_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
+                    v.stack("cast_i", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: ic_cs, align: .Center, justify: .Center }) { mut v =>
+                        v.image("cast_face_i", ui.Size { w: cw, h: chh }, s.cast_iceman)
+                        v.col("cast_ov_i", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
+                            v.col("cast_bar_i", ui.Box { w: .Fill, h: .Hug, style: if ic_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_i", "ICEMAN", ui.StyleId.none()) }
                         }
                     }
-                } else if !s.face.is_none() {
-                    let fw = if s.cohost { 360.0 * s.k } else if show_photo || show_game { 320.0 * s.k } else { 600.0 * s.k }
-                    let fh = if s.cohost { 568.0 * s.k } else if show_photo || show_game { 505.0 * s.k } else { 947.0 * s.k }
-                    v.stack("facewrap", ui.Box { w: .Fixed { pt: fw }, h: .Fixed { pt: fh } }) { mut v =>
-                        v.image("face", ui.Size { w: fw, h: fh }, s.face)
-                        if !s.mouth.is_none() {
-                            v.image("mouth", ui.Size { w: fw, h: fh }, s.mouth)
-                        }
-                        if s.cohost {
-                            // Name plate sits ON the portrait (over the suit/chest) in "just us" mode:
-                            // a solid black bar with a gold border so it is readable over the dark suit.
-                            let who_on_pic = v.style(ui.Style {
-                                bg: .Some(col(0u8, 0u8, 0u8))
-                                border: .Some(gold)
-                                border_w: 3.0 * s.k
-                                radius: 14.0 * s.k
-                                pad: ui.Insets.xy(12.0 * s.k, 8.0 * s.k)
-                            })
-                            let who_on_pic_txt = v.style(ui.Style {
-                                font: ui.Font.sized(60.0 * s.k, ui.FACE_BOLD)
-                                color: .Some(col(255u8, 224u8, 110u8))
-                            })
-                            v.col("whooverlay", ui.Box {
-                                w: .Fixed { pt: fw }
-                                h: .Fixed { pt: fh }
-                                justify: .End
-                                align: .Center
-                                pad: ui.Insets { left: 8.0 * s.k, top: 0.0, right: 8.0 * s.k, bottom: 8.0 * s.k, specified: true }
-                            }) { mut v =>
-                                v.col("whobar", ui.Box { w: .Fill, h: .Hug, style: who_on_pic, align: .Center }) { mut v =>
-                                    v.text("who", hostname.clone(), who_on_pic_txt)
-                                }
-                            }
+                    // DARIO (0)
+                    let da_act = s.active_host == 0u64
+                    let da_bc = if da_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
+                    let da_cs = v.style(ui.Style { bg: .Some(if da_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(da_bc), border_w: if da_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
+                    v.stack("cast_d", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: da_cs, align: .Center, justify: .Center }) { mut v =>
+                        v.image("cast_face_d", ui.Size { w: cw, h: chh }, s.cast_dario)
+                        v.col("cast_ov_d", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
+                            v.col("cast_bar_d", ui.Box { w: .Fill, h: .Hug, style: if da_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_d", "DARIO", ui.StyleId.none()) }
                         }
                     }
-                } else {
-                    let halo = v.style(ui.Style { bg: .Some(panel2), radius: 999.0, corners: ui.CornerShape.Circle })
-                    v.stack("orbframe", ui.Box { w: .Fixed { pt: 640.0 * s.k }, h: .Fixed { pt: 640.0 * s.k }, align: .Center, justify: .Center }) { mut v =>
-                        v.rect("halo", ui.Box { w: .Fixed { pt: 640.0 * s.k }, h: .Fixed { pt: 640.0 * s.k }, style: halo })
-                        let orb = v.style(ui.Style { bg: .Some(orb_a), radius: 999.0, corners: ui.CornerShape.Circle })
-                        v.rect("orb", ui.Box { w: .Fixed { pt: 560.0 * s.k }, h: .Fixed { pt: 560.0 * s.k }, style: orb })
+                    // SUSAN (3)
+                    let su_act = s.active_host == 3u64
+                    let su_bc = if su_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
+                    let su_cs = v.style(ui.Style { bg: .Some(if su_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(su_bc), border_w: if su_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
+                    v.stack("cast_s", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: su_cs, align: .Center, justify: .Center }) { mut v =>
+                        v.image("cast_face_s", ui.Size { w: cw, h: chh }, s.cast_susan)
+                        v.col("cast_ov_s", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
+                            v.col("cast_bar_s", ui.Box { w: .Fill, h: .Hug, style: if su_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_s", "SUSAN", ui.StyleId.none()) }
+                        }
                     }
-                }
-                if !s.cohost {
-                    v.text("who", hostname.clone(), who)
+                    // BENJI (1)
+                    let be_act = s.active_host == 1u64
+                    let be_bc = if be_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
+                    let be_cs = v.style(ui.Style { bg: .Some(if be_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(be_bc), border_w: if be_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
+                    v.stack("cast_b", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: be_cs, align: .Center, justify: .Center }) { mut v =>
+                        v.image("cast_face_b", ui.Size { w: cw, h: chh }, s.cast_benji)
+                        v.col("cast_ov_b", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
+                            v.col("cast_bar_b", ui.Box { w: .Fill, h: .Hug, style: if be_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_b", "BENJI", ui.StyleId.none()) }
+                        }
+                    }
+                    // BISHOP (5)
+                    let bi_act = s.active_host == 5u64
+                    let bi_bc = if bi_act { if flash_on { col(255u8, 235u8, 110u8) } else { col(255u8, 90u8, 90u8) } } else { col(70u8, 62u8, 44u8) }
+                    let bi_cs = v.style(ui.Style { bg: .Some(if bi_act { col(40u8, 34u8, 12u8) } else { col(16u8, 16u8, 22u8) }), border: .Some(bi_bc), border_w: if bi_act { 6.0 * s.k } else { 2.0 * s.k }, radius: 18.0 * s.k })
+                    v.stack("cast_p", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, style: bi_cs, align: .Center, justify: .Center }) { mut v =>
+                        v.image("cast_face_p", ui.Size { w: cw, h: chh }, s.cast_bishop)
+                        v.col("cast_ov_p", ui.Box { w: .Fixed { pt: ow }, h: .Fixed { pt: oh }, justify: .End, align: .Center, pad: ui.Insets { left: 6.0 * s.k, top: 0.0, right: 6.0 * s.k, bottom: 6.0 * s.k, specified: true } }) { mut v =>
+                            v.col("cast_bar_p", ui.Box { w: .Fill, h: .Hug, style: if bi_act { if flash_on { flash_ok } else { flash_err } } else { dim_bar }, align: .Center }) { mut v => v.text("cast_name_p", "BISHOP", ui.StyleId.none()) }
+                        }
+                    }
                 }
             }
             if s.show_ui {
