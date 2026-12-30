@@ -40,6 +40,7 @@ pub const EV_SAY: u64 = 9u64
 /// Real Muse reply from muse_bridge.py (Meta Model API) — spoken verbatim as MUSE.
 pub const EV_MUSE: u64 = 10u64
 pub const EV_VIDEO: u64 = 13u64
+pub const EV_CALLER: u64 = 14u64
 /// Scene beat: a cast member's turn in a scripted speaking permutation.
 pub const EV_SCENE: u64 = 11u64
 /// Look turn: the active host looks at a camera snapshot (vision model) and comments.
@@ -1461,8 +1462,8 @@ fn worker(
             let pcm = blood_live.speech.pcm_for_show(show_now, reply_text, tts_path, reply_voice)
             let face_ix = blood_live.brain.pick_face_for_scene(ch, reply_text, mood_for_turn)
             let mood_now = mood_for_turn.clone()
-            let handle_out = if c.kind == EV_COMMENT { c.handle.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE || c.kind == EV_VIDEO { "" } else { c.display.clone() }
-            let comment_out = if c.kind == EV_COMMENT { c.text.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE || c.kind == EV_VIDEO { "" } else { c.label.clone() }
+            let handle_out = if c.kind == EV_COMMENT { c.handle.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE || c.kind == EV_VIDEO || c.kind == EV_CALLER { "" } else { c.display.clone() }
+            let comment_out = if c.kind == EV_COMMENT { c.text.clone() } else if c.kind == EV_CHAT || c.kind == EV_OWNER || c.kind == EV_SAY || c.kind == EV_MUSE || c.kind == EV_VIDEO || c.kind == EV_CALLER { "" } else { c.label.clone() }
             let kind_copy = c.kind
             let said_copy = reply_text.clone()
             let pcm_copy = pcm.clone()
@@ -1701,6 +1702,12 @@ fn next_pending_event(mut pending: Vec<ViewerEvent>, allow_join: bool) -> Option
     let muse_ix = first_kind(pending, EV_MUSE)
     if muse_ix < pending.len() {
         let ev = pending.try_remove(muse_ix)
+        if ev is .Some(e) { return Option.Some { value: e } }
+        return Option.None
+    }
+    let caller_ix = first_kind(pending, EV_CALLER)
+    if caller_ix < pending.len() {
+        let ev = pending.try_remove(caller_ix)
         if ev is .Some(e) { return Option.Some { value: e } }
         return Option.None
     }
@@ -2069,6 +2076,7 @@ pub fn run_live(
         let agent_speaking_flag = false
         let video_caption_prev: str = ""
         let video_comment_next: u64 = 0u64
+        let caller_caption_prev: str = ""
         let turn_seq: u64 = 0u64
         let active_seq: u64 = 0u64
         let preempt_owner = false
@@ -2316,6 +2324,23 @@ pub fn run_live(
                     pending_events.push(ViewerEvent { kind: EV_VIDEO, handle: "video".clone(), display: "Video".clone(), text: vcap_t.clone(), label: "watching".clone(), count: 0u64, ts_ms: 0u64 })
                     let vq = "[video] host reaction queued\n"
                     std.sys.Stdio.write_out(vq) catch { _ => () }
+                }
+            }
+            // Live human caller (TikTok Multi-guest) captions: transcribe the guest line,
+            // put it in the transcript and have the active host answer the caller.
+            let ccap_raw = try { std.sys.Fs.read_text("/tmp/blood-live-caller-caption.txt")? } catch { _ => "" }
+            let ccap_t = ccap_raw.trim()
+            if ccap_t.len() > 0u64 && ccap_t != caller_caption_prev {
+                caller_caption_prev = ccap_t.clone()
+                add_transcript(session, "CALLER (Multi-guest)", ccap_t.clone())
+                let ccl = "[caller] caption: ${ccap_t}\n"
+                std.sys.Stdio.write_out(ccl) catch { _ => () }
+                let c_pending = first_kind(pending_events, EV_CALLER)
+                if c_pending >= pending_events.len() && ccap_t.split(" ").len() >= 2u64 {
+                    if pending_events.len() >= MAX_PENDING_EVENTS { make_room(mut pending_events) }
+                    pending_events.push(ViewerEvent { kind: EV_CALLER, handle: "caller".clone(), display: "Caller".clone(), text: ccap_t.clone(), label: "Multi-guest".clone(), count: 0u64, ts_ms: 0u64 })
+                    let cq = "[caller] host reply queued\n"
+                    std.sys.Stdio.write_out(cq) catch { _ => () }
                 }
             }
             // 1. take any finished replies from the brain worker. A reply cuts the pitch
@@ -4186,6 +4211,23 @@ pub fn run_live(
                         pcm_out[gi] = clamped.to_i16()
                         gi += 1u64
                     }
+                }
+            }
+            // Live human caller audio (TikTok Multi-guest call) mixed into the broadcast.
+            let caller_chunk = try { std.sys.Fs.read("/tmp/blood-live-caller-chunk.pcm")? } catch { _ => Vec.new<u8>() }
+            if caller_chunk.len() >= 3200u64 && ccap_t.len() > 0u64 {
+                let ci: u64 = 0u64
+                while ci < 1600u64 {
+                    let lo = caller_chunk[ci * 2u64].to_u32()
+                    let hi = caller_chunk[ci * 2u64 + 1u64].to_u32()
+                    let raw = lo | (hi << 8u32)
+                    let cs = if raw >= 32768u32 { raw.to_i32() - 65536i32 } else { raw.to_i32() }
+                    let scaled = (cs * 9i32) / 10i32
+                    let cur = pcm_out[ci].to_i32()
+                    let sum = cur + scaled
+                    let clamped = if sum > 32767i32 { 32767i32 } else if sum < -32768i32 { -32768i32 } else { sum }
+                    pcm_out[ci] = clamped.to_i16()
+                    ci += 1u64
                 }
             }
             if muse_speaking {

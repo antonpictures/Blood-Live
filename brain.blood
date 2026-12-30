@@ -204,6 +204,10 @@ pub fn event_turn(kind: u64, display: str, handle: str, text: str, count: u64, p
     if kind == 7u64 {
         return "You are hanging out LIVE with the creator as their AI co-host. No scripted presentation is running right now and the chat is quiet.\nDo not sell or start a pitch. Talk like a real person on a late-night stream, not an ad: wonder aloud about something genuine, or ask viewers one simple, fun question so they reply in the comments. Keep it short and natural. Reply with 1 or 2 short spoken sentences, at most 30 words. No emoji, no markdown."
     }
+    if kind == 14u64 {
+        let said = neutralize_fence(clean_comment(text))
+        return "A real human caller just joined the live show through the TikTok Multi-guest line and said: \"${said}\"\nYou are speaking to them live on air. Answer them directly like a warm, quick, confident radio host in your own character — acknowledge what they actually said, ask one natural follow-up if it fits, and keep it to 1 or 2 short spoken sentences, at most 28 words. Do not talk over them, do not pitch unless they ask, no emoji, no markdown."
+    }
     if kind == 13u64 {
         let said = neutralize_fence(clean_comment(text))
         return "You and George are watching a YouTube video together on the live show. The video just said: \"${said}\"\nMake one short, natural, in-character comment reacting to that exact moment — like a confident, excited Howard Stern-style co-host watching along in the room: big personality, sharp, curious, unexpected, one real opinion or joke, never a generic reaction and never a pitch. Do not narrate the whole video, do not invent things you did not hear. Reply with ONE short spoken sentence, at most 22 words. No emoji, no markdown."
