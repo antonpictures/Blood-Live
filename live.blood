@@ -2314,6 +2314,20 @@ pub fn run_live(
                 add_transcript(session, "VIDEO", vcap_t.clone())
                 let vcl = "[video] caption: ${vcap_t}\n"
                 std.sys.Stdio.write_out(vcl) catch { _ => () }
+                // Bishop (and other topic) drops fire from video captions too.
+                if i >= bit_cd {
+                    let vhit = blood_live.bits.match_text_rotating(bit_defs.clone(), vcap_t.clone(), i)
+                    if vhit is .Some(b) {
+                        let vpcm = blood_live.bits.load_pcm(b.path)
+                        if vpcm.len() > 0u64 {
+                            bit_pcm = vpcm
+                            bit_pos = 0u64
+                            bit_cd = i + blood_live.bits.BIT_COOLDOWN_FRAMES
+                            let vbline = "[bit] ${b.label} <- video\n"
+                            std.sys.Stdio.write_out(vbline) catch { _ => () }
+                        }
+                    }
+                }
                 let vwords = vcap_t.split(" ").len()
                 let v_last = vcap_t.byte(vcap_t.len() - 1u64)
                 let v_done = v_last == 46u8 || v_last == 33u8 || v_last == 63u8
@@ -2549,7 +2563,7 @@ pub fn run_live(
                             }
                             let k = if ev.kind == EV_COMMENT && blood_live.admin.is_admin(ev.handle) { EV_ADMIN } else { ev.kind }
                             if (k == EV_COMMENT || k == EV_ADMIN) && i >= bit_cd {
-                                let hit = blood_live.bits.match_text(bit_defs.clone(), ev.text)
+                                let hit = blood_live.bits.match_text_rotating(bit_defs.clone(), ev.text, i)
                                 if hit is .Some(b) {
                                     let bpcm = blood_live.bits.load_pcm(b.path)
                                     if bpcm.len() > 0u64 {
@@ -3003,7 +3017,7 @@ pub fn run_live(
                             // for a sound effect without naming one (rotating through the pack).
                             if i >= bit_cd {
                                 let sfx_req = blood_live.bits.wants_sfx(aev.text.clone())
-                                let ohit = if sfx_req { blood_live.bits.pick_for_request(bit_defs.clone(), aev.text.clone(), i) } else { blood_live.bits.match_text(bit_defs.clone(), aev.text.clone()) }
+                                let ohit = if sfx_req { blood_live.bits.pick_for_request(bit_defs.clone(), aev.text.clone(), i) } else { blood_live.bits.match_text_rotating(bit_defs.clone(), aev.text.clone(), i) }
                                 if ohit is .Some(b) {
                                     let opcm = blood_live.bits.load_pcm(b.path)
                                     if opcm.len() > 0u64 {
@@ -3055,7 +3069,7 @@ pub fn run_live(
                                 std.sys.Stdio.write_out(dline) catch { _ => () }
                             }
                             let low_ot = std.text.lower(aev.text.clone())
-                            let owner_keys: Vec<str> = ["iceman", "ice man", "benji", "benji brox", "dario", "amodei", "susan", "susan dell", "bishop", "george", "whisper", "in my ear", "stop", "pause", "play", "music", "scene", "mute", "video", "youtube", "skip", "next", "comment", "what do you think", "thoughts", "hello", "hey"]
+                            let owner_keys: Vec<str> = ["iceman", "ice man", "benji", "benji brox", "dario", "amodei", "susan", "susan dell", "bishop", "george", "whisper", "in my ear", "stop", "pause", "play", "music", "scene", "mute", "video", "youtube", "skip", "next", "comment", "what do you think", "thoughts", "hello", "hey", "sound", "sound effect", "sound effects", "sfx", "drops", "effects", "another one"]
                             let owner_keep = !blood_live.game.live_present()
                             if !owner_keep {
                                 for k in owner_keys {

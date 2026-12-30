@@ -53,6 +53,26 @@ pub fn match_text(defs: Vec<Bit>, text: str) -> Option<Bit> {
     Option.None
 }
 
+/// All matching bits, rotating among them with `seed` when several lines share
+/// a trigger (e.g. the Bishop drop pack). Falls back to the first match.
+pub fn match_text_rotating(defs: Vec<Bit>, text: str, seed: u64) -> Option<Bit> {
+    let low = std.text.lower(text)
+    if low.len() == 0u64 { return Option.None }
+    let hits: Vec<Bit> = []
+    for b in defs {
+        let matched = false
+        for w in b.words {
+            if std.text.contains(low, w) { matched = true }
+        }
+        if matched {
+            hits.push(Bit { words: b.words.clone(), path: b.path.clone(), label: b.label.clone() })
+        }
+    }
+    if hits.len() == 0u64 { return Option.None }
+    let b = hits[seed % hits.len()]
+    Option.Some { value: Bit { words: b.words.clone(), path: b.path.clone(), label: b.label.clone() } }
+}
+
 /// Decode a bit WAV into 48 kHz mono s16 PCM (empty on error).
 pub fn load_pcm(path: str) -> Vec<i16> needs { std.sys.Fs } {
     let bytes = try { std.sys.Fs.read(path)? } catch { _ => return [] }
@@ -84,6 +104,8 @@ pub fn wants_sfx(text: str) -> bool {
         "play a sound", "play sound", "sound effect", "sound effects", "sound drop",
         "play a drop", "play the drop", "play the drops", "drop it", "play a bit",
         "more drops", "more sound", "play effects", "some effects", "sfx",
+        "play some", "some sound", "some effect", "another sound", "another drop",
+        "play another", "play more", "more effects", "play something", "sound man",
     ]
     for p in phrases {
         if std.text.contains(low, p) { return true }
@@ -94,7 +116,7 @@ pub fn wants_sfx(text: str) -> bool {
 /// Bit for a request: a named trigger/label wins, otherwise a rotating pick so
 /// "play a sound effect" always produces one of the configured drops.
 pub fn pick_for_request(defs: Vec<Bit>, text: str, seed: u64) -> Option<Bit> {
-    let hit = match_text(defs.clone(), text)
+    let hit = match_text_rotating(defs.clone(), text, seed)
     if hit is .Some(b) { return Option.Some { value: b } }
     if defs.len() == 0u64 { return Option.None }
     let b = defs[seed % defs.len()]

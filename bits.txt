@@ -15,3 +15,12 @@ drumroll, drum roll, reveal | bits/drumroll.wav | Drumroll
 correct, bingo, genius, right answer | bits/ding.wav | Ding
 boing, spring | bits/boing.wav | Boing
 expensive, overpriced, too much, bankrupt | bits/failhorn.wav | Price Is Right Fail Horn
+
+# --- Bishop mention drop pack (from MUSIC/Sound Effects, trimmed short) ---
+bishop, bishop oracle, bish | bits/bishop_artificial_person.wav | Bishop: artificial person
+bishop, bishop oracle, bish | bits/bishop_is_there_problem.wav | Bishop: is there a problem
+bishop, bishop oracle, bish | bits/bishop_behavioral_inhibitors.wav | Bishop: behavioral inhibitors
+bishop, bishop oracle, bish | bits/bishop_never_said_android.wav | Ripley: android on board
+bishop, bishop oracle, bish | bits/bishop_just_stay_away.wav | Ripley: stay away from Bishop
+bishop, bishop oracle, bish | bits/bishop_quit_acting.wav | Bishop actor: quit acting
+bishop, bishop oracle, bish | bits/bishop_fart_catchers.wav | Bishop actor: fart catchers

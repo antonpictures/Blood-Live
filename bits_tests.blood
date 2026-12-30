@@ -44,3 +44,27 @@ test "bits.overlay mixes a drop over speech with saturating add" {
     assert p2 == 1u64
     assert loud[0] == 32767i16
 }
+
+test "bits.match_text_rotating rotates among shared trigger clips" {
+    let defs = blood_live.bits.parse("bishop, bish | bits/a.wav | A\nbishop, bish | bits/b.wav | B\nbishop, bish | bits/c.wav | C\n")
+    let a = blood_live.bits.match_text_rotating(defs.clone(), "Hey Bishop!", 0u64)
+    let b = blood_live.bits.match_text_rotating(defs.clone(), "Hey Bishop!", 1u64)
+    let c = blood_live.bits.match_text_rotating(defs.clone(), "Hey Bishop!", 2u64)
+    match a {
+        Option.Some(x) => { assert x.label == "A" }
+        Option.None => { assert false }
+    }
+    match b {
+        Option.Some(x) => { assert x.label == "B" }
+        Option.None => { assert false }
+    }
+    match c {
+        Option.Some(x) => { assert x.label == "C" }
+        Option.None => { assert false }
+    }
+    let none = blood_live.bits.match_text_rotating(defs, "nice shirt", 0u64)
+    match none {
+        Option.Some(_) => { assert false }
+        Option.None => { assert true }
+    }
+}
