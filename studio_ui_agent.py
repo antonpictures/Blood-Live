@@ -306,6 +306,95 @@ def manage_multiguest(main_ws=None):
         log(f'multi-guest manage error: {type(e).__name__}')
 
 
+COHOST_JOIN = r"""
+(() => {
+  const out = [];
+  const btns = [...document.querySelectorAll('button,[role=button]')];
+  for (const b of btns) {
+    const s = (b.innerText || '').trim();
+    if (!/^Join$/i.test(s)) continue;
+    const r = b.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) continue;
+    let row = b.parentElement, name = '';
+    for (let i = 0; i < 6 && row; i++) {
+      const t = (row.innerText || '').split('\n').map(x => x.trim()).filter(Boolean);
+      const other = t.find(x => !/^(Join|Invite|Co-hosting|Waiting for others|Followers?|Suggested creators|Refresh|Friends|Live match|Solo match invite)$/i.test(x) && x.length > 1);
+      if (other) { name = other.slice(0, 60); break; }
+      row = row.parentElement;
+    }
+    b.click();
+    out.push(name || 'Join');
+  }
+  return JSON.stringify({joined: out});
+})()
+"""
+
+COHOST_SCROLL = r"""
+(() => {
+  const sc = [...document.querySelectorAll('div')].filter(e => {
+    const st = getComputedStyle(e);
+    return (st.overflowY === 'auto' || st.overflowY === 'scroll') && e.scrollHeight > e.clientHeight + 10 && e.clientHeight > 120;
+  }).sort((a, b) => b.clientHeight - a.clientHeight);
+  for (const e of sc) {
+    if (e.innerText && /Co-host|Suggested creators|Friends/i.test(e.innerText)) {
+      const before = e.scrollTop;
+      e.scrollTop = e.scrollTop + Math.max(220, e.clientHeight * 0.8);
+      if (e.scrollTop !== before) return JSON.stringify({scrolled: true, to: Math.round(e.scrollTop)});
+    }
+  }
+  if (sc.length) { sc[0].scrollTop += 220; return JSON.stringify({scrolled: true, fallback: true}); }
+  return JSON.stringify({scrolled: false});
+})()
+"""
+
+COHOST_JOIN_STATE = r"""
+(() => {
+  const btns = [...document.querySelectorAll('button,[role=button]')];
+  const vis = (re, r) => btns.filter(b => re.test((b.innerText || '').trim()) && (() => { const x = b.getBoundingClientRect(); return x.width > 0 && x.height > 0; })()).length;
+  return JSON.stringify({join: vis(/^Join$/i), invite: vis(/^Invite$/i), panel: /Suggested creators|Quick invites|Friends/i.test(document.body.innerText || '')});
+})()
+"""
+
+
+def join_cohost(ws, loops=8):
+    """TikTok Studio join flow: Tools -> Co-host, then click every visible Join
+    button on creators who are co-hosting, scrolling the list for more."""
+    joined = []
+    # 1. make sure the Co-host panel is open (click the Tools button if not)
+    try:
+        st = json.loads(eval_js(ws, COHOST_JOIN_STATE, mid=80) or '{}')
+    except Exception:
+        st = {}
+    if not st.get('panel'):
+        _ui_click(ws, 'Co-host')
+        time.sleep(1.2)
+    for _ in range(loops):
+        try:
+            res = eval_js(ws, COHOST_JOIN, mid=81) or '{}'
+            got = json.loads(res).get('joined', [])
+        except Exception:
+            got = []
+        fresh = [g for g in got if g not in joined]
+        if got:
+            joined += fresh
+            time.sleep(0.8)
+        sc = eval_js(ws, COHOST_SCROLL, mid=82) or '{}'
+        try:
+            more = json.loads(sc).get('scrolled', False)
+        except Exception:
+            more = False
+        if not got and not more:
+            break
+        time.sleep(0.4)
+    if joined:
+        log(f'co-host joined: {joined}')
+        print(json.dumps({'cohost_joined': joined}))
+    else:
+        log('co-host join: no Join buttons found')
+        print(json.dumps({'cohost_joined': []}))
+    return joined
+
+
 def eval_js(ws, expr, mid=1):
     ws.send(json.dumps({'id': mid, 'method': 'Runtime.evaluate',
                         'params': {'expression': expr, 'returnByValue': True}}))
@@ -409,6 +498,8 @@ def execute_ui_command(cmd, ws=None):
                     print(eval_js(ws, QUICK_SEND, mid=75))
             except Exception:
                 pass
+        elif cmd in ('join', 'join cohost', 'join co-host', 'join host', 'join all', 'join creators', 'join suggested'):
+            join_cohost(ws)
         elif cmd == 'refresh':
             pt = popup_tab()
             if pt:
@@ -469,6 +560,23 @@ def watch_events_for_button_requests():
             if '|adminvoice|' not in line and '|admin|' not in line:
                 continue
             text = line.split('|')[-1].strip()
+            low = text.lower()
+            # Co-host JOIN flow: "join the cohost", "click join", "join him/them",
+            # "press join", "join on co-host" — opens Co-host and clicks every Join.
+            if re.search(r'\b(join|joins|joining)\b', low) and re.search(r'(co[\s-]?host|creator|them|him|her|guest|the join|button|click|press|host|list)', low):
+                log(f'voice join request: {text[:120]}')
+                tab = studio_tab()
+                if not tab:
+                    continue
+                ws = websocket.create_connection(tab['webSocketDebuggerUrl'], timeout=10, suppress_origin=True)
+                try:
+                    execute_ui_command('join', ws=ws)
+                finally:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+                continue
             m = re.search(BUTTON_RE, text, re.I)
             if not m:
                 continue
