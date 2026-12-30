@@ -1,0 +1,53 @@
+namespace blood_live.winamp_tests
+
+test "winamp.parse_playlist reads tracks and skips comments" {
+    let raw = "# playlist\nGeorge Anton Show|winamp_clips/george.wav\nOne Last Scroll|winamp_clips/scroll.wav\n"
+    let tracks = blood_live.winamp.parse_playlist(raw)
+    assert tracks.len() == 2u64
+    assert tracks[0].name == "George Anton Show"
+    assert tracks[1].path == "winamp_clips/scroll.wav"
+}
+
+test "winamp.find_track matches names case-insensitively" {
+    let tracks = blood_live.winamp.parse_playlist("George Anton Show|a.wav\nOne Last Scroll|b.wav\n")
+    assert blood_live.winamp.find_track(tracks.clone(), "Play the george anton show on Winamp") == 0u64
+    assert blood_live.winamp.find_track(tracks.clone(), "one last scroll please") == 1u64
+    assert blood_live.winamp.find_track(tracks, "something else") == u64.MAX
+}
+
+test "winamp.parse_owner maps play/stop/pause/next/prev" {
+    let tracks = blood_live.winamp.parse_playlist("George Anton Show|a.wav\nOne Last Scroll|b.wav\nInvasion of Cuba|c.wav\n")
+    assert blood_live.winamp.parse_owner("Winamp play George Anton Show", tracks.clone()).0 == 2u64
+    assert blood_live.winamp.parse_owner("winamp stop", tracks.clone()).0 == 3u64
+    assert blood_live.winamp.parse_owner("pause the winamp", tracks.clone()).0 == 4u64
+    assert blood_live.winamp.parse_owner("winamp next", tracks.clone()).0 == 6u64
+    assert blood_live.winamp.parse_owner("winamp previous", tracks.clone()).0 == 7u64
+    assert blood_live.winamp.parse_owner("winamp resume", tracks).0 == 5u64
+}
+
+test "winamp.extract_tag strips hidden command tags from speech" {
+    let (speech, tag) = blood_live.winamp.extract_tag("Spinning it up, George. [[WINAMP:PLAY:George Anton Show]]")
+    assert speech == "Spinning it up, George."
+    assert tag == "PLAY:George Anton Show"
+    let (speech2, tag2) = blood_live.winamp.extract_tag("Just talking here")
+    assert speech2 == "Just talking here"
+    assert tag2.len() == 0u64
+}
+
+test "winamp.hit finds controls, tracks and seek" {
+    assert blood_live.winamp.hit(50.0, 210.0, 3u64) == 1u64
+    assert blood_live.winamp.hit(150.0, 210.0, 3u64) == 2u64
+    assert blood_live.winamp.hit(270.0, 210.0, 3u64) == 3u64
+    assert blood_live.winamp.hit(360.0, 210.0, 3u64) == 4u64
+    assert blood_live.winamp.hit(100.0, 260.0, 3u64) == 5u64
+    assert blood_live.winamp.hit(180.0, 260.0, 3u64) == 6u64
+    assert blood_live.winamp.hit(100.0, 340.0, 3u64) == 100u64
+    assert blood_live.winamp.hit(100.0, 390.0, 3u64) == 101u64
+    assert blood_live.winamp.hit(210.0, 170.0, 3u64) == 1050u64
+}
+
+test "winamp.format_time formats mm:ss" {
+    assert blood_live.winamp.format_time(0u64) == "00:00"
+    assert blood_live.winamp.format_time(183960u64) == "03:03"
+    assert blood_live.winamp.format_time(65000u64) == "01:05"
+}

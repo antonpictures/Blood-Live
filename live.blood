@@ -1496,6 +1496,14 @@ fn worker(
                 } else {
                     ("".clone(), model_raw.clone())
                 }
+                // ICEMAN/host Winamp command tag: strip before speaking, pass to the main loop.
+                let (spoken_clean, wtag) = blood_live.winamp.extract_tag(spoken_raw.clone())
+                if wtag.len() > 0u64 {
+                    std.sys.write_text(blood_live.winamp.CMD_PATH, wtag.clone()) catch { _ => () }
+                    let wtaglog = "[winamp] host tag: ${wtag}\n"
+                    std.sys.Stdio.write_out(wtaglog) catch { _ => () }
+                }
+                let spoken_raw2 = if spoken_clean.len() == 0u64 && wtag.len() > 0u64 { "Coming right up.".clone() } else { spoken_clean.clone() }
                 if thought_now.len() > 0u64 {
                     let tline = "[thought] ${c.display} (${c.label}, mood ${mood_for_turn}): ${thought_now}\n"
                     std.sys.Stdio.write_out(tline) catch { _ => () }
@@ -1504,9 +1512,9 @@ fn worker(
                 }
                 let raw = if c.kind == EV_JOIN && c.count == 1u64 {
                     // Safety net: a joiner's name is said once, even if the model repeats it.
-                    blood_live.brain.dedupe_name(spoken_raw.clone(), c.display.clone())
+                    blood_live.brain.dedupe_name(spoken_raw2.clone(), c.display.clone())
                 } else {
-                    spoken_raw.clone()
+                    spoken_raw2.clone()
                 }
                 if raw.len() > 0u64 {
                     let drop_now = blood_live.brain.read_muse_drop()
@@ -1821,6 +1829,26 @@ fn upload_card(mut sh: ui.Window, mut pv: ui.Window, path: str) -> (ui.ImageId, 
 
 /// Live solo-host run: renders the stage at 30 fps, mixes TTS audio in Blood, pipes video frames
 /// into ffmpeg and mixed PCM into a FIFO writer task, and lets the brain worker answer comments.
+/// Place the owner-only Winamp tools window just to the right of the studio preview.
+fn place_owner_tools() needs { std.sys.Process } {
+    let cmd = std.sys.command("/usr/bin/osascript")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "tell application \"System Events\"")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "tell process \"blood-live\"")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "set pvPos to position of window \"STUDIO PREVIEW (what TikTok sees)\"")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "set pvSize to size of window \"STUDIO PREVIEW (what TikTok sees)\"")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "set position of window \"OWNER TOOLS — WINAMP\" to {(item 1 of pvPos) + (item 1 of pvSize) + 12, item 2 of pvPos}")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "end tell")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "end tell")
+    let _ = try { std.sys.Process.run(cmd)?; true } catch { _ => false }
+}
+
 pub fn run_live(
     max_frames: u64,
     target: str,
@@ -1856,6 +1884,19 @@ pub fn run_live(
     }
     let pv_events: Vec<ui.engine.HostEvent> = Vec.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
     let _ = pv.poll(0u64, mut pv_events.items.slice_mut(0u64, 32u64))
+    // Owner-only Winamp tools panel (separate window; never rendered into the stream).
+    let tw = ui.Window.open(blood_live.winamp.PANEL_W.to_f32(), blood_live.winamp.PANEL_H.to_f32(), "OWNER TOOLS — WINAMP", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 320.0, min_h_pt: 480.0 })
+    defer tw.close()
+    if tw.is_open() {
+        tw.set_visible(true)
+        let _ = tw.set_window_level(ui.WindowLevel.Floating)
+        place_owner_tools()
+        std.sys.Stdio.write_out("live: winamp owner tools window open\n") catch { _ => () }
+    }
+    let tw_events: Vec<ui.engine.HostEvent> = Vec.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
+    let _ = tw.poll(0u64, mut tw_events.items.slice_mut(0u64, 32u64))
+    let wt = ui.Scene.open<blood_live.winamp.Msg>(60u64, blood_live.winamp.PANEL_W.to_f32(), blood_live.winamp.PANEL_H.to_f32())
+    wt.prefer(.Instant)
     let pv_none = blood_live.stage.none_faces()
     let pv_faces_g = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 0u64)? } else { pv_none }
     let pv_faces_d = if pv.is_open() { blood_live.stage.upload_faces(mut pv, 1u64)? } else { pv_none }
@@ -2224,9 +2265,76 @@ pub fn run_live(
         let music_tracks = parse_music_playlist(music_raw)
         let intro_theme = intro_music.clone()
         let music_ix: u64 = 0u64
+        // Winamp MP3 player: full songs controlled by the owner tools panel and ICEMAN.
+        let winamp_tracks = blood_live.winamp.load_playlist()
+        let winamp_ix: u64 = 0u64
+        let winamp_playing: bool = false
+        let winamp_paused: bool = false
+        let winamp_pcm: Vec<i16> = []
+        let winamp_pos: u64 = 0u64
+        let winamp_volume: u64 = 75u64
+        std.sys.Fs.remove(blood_live.winamp.CMD_PATH) catch { _ => () }
         // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
         let mouth_smooth: f32 = 0.0
         while i < max_frames {
+            // Winamp remote command from ICEMAN's hidden reply tag (written by the worker).
+            let wcmd_raw = try { std.sys.Fs.read_text(blood_live.winamp.CMD_PATH)? } catch { _ => "" }
+            if wcmd_raw.trim().len() > 0u64 {
+                std.sys.Fs.remove(blood_live.winamp.CMD_PATH) catch { _ => () }
+                let wc = wcmd_raw.trim().clone()
+                let wcl = std.text.lower(wc.clone())
+                if wcl == "stop" {
+                    winamp_playing = false
+                    winamp_paused = false
+                    winamp_pos = 0u64
+                    std.sys.Stdio.write_out("[winamp] ICEMAN stop\n") catch { _ => () }
+                } else if wcl == "pause" {
+                    if winamp_playing { winamp_paused = true }
+                    std.sys.Stdio.write_out("[winamp] ICEMAN pause\n") catch { _ => () }
+                } else if wcl == "resume" || wcl == "play" {
+                    if winamp_tracks.len() > 0u64 {
+                        if winamp_pcm.len() == 0u64 { winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix) }
+                        if winamp_pos >= winamp_pcm.len() { winamp_pos = 0u64 }
+                        winamp_playing = winamp_pcm.len() > 0u64
+                        winamp_paused = false
+                    }
+                    std.sys.Stdio.write_out("[winamp] ICEMAN play/resume\n") catch { _ => () }
+                } else if wcl == "next" || wcl == "skip" {
+                    if winamp_tracks.len() > 0u64 {
+                        winamp_ix = (winamp_ix + 1u64) % winamp_tracks.len()
+                        winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                        winamp_pos = 0u64
+                        winamp_playing = winamp_pcm.len() > 0u64
+                        winamp_paused = false
+                        let wln = "[winamp] ICEMAN next ${winamp_tracks[winamp_ix].name}\n"
+                        std.sys.Stdio.write_out(wln) catch { _ => () }
+                    }
+                } else if wcl == "prev" || wcl == "previous" {
+                    if winamp_tracks.len() > 0u64 {
+                        winamp_ix = (winamp_ix + winamp_tracks.len() - 1u64) % winamp_tracks.len()
+                        winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                        winamp_pos = 0u64
+                        winamp_playing = winamp_pcm.len() > 0u64
+                        winamp_paused = false
+                        let wlp = "[winamp] ICEMAN prev ${winamp_tracks[winamp_ix].name}\n"
+                        std.sys.Stdio.write_out(wlp) catch { _ => () }
+                    }
+                } else if std.text.contains(wcl.clone(), "play:") {
+                    let wname = wc[5u64..wc.len()].trim().clone()
+                    let wix = blood_live.winamp.find_track(winamp_tracks.clone(), wname.clone())
+                    if wix != u64.MAX && wix < winamp_tracks.len() {
+                        if !(winamp_playing && !winamp_paused && wix == winamp_ix) {
+                            winamp_ix = wix
+                            winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                            winamp_pos = 0u64
+                            winamp_playing = winamp_pcm.len() > 0u64
+                            winamp_paused = false
+                        }
+                        let wln2 = "[winamp] ICEMAN play ${winamp_tracks[winamp_ix].name}\n"
+                        std.sys.Stdio.write_out(wln2) catch { _ => () }
+                    }
+                }
+            }
             // Network status: if ffmpeg's tee reports the YouTube slave failed, drop
             // its badge and say so in the operator log (the stream key is never logged
             // here; the raw ffmpeg log is 600 on disk).
@@ -2720,6 +2828,9 @@ pub fn run_live(
                     let alog = "[admin @${aev.handle}] ${aev.text}\n"
                     std.sys.Stdio.write_out(alog) catch { _ => () }
                     let aev_low = std.text.lower(aev.text.trim())
+                    let wact_pair = blood_live.winamp.parse_owner(aev.text.clone(), winamp_tracks.clone())
+                    let winamp_act = wact_pair.0
+                    let winamp_req_ix = wact_pair.1
                     let guide_cmd = std.text.contains(aev_low, "director help") || std.text.contains(aev_low, "director guide") || std.text.contains(aev_low, "how do i direct") || std.text.contains(aev_low, "how to direct") || std.text.contains(aev_low, "help director") || aev_low == "help"
                     let intro_cmd = std.text.contains(aev_low, "play the intro") || std.text.contains(aev_low, "replay the intro") || std.text.contains(aev_low, "play intro") || std.text.contains(aev_low, "intro again")
                     let music_stop = std.text.contains(aev_low, "stop music") || std.text.contains(aev_low, "music off") || std.text.contains(aev_low, "stop the music") || std.text.contains(aev_low, "stop the song") || std.text.contains(aev_low, "stop song")
@@ -2810,6 +2921,56 @@ pub fn run_live(
                         hold_until = i
                         app.caption = "INTRO"
                         std.sys.Stdio.write_out("[golive] replay requested\n") catch { _ => () }
+                    } else if winamp_act != 0u64 {
+                        if winamp_act == 2u64 && winamp_req_ix != u64.MAX && winamp_req_ix < winamp_tracks.len() {
+                            winamp_ix = winamp_req_ix
+                            winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                            winamp_pos = 0u64
+                            winamp_playing = winamp_pcm.len() > 0u64
+                            winamp_paused = false
+                            app.caption = "WINAMP: ${winamp_tracks[winamp_ix].name}"
+                            let axl = "[winamp] owner play ${winamp_tracks[winamp_ix].name}\n"
+                            std.sys.Stdio.write_out(axl) catch { _ => () }
+                        } else if winamp_act == 3u64 {
+                            winamp_playing = false
+                            winamp_paused = false
+                            winamp_pos = 0u64
+                            app.caption = "WINAMP STOPPED"
+                            std.sys.Stdio.write_out("[winamp] owner stop\n") catch { _ => () }
+                        } else if winamp_act == 4u64 {
+                            if winamp_playing { winamp_paused = true }
+                            app.caption = "WINAMP PAUSED"
+                            std.sys.Stdio.write_out("[winamp] owner pause\n") catch { _ => () }
+                        } else if winamp_act == 5u64 {
+                            if winamp_tracks.len() > 0u64 && !(winamp_playing && !winamp_paused) {
+                                if winamp_pcm.len() == 0u64 { winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix) }
+                                if winamp_pos >= winamp_pcm.len() { winamp_pos = 0u64 }
+                                winamp_playing = winamp_pcm.len() > 0u64
+                                winamp_paused = false
+                                app.caption = "WINAMP: ${winamp_tracks[winamp_ix].name}"
+                                std.sys.Stdio.write_out("[winamp] owner play/resume\n") catch { _ => () }
+                            }
+                        } else if winamp_act == 6u64 {
+                            if winamp_tracks.len() > 0u64 {
+                                winamp_ix = (winamp_ix + 1u64) % winamp_tracks.len()
+                                winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                                winamp_pos = 0u64
+                                winamp_playing = winamp_pcm.len() > 0u64
+                                winamp_paused = false
+                                app.caption = "WINAMP: ${winamp_tracks[winamp_ix].name}"
+                                std.sys.Stdio.write_out("[winamp] owner next\n") catch { _ => () }
+                            }
+                        } else if winamp_act == 7u64 {
+                            if winamp_tracks.len() > 0u64 {
+                                winamp_ix = (winamp_ix + winamp_tracks.len() - 1u64) % winamp_tracks.len()
+                                winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                                winamp_pos = 0u64
+                                winamp_playing = winamp_pcm.len() > 0u64
+                                winamp_paused = false
+                                app.caption = "WINAMP: ${winamp_tracks[winamp_ix].name}"
+                                std.sys.Stdio.write_out("[winamp] owner prev\n") catch { _ => () }
+                            }
+                        }
                     } else if music_cmd {
                         if music_list_cmd {
                             let mi: u64 = 0u64
@@ -4002,6 +4163,25 @@ pub fn run_live(
                     std.sys.Stdio.write_out("[golive] music bed done\n") catch { _ => () }
                 }
             }
+            // Winamp player: mix the playing song into the broadcast/monitor at its volume.
+            if winamp_playing && !winamp_paused && winamp_pos < winamp_pcm.len() {
+                let wgain = winamp_volume.to_f32() / 100.0
+                winamp_pos = mix_bed(mut pcm_out.items.slice_mut(0u64, pcm_out.len()), winamp_pcm.view_of(), winamp_pos, wgain)
+                if winamp_pos >= winamp_pcm.len() {
+                    if winamp_tracks.len() > 0u64 {
+                        winamp_ix = (winamp_ix + 1u64) % winamp_tracks.len()
+                        winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                        winamp_pos = 0u64
+                        winamp_paused = false
+                        winamp_playing = winamp_pcm.len() > 0u64
+                        let wnlog = "[winamp] next ${winamp_tracks[winamp_ix].name}\n"
+                        std.sys.Stdio.write_out(wnlog) catch { _ => () }
+                    } else {
+                        winamp_playing = false
+                        winamp_paused = false
+                    }
+                }
+            }
             // Automatic Fred-style drops: a rotating sound effect every `auto_every_seconds`
             // while the room is quiet, plus immediate drops when George asks for one.
             if sfx_on && bit_pos >= bit_pcm.len() && bit_defs.len() > 0u64 && !presenting && !away_mode && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 && i >= bit_auto_at {
@@ -4267,6 +4447,79 @@ pub fn run_live(
                         }
                     }
                     ei += 1u64
+                }
+            }
+            // Owner-only Winamp tools panel (separate window, never broadcast).
+            if tw.is_open() {
+                let wstate = blood_live.winamp.PanelState {
+                    tracks: winamp_tracks.clone(),
+                    ix: winamp_ix,
+                    playing: winamp_playing,
+                    paused: winamp_paused,
+                    pos_ms: winamp_pos / 48u64,
+                    len_ms: winamp_pcm.len() / 48u64,
+                    volume_pct: winamp_volume,
+                }
+                wt.invalidate()
+                let wkind = wt.step_host_with(wstate, mut tw, blood_live.winamp.draw_panel)
+                let _ = tw.flush(wt.slab.v.decl.bytes.view_of(), wkind, true)
+                let ntw = tw.poll(0u64, mut tw_events.items.slice_mut(0u64, 32u64))
+                let wi: u64 = 0u64
+                while wi < ntw && wi < 32u64 {
+                    let ev = tw_events[wi]
+                    if ev.kind == 4u32 {
+                        let cx: f32 = ev.a.to_f32() / 16.0
+                        let cy: f32 = ev.b.to_f32() / 16.0
+                        let code = blood_live.winamp.hit(cx, cy, winamp_tracks.len())
+                        if code == 1u64 && winamp_tracks.len() > 0u64 {
+                            winamp_ix = (winamp_ix + winamp_tracks.len() - 1u64) % winamp_tracks.len()
+                            winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                            winamp_pos = 0u64
+                            winamp_playing = winamp_pcm.len() > 0u64
+                            winamp_paused = false
+                        } else if code == 2u64 && winamp_tracks.len() > 0u64 {
+                            if !winamp_playing {
+                                if winamp_pcm.len() == 0u64 { winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix) }
+                                winamp_pos = 0u64
+                                winamp_playing = winamp_pcm.len() > 0u64
+                                winamp_paused = false
+                            } else if winamp_paused {
+                                winamp_paused = false
+                            } else {
+                                winamp_paused = true
+                            }
+                        } else if code == 3u64 {
+                            winamp_playing = false
+                            winamp_paused = false
+                            winamp_pos = 0u64
+                        } else if code == 4u64 && winamp_tracks.len() > 0u64 {
+                            winamp_ix = (winamp_ix + 1u64) % winamp_tracks.len()
+                            winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                            winamp_pos = 0u64
+                            winamp_playing = winamp_pcm.len() > 0u64
+                            winamp_paused = false
+                        } else if code == 5u64 {
+                            if winamp_volume >= 10u64 { winamp_volume -= 10u64 }
+                        } else if code == 6u64 {
+                            if winamp_volume <= 90u64 { winamp_volume += 10u64 }
+                        } else if code >= 100u64 && code < 1000u64 {
+                            let sel = code - 100u64
+                            if sel < winamp_tracks.len() {
+                                winamp_ix = sel
+                                winamp_pcm = blood_live.winamp.track_pcm(winamp_tracks.clone(), winamp_ix)
+                                winamp_pos = 0u64
+                                winamp_playing = winamp_pcm.len() > 0u64
+                                winamp_paused = false
+                                let wsel = "[winamp] panel play ${winamp_tracks[winamp_ix].name}\n"
+                                std.sys.Stdio.write_out(wsel) catch { _ => () }
+                            }
+                        } else if code >= 1000u64 && code < 1100u64 && winamp_pcm.len() > 0u64 {
+                            let pct = (code - 1000u64).to_f32() / 100.0
+                            winamp_pos = (winamp_pcm.len().to_f32() * pct).to_u64()
+                            if winamp_pos >= winamp_pcm.len() { winamp_pos = winamp_pcm.len() - 1u64 }
+                        }
+                    }
+                    wi += 1u64
                 }
             }
             let got = {

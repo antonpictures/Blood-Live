@@ -1,0 +1,5 @@
+# Winamp MP3 player playlist (full songs).
+# Format: name|source file
+George Anton Show|MUSIC/George Anton Show.mp3
+One Last Scroll|MUSIC/one_last_scroll.mp3
+Invasion of Cuba|MUSIC/invasion_of_cuba.m4a

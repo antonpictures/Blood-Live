@@ -26,6 +26,7 @@ Runtime knobs worth knowing:
 |---|---|
 | `golive.txt` | go-live announcement, intro music (`music=` empty to disable), caption |
 | `music.txt` | playlist of prepared 30 s clips (`music_prep.py`) |
+| `winamp.txt` | Winamp owner-tools MP3 player playlist (`winamp_prep.py`; full songs) |
 | `scenes.txt` | 34 cast speaking permutations + cue/mood |
 | `green_room.txt` | hosts resting off-stage (never deleted) |
 | `admins.txt` | TikTok handles allowed to give admin chat commands |
@@ -58,6 +59,7 @@ Host: George Anton
 `scene 12` · `scene love_moment` · `opening scene` / `roll call` · `auto scene` · `next scene` / `random scene` · `auto scenes on` / `auto scenes off` · `list scenes` · `stop scene` / `free talk` · `scene dna iceman two benji susan` · `stitch scene 1 and scene 12` · `reshape scene` · `tower of babel`.
 
 **Music:** `play music` · `play the intro` · `play <song>` · `song N` · `next song` · `stop music` · `list music`.
+**Winamp (owner tools panel + ICEMAN):** `winamp play George Anton Show` · `winamp next` · `winamp prev` · `winamp pause` · `winamp resume` · `winamp stop` · `play George Anton Show`. Or use the separate **OWNER TOOLS — WINAMP** panel (buttons + playlist + seek + volume); it is never rendered into the broadcast.
 
 **Whisper director (private):** `whisper: <text>` / `in my ear: <text>` queues a cue that is spoken **only in your headphones** (the monitor stream) — never broadcast. Automatic cues: new viewers joining (returning or first time) and a reminder when the chat has been quiet for 4 minutes. Configure in `whisper.txt` (`enabled=`, `voice=`).
 
@@ -517,6 +519,26 @@ copyrighted audio:
   `next song`, `stop music`, `list music`.
 - To add more songs later: drop the mp3 in `MUSIC/`, add a line to `music.txt`, restart STATION
   (or run `/usr/local/bin/python3 music_prep.py`).
+
+## Winamp owner-tools player (`winamp.txt` -> `winamp_prep.py` -> `winamp_clips/`)
+
+A simple Winamp-style MP3 player for the owner, in a separate panel window next to the
+studio preview (the window itself is never broadcast; the audio is mixed into the show
+and monitor when playing):
+
+- `winamp.txt` — `name|source file`, one full song per line. Default tracks: George Anton
+  Show, One Last Scroll, Invasion of Cuba.
+- `winamp_prep.py` decodes each source to 48 kHz mono s16 WAV in `winamp_clips/<slug>.wav`
+  and writes `winamp_clips/playlist.txt` (`name|wav path`). Runs from the STATION launcher;
+  sources in `MUSIC/` and generated `winamp_clips/` are gitignored.
+- Panel: prev, play/pause, stop, next, volume +/-, click a track row to play, click the
+  progress bar to seek. Owner voice commands: `winamp play <song>`, `winamp next`,
+  `winamp prev`, `winamp pause`, `winamp resume`, `winamp stop` (or simply `play George
+  Anton Show`).
+- ICEMAN has access too: he can emit a hidden `[[WINAMP:PLAY:<song>]]`,
+  `[[WINAMP:PAUSE]]`, `[[WINAMP:RESUME]]`, `[[WINAMP:STOP]]`, `[[WINAMP:NEXT]]` or
+  `[[WINAMP:PREV]]` tag in his reply; the station strips the tag before speaking and
+  executes the command.
 
 ## Scene DNA — stitch and reshape scenes
 

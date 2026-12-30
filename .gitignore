@@ -77,3 +77,6 @@ stream_url_twitch.txt
 # compiled ScreenCaptureKit helper (build: swiftc ... see README)
 bin/screencap
 cam_frame.txt
+
+# Generated Winamp player clips
+/winamp_clips/

@@ -1,0 +1,299 @@
+namespace blood_live.winamp
+
+/// Owner-tools Winamp: a simple local MP3 player panel. The panel window is
+/// owner-only and is never drawn into the broadcast stage. Audio from the player
+/// is mixed into the show (and the monitor) when playing.
+pub const PANEL_W: u64 = 420u64
+pub const PANEL_H: u64 = 540u64
+pub const PLAYLIST_PATH: str = "winamp_clips/playlist.txt"
+/// ICEMAN / owner can queue a command by writing this file from another thread.
+pub const CMD_PATH: str = "/tmp/blood-live-winamp-cmd"
+
+@derive(Copy, Eq, Show) pub enum Msg { None }
+
+pub struct Track {
+    pub name: str
+    pub path: str
+}
+
+pub struct PanelState {
+    pub tracks: Vec<Track>
+    pub ix: u64
+    pub playing: bool
+    pub paused: bool
+    pub pos_ms: u64
+    pub len_ms: u64
+    pub volume_pct: u64
+}
+
+/// Read winamp_clips/playlist.txt: one `Name|wav path` per line; `#` comments skipped.
+pub fn parse_playlist(raw: str) -> Vec<Track> {
+    let out: Vec<Track> = []
+    for line in raw.split("\n") {
+        let l = line.trim()
+        if l.len() == 0u64 { continue }
+        if l.byte(0u64) == 35u8 { continue }
+        let parts = l.split("|")
+        if parts.len() < 2u64 { continue }
+        let nm = parts[0].trim()
+        let path = parts[1].trim()
+        if nm.len() > 0u64 && path.len() > 0u64 {
+            out.push(Track { name: nm.clone(), path: path.clone() })
+        }
+    }
+    out
+}
+
+pub fn load_playlist() -> Vec<Track> needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text(PLAYLIST_PATH)? } catch { _ => "" }
+    parse_playlist(raw)
+}
+
+/// Find a track whose name appears in `text`, case-insensitive. u64.MAX when missing.
+pub fn find_track(tracks: Vec<Track>, text: str) -> u64 {
+    let low = std.text.lower(text)
+    let i: u64 = 0u64
+    while i < tracks.len() {
+        let nm = std.text.lower(tracks[i].name)
+        if nm.len() > 0u64 && std.text.contains(low, nm) {
+            return i
+        }
+        i += 1u64
+    }
+    u64.MAX
+}
+
+/// Load one track's full decoded PCM. Empty when the index is invalid or unreadable.
+pub fn track_pcm(tracks: Vec<Track>, ix: u64) -> Vec<i16> needs { std.sys.Fs } {
+    if tracks.len() == 0u64 || ix >= tracks.len() { return [] }
+    blood_live.bits.load_pcm(tracks[ix].path.clone())
+}
+
+/// Pull a hidden `[[WINAMP:...]]` command out of a host reply. Returns
+/// (spoken text with the tag removed, tag content). No tag -> ("", "").
+pub fn extract_tag(text: str) -> (str, str) {
+    let trimmed = text.trim().clone()
+    let low = std.text.lower(trimmed.clone())
+    let start = try { std.text.find(low.clone(), "[[winamp:")? } catch { _ => u64.MAX }
+    if start == u64.MAX { return (trimmed, "".clone()) }
+    let tail = low[start..low.len()].clone()
+    let endrel = try { std.text.find(tail, "]]")? } catch { _ => u64.MAX }
+    if endrel == u64.MAX { return (trimmed, "".clone()) }
+    let end = start + endrel + 2u64
+    let prefix = trimmed[0u64..start].trim().clone()
+    let suffix = trimmed[end..trimmed.len()].trim().clone()
+    let tag = trimmed[start + 9u64..start + endrel].trim().clone()
+    let cleaned = if prefix.len() > 0u64 && suffix.len() > 0u64 {
+        "${prefix} ${suffix}"
+    } else if prefix.len() > 0u64 {
+        prefix
+    } else {
+        suffix
+    }
+    (cleaned, tag)
+}
+
+/// Parse owner voice/text instructions for the Winamp. Returns (action, track ix):
+/// 0 none, 2 play track, 3 stop, 4 pause, 5 play/resume selected, 6 next, 7 previous.
+pub fn parse_owner(text: str, tracks: Vec<Track>) -> (u64, u64) {
+    let low = std.text.lower(text.trim())
+    if low.len() == 0u64 { return (0u64, u64.MAX) }
+    let has_w = std.text.contains(low.clone(), "winamp") || std.text.contains(low.clone(), "mp3 player") || std.text.contains(low.clone(), "mp3player") || std.text.contains(low.clone(), "george anton show")
+    let ix = find_track(tracks, text)
+    if !has_w && ix == u64.MAX { return (0u64, u64.MAX) }
+    if std.text.contains(low.clone(), "pause") { return (4u64, u64.MAX) }
+    if std.text.contains(low.clone(), "stop") || std.text.contains(low.clone(), "turn it off") || std.text.contains(low.clone(), "turn off") || std.text.contains(low.clone(), "off") {
+        return (3u64, u64.MAX)
+    }
+    if std.text.contains(low.clone(), "next") || std.text.contains(low.clone(), "skip") { return (6u64, u64.MAX) }
+    if std.text.contains(low.clone(), "previous") || std.text.contains(low.clone(), "prev") || std.text.contains(low.clone(), "back") { return (7u64, u64.MAX) }
+    if ix != u64.MAX { return (2u64, ix) }
+    if std.text.contains(low.clone(), "play") || std.text.contains(low.clone(), "resume") || std.text.contains(low.clone(), "start") || std.text.contains(low.clone(), "on") {
+        return (5u64, u64.MAX)
+    }
+    (0u64, u64.MAX)
+}
+
+/// UI tick: returns 0 none, 1 prev, 2 play/pause, 3 stop, 4 next, 5 vol-, 6 vol+,
+/// 100 + ix = select track ix, 1000 + pct = seek to percent 0..100.
+pub fn hit(cx: f32, cy: f32, count: u64) -> u64 {
+    // Controls row (y 188..232): prev, play, stop, next.
+    if cy >= 188.0 && cy <= 232.0 {
+        if cx >= 14.0 && cx <= 100.0 { return 1u64 }
+        if cx >= 108.0 && cx <= 224.0 { return 2u64 }
+        if cx >= 232.0 && cx <= 318.0 { return 3u64 }
+        if cx >= 326.0 && cx <= 412.0 { return 4u64 }
+    }
+    // Volume row (y 242..278): minus / plus.
+    if cy >= 242.0 && cy <= 278.0 {
+        if cx >= 86.0 && cx <= 146.0 { return 5u64 }
+        if cx >= 154.0 && cx <= 214.0 { return 6u64 }
+    }
+    // Progress bar (y 166..178): seek.
+    if cy >= 160.0 && cy <= 184.0 && cx >= 14.0 && cx <= 406.0 {
+        let frac = (cx - 14.0) / 392.0
+        let f2 = if frac < 0.0 { 0.0f32 } else if frac > 1.0 { 1.0f32 } else { frac }
+        return 1000u64 + (f2 * 100.0).to_u64()
+    }
+    // Track rows start at y=320, each 46 high with an 8 px gap (pitch 54).
+    if cy >= 320.0 && cx >= 14.0 && cx <= 406.0 {
+        let rel = (cy - 320.0) / 54.0
+        let row = rel.to_u64()
+        let top = 320.0 + row.to_f32() * 54.0
+        if cy <= top + 46.0 && row < count {
+            return 100u64 + row
+        }
+    }
+    0u64
+}
+
+pub fn format_time(ms: u64) -> str {
+    let total_s = ms / 1000u64
+    let m = total_s / 60u64
+    let s = total_s % 60u64
+    let mm = if m < 10u64 { "0${m}" } else { "${m}" }
+    let ss = if s < 10u64 { "0${s}" } else { "${s}" }
+    "${mm}:${ss}"
+}
+
+fn col(r: u8, g: u8, b: u8) -> ui.Color {
+    ui.Color.srgb(r, g, b, 1.0)
+}
+
+pub fn draw_panel(s: PanelState, mut v: ui.View<Msg>) {
+    let green = col(92u8, 255u8, 120u8)
+    let dim = col(56u8, 150u8, 82u8)
+    let lcd_bg = col(8u8, 20u8, 12u8)
+    let bg = col(18u8, 18u8, 22u8)
+    let panel = col(30u8, 32u8, 38u8)
+    let gold = col(232u8, 184u8, 64u8)
+    let ink = col(240u8, 242u8, 248u8)
+    let rootp = v.style(ui.Style {
+        bg: .Some(bg)
+        pad: ui.Insets.all(14.0)
+    })
+    v.col("wroot", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: rootp }) { mut v =>
+        // Header
+        v.row("whead", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center }) { mut v =>
+            let wp = v.style(ui.Style {
+                font: ui.Font.sized(24.0, ui.FACE_BOLD)
+                color: .Some(green)
+            })
+            let op = v.style(ui.Style {
+                font: ui.Font.sized(14.0, ui.FACE_BOLD)
+                color: .Some(gold)
+            })
+            v.text("wtitle", "WINAMP", wp)
+            v.spacer("wgap", .Fill, .Hug)
+            v.text("wowner", "OWNER TOOLS", op)
+        }
+        // LCD display
+        let lcdp = v.style(ui.Style {
+            bg: .Some(lcd_bg)
+            border: .Some(col(40u8, 86u8, 56u8))
+            border_w: 2.0
+            radius: 6.0
+            pad: ui.Insets.all(10.0)
+        })
+        let status = if s.playing && !s.paused { "PLAYING" } else if s.playing && s.paused { "PAUSED" } else { "STOPPED" }
+        let cur_name = if s.tracks.len() > 0u64 && s.ix < s.tracks.len() { s.tracks[s.ix].name.clone() } else { "NO TRACKS — run winamp_prep.py".clone() }
+        let stp = v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_BOLD), color: .Some(green) })
+        let cntp = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_BOLD), color: .Some(dim) })
+        let nmp = v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_BOLD), color: .Some(ink) })
+        let timp = v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_BOLD), color: .Some(green) })
+        let totp = v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_BOLD), color: .Some(dim) })
+        v.col("wlcd", ui.Box { w: .Fill, h: .Fixed { pt: 100.0 }, gap: 4.0, style: lcdp }) { mut v =>
+            v.row("wstatusrow", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.text("wstatus", status, stp)
+                v.spacer("wsg", .Fill, .Hug)
+                let cnum = if s.tracks.len() > 0u64 { s.ix + 1u64 } else { 0u64 }
+                v.text("wcount", "TRACK ${cnum}/${s.tracks.len()}", cntp)
+            }
+            v.text("wname", cur_name, nmp)
+            v.row("wtimeRow", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.text("wtime", format_time(s.pos_ms), timp)
+                v.spacer("wtg", .Fill, .Hug)
+                v.text("wtot", format_time(s.len_ms), totp)
+            }
+        }
+        // Progress bar
+        let rawp = if s.len_ms > 0u64 { s.pos_ms.to_f32() / s.len_ms.to_f32() } else { 0.0f32 }
+        let prog = if rawp < 0.0 { 0.0f32 } else if rawp > 1.0 { 1.0f32 } else { rawp }
+        let progbarp = v.style(ui.Style { bg: .Some(col(10u8, 30u8, 18u8)), radius: 4.0 })
+        let progfillp = v.style(ui.Style { bg: .Some(green), radius: 4.0 })
+        v.row("wprog", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 }, style: progbarp }) { mut v =>
+            v.rect("wprogfill", ui.Box { w: .Fixed { pt: 392.0 * prog }, h: .Fill, style: progfillp })
+        }
+        // Controls
+        let btnp = v.style(ui.Style {
+            bg: .Some(panel)
+            border: .Some(col(70u8, 74u8, 86u8))
+            border_w: 1.0
+            radius: 6.0
+            font: ui.Font.sized(14.0, ui.FACE_BOLD)
+            color: .Some(ink)
+            text_align: .Some(ui.TextAlign.Center)
+        })
+        let playp = v.style(ui.Style {
+            bg: .Some(if s.playing && !s.paused { col(36u8, 92u8, 48u8) } else { col(30u8, 54u8, 38u8) })
+            border: .Some(green)
+            border_w: 1.0
+            radius: 6.0
+            font: ui.Font.sized(14.0, ui.FACE_BOLD)
+            color: .Some(green)
+            text_align: .Some(ui.TextAlign.Center)
+        })
+        let play_lbl = if s.playing && !s.paused { "PAUSE" } else { "PLAY" }
+        v.row("wctrl", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, gap: 8.0, align: .Center }) { mut v =>
+            v.col("wprev", ui.Box { w: .Fixed { pt: 86.0 }, h: .Fixed { pt: 44.0 }, align: .Center, justify: .Center, style: btnp }) { mut v =>
+                v.text("wprevl", "|<< PREV", btnp)
+            }
+            v.col("wplay", ui.Box { w: .Fixed { pt: 116.0 }, h: .Fixed { pt: 44.0 }, align: .Center, justify: .Center, style: playp }) { mut v =>
+                v.text("wplayl", play_lbl, playp)
+            }
+            v.col("wstop", ui.Box { w: .Fixed { pt: 86.0 }, h: .Fixed { pt: 44.0 }, align: .Center, justify: .Center, style: btnp }) { mut v =>
+                v.text("wstopl", "STOP", btnp)
+            }
+            v.col("wnext", ui.Box { w: .Fixed { pt: 86.0 }, h: .Fixed { pt: 44.0 }, align: .Center, justify: .Center, style: btnp }) { mut v =>
+                v.text("wnextl", "NEXT >>|", btnp)
+            }
+        }
+        // Volume
+        let volp = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_BOLD), color: .Some(gold) })
+        v.row("wvol", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 8.0, align: .Center }) { mut v =>
+            v.col("wvoll", ui.Box { w: .Fixed { pt: 64.0 }, h: .Hug }) { mut v => v.text("wvoltxt", "VOLUME", volp) }
+            v.col("wvold", ui.Box { w: .Fixed { pt: 60.0 }, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: btnp }) { mut v => v.text("wvoldl", "  -  ", btnp) }
+            v.col("wvolu", ui.Box { w: .Fixed { pt: 60.0 }, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: btnp }) { mut v => v.text("wvolul", "  +  ", btnp) }
+            v.col("wvolp", ui.Box { w: .Fixed { pt: 80.0 }, h: .Hug }) { mut v => v.text("wvolpct", "${s.volume_pct}%", volp) }
+        }
+        // Playlist heading
+        let listhp = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_BOLD), color: .Some(gold) })
+        v.row("wlisthead", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, align: .Center }) { mut v =>
+            v.text("wlisttitle", "PLAYLIST · click a song to play", listhp)
+        }
+        // Track rows: 46 high, 8 gap, first starts y=320 in window coords.
+        let ti: u64 = 0u64
+        while ti < s.tracks.len() && ti < 3u64 {
+            let is_cur = if ti == s.ix { col(30u8, 72u8, 44u8) } else { panel }
+            let border = if ti == s.ix { green } else { col(58u8, 62u8, 74u8) }
+            let rowp = v.style(ui.Style {
+                bg: .Some(is_cur)
+                border: .Some(border)
+                border_w: 1.0
+                radius: 6.0
+                pad: ui.Insets.xy(10.0, 8.0)
+                font: ui.Font.sized(17.0, ui.FACE_BOLD)
+                color: .Some(if ti == s.ix { ink } else { col(206u8, 210u8, 222u8) })
+            })
+            v.row("wtrack${ti}", ui.Box { w: .Fill, h: .Fixed { pt: 46.0 }, align: .Center }) { mut v =>
+                v.col("wtrackcol${ti}", ui.Box { w: .Fill, h: .Fixed { pt: 46.0 }, align: .Center, style: rowp }) { mut v =>
+                    let marker = if ti == s.ix && s.playing && !s.paused { "> " } else if ti == s.ix { "* " } else { "  " }
+                    v.text("wtrackl${ti}", "${marker}${ti + 1u64}. ${s.tracks[ti].name}", rowp)
+                }
+            }
+            ti += 1u64
+        }
+        let footp = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_BOLD), color: .Some(dim) })
+        v.text("wfoot", "OWNER + ICEMAN CONTROL · PANEL IS NOT BROADCAST", footp)
+    }
+}
