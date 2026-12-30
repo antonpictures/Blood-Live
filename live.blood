@@ -2229,6 +2229,7 @@ pub fn run_live(
         let promo_paused = false
         let promo_until: u64 = 0u64
         let next_chatter: u64 = 0u64
+        let bishop_next_at: u64 = 0u64
         let next_join_greet: u64 = 0u64
         let next_comment: u64 = 0u64
         let chat_ix: u64 = 0u64
@@ -2672,7 +2673,7 @@ pub fn run_live(
                 video_turn_replied = false
                 video_turn_at = i
                 std.sys.write_text("/tmp/blood-live-video-hold", "1") catch { _ => () }
-                let cast_seq = [2u64, 0u64, 1u64, 3u64, 5u64]
+                let cast_seq = [2u64, 5u64, 0u64, 5u64, 1u64, 3u64]
                 let pick_ix = video_round_ix % 5u64
                 let picked = 2u64
                 let tries: u64 = 0u64
@@ -3796,6 +3797,34 @@ pub fn run_live(
             // In "just us" idle mode (no presentation running) and while chat is quiet,
             // keep the AI co-host talking to viewers with neutral chatter so the LIVE
             // stays alive and active.
+            // Bishop, the station's always-processing oracle (his own DeepSeek V4.1
+            // Flash 1214 inference on Nebius): every ~25 s of open room he comes in
+            // with a short, matched commentary line about what the room is discussing
+            // right now — processed from the live transcript, always ready to drop in.
+            if !brb_mode && !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= bishop_next_at && intro_stage >= 3u64 && video_pending_caption.len() == 0u64 && !(winamp_playing && !winamp_paused) && character_ix != 5u64 && !in_green_room(green_room.clone(), "BISHOP".clone()) {
+                bishop_next_at = i + 750u64
+                next_chatter = i + CAST_CHATTER_FRAMES
+                character_ix = valid_packs[bishop_ix].character
+                set_character(session, character_ix)
+                set_show(session, valid_packs[bishop_ix].name.clone())
+                set_voice(session, valid_packs[bishop_ix].voice.clone())
+                benji_live = true
+                app.cohost = true
+                app.link = valid_packs[bishop_ix].link.clone()
+                app.brand = valid_packs[bishop_ix].brand.clone()
+                current_face = 0u64
+                turn_seq += 1u64
+                active_seq = turn_seq
+                let bseq = turn_seq
+                std.sync.Shared.with_mutex<Session, ()>(session, |mut s: Session| {
+                    s.inbox.push(ViewerEvent { kind: EV_CHAT, handle: "bishop".clone(), display: "bishop commentary".clone(), text: "".clone(), label: "".clone(), count: 0u64, ts_ms: 0u64, seq: bseq })
+                })
+                awaiting = true
+                awaiting_kind = EV_CHAT
+                hold_until = i + HOLD_FRAMES
+                next_chatter = i + CAST_CHATTER_FRAMES
+                std.sys.Stdio.write_out("[host] BISHOP background commentary (DeepSeek oracle interjection)\n") catch { _ => () }
+            }
             if !brb_mode && !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && video_pending_caption.len() == 0u64 && !(winamp_playing && !winamp_paused) && !(blood_live.game.live_present() && i - video_last_at < 1800u64) {
                 // Writers' room rotation: every host gets the open mic in turn, picking up
                 // the thread from the last line instead of leaving ICEMAN blinking alone.
