@@ -3850,7 +3850,13 @@ pub fn run_live(
                     let want_h = if pb && !pi && !pd && !ps && !pbi { 1u64 } else if pd && !pb && !pi && !ps && !pbi { 0u64 } else if ps && !pb && !pi && !pd && !pbi { 3u64 } else if pbi && !pb && !pi && !pd && !ps { 5u64 } else if pi && !pb && !pd && !ps && !pbi { 2u64 } else { character_ix }
                     // Only cut the current turn when George explicitly calls the OTHER host.
                     // Same-host follow-ups coalesce instead of cancelling every sentence.
-                    if want_h != character_ix {
+                    // Live co-host / LIVE-match mode (TikTok LIVE Studio on the panel):
+                    // other parties' noise bleeds into the room mic and gets transcribed
+                    // as "owner speech" — never let that cut a character mid-line. Let
+                    // the host finish, then the next turn can pick the new speaker up.
+                    let gw_pre_raw = try { std.sys.Fs.read_text("game_window.txt")? } catch { _ => "" }
+                    let live_guest_mode = std.text.contains(std.text.lower(gw_pre_raw.trim()), "tiktok live studio")
+                    if want_h != character_ix && !live_guest_mode {
                         mixer.stop()
                         awaiting = false
                         reply_playing = false
