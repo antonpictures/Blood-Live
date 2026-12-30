@@ -70,7 +70,8 @@ def main():
         elif pid != cur_pid:
             stop_child()
             try:
-                CHILD = subprocess.Popen([GAMETAP, '--pid', str(pid), '--out', OUT],
+                CHILD = subprocess.Popen([GAMETAP, '--pid', str(pid), '--out', OUT,
+                                         '--stream', '/tmp/blood-live-muse-stream.raw'],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 cur_pid = pid
                 log(f'tapping Muse pid {pid}')

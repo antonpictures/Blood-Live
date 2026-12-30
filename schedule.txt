@@ -1,4 +1,3 @@
-dell-datacenter-evasion
 anton-suits
 bishop
 btc-announcement

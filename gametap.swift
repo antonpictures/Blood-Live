@@ -41,6 +41,7 @@ var appName = ""
 var pid: pid_t = 0
 var outPath = "/tmp/blood-live-game-chunk.pcm"
 var gain: Float = 1.0
+var streamPath = ""
 var listOnly = false
 var i = 1
 var argv = CommandLine.arguments
@@ -50,6 +51,7 @@ while i < argv.count {
     case "--pid": i += 1; if i < argv.count { pid = pid_t(Int(argv[i]) ?? 0) }
     case "--out": i += 1; if i < argv.count { outPath = argv[i] }
     case "--gain": i += 1; if i < argv.count { gain = Float(argv[i]) ?? 1.0 }
+    case "--stream": i += 1; if i < argv.count { streamPath = argv[i] }
     case "--list": listOnly = true
     default: break
     }
@@ -147,12 +149,19 @@ pending.reserveCapacity(CHUNK * 2)
 var peak: Float = 0
 var chunkCount = 0
 
+let streamHandle: FileHandle? = streamPath.isEmpty ? nil : FileHandle(forWritingAtPath: streamPath)
+
 func flushChunk(_ samples: [Int16]) {
     guard samples.count >= CHUNK else { return }
     var data = Data(capacity: CHUNK * 2)
     for s in samples.prefix(CHUNK) {
         var le = s.littleEndian
         withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+    }
+    if let h = streamHandle {
+        h.seekToEndOfFile()
+        h.write(data)
+        h.synchronizeFile()
     }
     do {
         try data.write(to: URL(fileURLWithPath: outPath))
