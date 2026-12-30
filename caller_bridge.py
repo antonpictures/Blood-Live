@@ -23,6 +23,9 @@ GAMETAP = os.path.join(ROOT, 'bin', 'gametap')
 LOG = '/tmp/blood-live-caller-tap.log'
 CHUNK = '/tmp/blood-live-caller-chunk.pcm'
 STREAM = '/tmp/blood-live-caller-stream.raw'
+BH_CHUNK = '/tmp/blood-live-caller-bh-chunk.pcm'
+BH_STREAM = '/tmp/blood-live-caller-bh-stream.raw'
+BH_FLAG = '/tmp/blood-live-bh-caller-on'
 
 SOURCES = {
     'tiktok': {
@@ -109,11 +112,56 @@ def mix_chunks(a, b, n=3200):
     return bytes(out[:n])
 
 
+def bh_worker():
+    """Read BlackHole 2ch input (system audio routed by the Multi-Output Device:
+    TikTok LIVE Studio co-host voices) into a chunk + stream for the caller path."""
+    try:
+        import numpy as np
+        import sounddevice as sd
+    except Exception as e:
+        log(f'bh worker unavailable: {e}')
+        return
+    device = None
+    for i, d in enumerate(sd.query_devices()):
+        if d['name'].strip() == 'BlackHole 2ch' and d['max_input_channels'] >= 2:
+            device = i
+            break
+    if device is None:
+        log('bh worker: no BlackHole 2ch input device')
+        return
+    log(f'bh worker: reading BlackHole 2ch (dev {device})')
+    try:
+        with open(BH_STREAM, 'wb') as _:
+            pass
+    except Exception:
+        pass
+    def cb(indata, frames, time_info, status):
+        try:
+            mono = indata.mean(axis=1).astype('<i2').tobytes()
+            if len(mono) < 3200:
+                mono = mono + b'\x00' * (3200 - len(mono))
+            with open(BH_CHUNK + '.tmp', 'wb') as f:
+                f.write(mono[-3200:])
+            os.replace(BH_CHUNK + '.tmp', BH_CHUNK)
+            with open(BH_STREAM, 'ab') as f:
+                f.write(mono)
+        except Exception:
+            pass
+    try:
+        with sd.InputStream(device=device, channels=2, samplerate=48000, dtype='int16', blocksize=1600, callback=cb):
+            while running:
+                time.sleep(0.2)
+    except Exception as e:
+        log(f'bh worker err: {type(e).__name__}: {e}')
+
+
 def main():
     global running
     signal.signal(signal.SIGTERM, lambda *_: globals().__setitem__('running', False))
     signal.signal(signal.SIGINT, lambda *_: globals().__setitem__('running', False))
-    log('caller tap watcher start (TikTok Multi-guest + WhatsApp)')
+    import threading
+    threading.Thread(target=bh_worker, daemon=True).start()
+    log('caller tap watcher start (TikTok Multi-guest + WhatsApp + BlackHole)')
     children = {}
     last_pid = {}
     offsets = {}
@@ -170,16 +218,21 @@ def main():
 
             tchunk = read_chunk(SOURCES['tiktok']['chunk'])
             wchunk = read_chunk(SOURCES['whatsapp']['chunk'])
+            bh_on = os.path.exists(BH_FLAG)
+            bchunk = read_chunk(BH_CHUNK) if bh_on else b''
             pt = peak_of(tchunk)
             pw = peak_of(wchunk)
+            pb = peak_of(bchunk)
             # Caption source follows whichever line is speaking; stay on the last
             # active source through short pauses.
-            if pw > 120 and pw >= pt:
+            if pb > 120 and pb >= pt and pb >= pw:
+                active = 'bh'
+            elif pw > 120 and pw >= pt and pw >= pb:
                 active = 'whatsapp'
-            elif pt > 120 and pt > pw:
+            elif pt > 120 and pt > pw and pt > pb:
                 active = 'tiktok'
 
-            mixed = mix_chunks(wchunk, tchunk)
+            mixed = mix_chunks(mix_chunks(wchunk, tchunk), bchunk) if bh_on else mix_chunks(wchunk, tchunk)
             try:
                 tmp = CHUNK + '.tmp'
                 with open(tmp, 'wb') as f:
@@ -189,7 +242,7 @@ def main():
                 pass
 
             # Mirror the active source's newest raw audio into the caption stream.
-            src = SOURCES[active]
+            src = ({'stream': BH_STREAM} if active == 'bh' else SOURCES[active])
             try:
                 size = os.path.getsize(src['stream'])
                 off = offsets.get(active, 0)
