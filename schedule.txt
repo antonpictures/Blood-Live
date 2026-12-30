@@ -1,6 +1,5 @@
 anton-suits
 bishop
-btc-announcement
 iceman
 susan
 youtube-punisher

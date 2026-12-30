@@ -49,6 +49,16 @@ def main():
                 time.sleep(0.02)
                 continue
             samples = np.frombuffer(raw, dtype='<i2')
+            # Also let Muse hear George: mix his live mic chunk (owner mic) into the feed.
+            try:
+                with open('/tmp/iceman-mic-chunk.pcm', 'rb') as mf:
+                    mraw = mf.read(CHUNK * 2)
+                if len(mraw) == len(raw):
+                    ms = np.frombuffer(mraw, dtype='<i2')
+                    mixed = samples.astype(np.int32) + ms.astype(np.int32)
+                    samples = np.clip(mixed, -32768, 32767).astype(np.int16)
+            except Exception:
+                pass
             stream.write(samples.reshape(-1, 1))
         except Exception as e:
             log(f'loop err {type(e).__name__}: {e}')
