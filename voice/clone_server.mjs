@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { appendFileSync as _append } from "node:fs";
 
 const PORT = Number(process.env.BLOOD_LIVE_VOICE_PORT || process.env.PORT || 8877);
 const HOST = process.env.BLOOD_LIVE_VOICE_HOST || "127.0.0.1";
@@ -22,27 +23,9 @@ const PROFILES_FILE = join(PROFILE_DIR, "profiles.json");
 const WORKER_URL = new URL("./clone_worker.mjs", import.meta.url);
 const LOG = process.env.BLOOD_LIVE_VOICE_LOG || "/tmp/blood-live-clone-server.log";
 
-function log(msg) {
-  try { const fs = (await import("node:fs")); } catch {}
-  const line = `${new Date().toISOString().slice(11, 19)} ${msg}\n`;
-  try { (require ? require("node:fs") : null)?.appendFileSync?.(LOG, line); } catch {}
-  // fallback via dynamic import not needed; use sync fs
-  try {
-    const { appendFileSync } = await import("node:fs");
-    appendFileSync(LOG, line);
-  } catch {}
-}
-
 // synchronous log helper
 function L(msg) {
-  try {
-    const { appendFileSync } = require("node:fs");
-    appendFileSync(LOG, `${new Date().toISOString().slice(11, 19)} ${msg}\n`);
-  } catch {
-    try {
-      import("node:fs").then((m) => m.appendFileSync(LOG, `${new Date().toISOString().slice(11, 19)} ${msg}\n`)).catch(() => {});
-    } catch {}
-  }
+  try { _append(LOG, `${new Date().toISOString().slice(11, 19)} ${msg}\n`); } catch {}
 }
 
 // --- profile store ---

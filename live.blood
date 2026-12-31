@@ -1411,7 +1411,11 @@ fn worker(
                 }
                 let catalog = blood_live.brain.read_catalog()
                 let memory_notes = try { std.sys.Fs.read_text("memory_notes.txt")? } catch { _ => "" }
-                let notes_block = if memory_notes.trim().len() > 0u64 { "\n\nSTATION MEMORY (things the cast has done and remembers — with proof):\n${memory_notes.trim()}" } else { "" }
+                // Personal identity anchor: each host knows which face in the cast is theirs,
+                // and that the last two cast group photos in memory are photos OF THEM too.
+                let me_line = if ch == 2u64 { "ICEMAN — the station administrator and sound-effects man (your on-screen portrait is the Xi Jinping photo; that is your face on the cast row)" } else if ch == 0u64 { "DARIO — the Anton Suits host, Italian fashion-house soul and ad man (your face is the tuxedo portrait on the cast row)" } else if ch == 3u64 { "SUSAN — the heart, news anchor and conscience (your face is the blonde woman portrait on the cast row)" } else if ch == 1u64 { "BENJI — the Dell Datacenter Evasion host who eats at the mic (your face is the curly-haired man with glasses on the cast row)" } else if ch == 5u64 { "BISHOP — the SIFTA oracle and Alien-films artificial person (your face is the Lance Henriksen portrait on the cast row)" } else { "" }
+                let me_block = if me_line.len() > 0u64 { "\n\nYOUR FACE / WHO YOU ARE: you are ${me_line}. In the last two cast group photos kept in the memory below, YOU are in the picture with the whole cast — that is you on stage. Remember who you are." } else { "" }
+                let notes_block = if memory_notes.trim().len() > 0u64 { "\n\nSTATION MEMORY (things the cast has done and remembers — with proof; the last two cast group photos are always kept):\n${memory_notes.trim()}${me_block}" } else { me_block }
                 let job_full = if catalog.len() > 0u64 { "${job}\n\n${catalog}${notes_block}" } else { "${job}${notes_block}" }
                 let abilities = blood_live.abilities.all_text()
                 let job_full2 = "${job_full}\n\nYOUR ABILITIES (you can answer what you can and cannot do):\n${abilities}"
