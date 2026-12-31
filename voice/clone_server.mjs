@@ -94,8 +94,13 @@ function ask(req) {
   });
 }
 
-function synth(text, profile, speed) {
+// Latest request wins: if a newer /tts arrives while older jobs are still waiting
+// in the queue, the older queued ones are superseded and skipped (never pile up).
+let currentGen = 0;
+
+function synth(text, profile, speed, gen) {
   const run = queue.then(async () => {
+    if (gen !== currentGen) throw new Error("superseded");
     if (!modelInstalled()) throw new Error("model-not-installed");
     const clean = text.replace(/[—–]/g, ", ").trim();
     const ev = await ask({ op: "synth", text: clean, refPath: wavPath(profile), modelDir: MODEL_DIR });
@@ -218,15 +223,22 @@ const server = createServer(async (req, res) => {
       const profile = loadProfiles().find((p) => p.id === body?.profileId);
       if (!profile) return sendJson(res, 404, { error: "profile-missing" });
       const speed = Math.min(2, Math.max(0.5, Number(body?.speed) || 1));
+      const gen = ++currentGen;
       try {
-        const { samples, rate } = await synth(text, profile, speed);
+        const { samples, rate } = await synth(text, profile, speed, gen);
         const buf = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
         res.writeHead(200, { "content-type": "application/octet-stream", "x-sample-rate": String(rate), "content-length": String(buf.length) });
         res.end(buf);
         L(`ok profile=${profile.id} text=${text.length}c`);
       } catch (e) {
-        L("tts err: " + (e?.message || e));
-        sendJson(res, 500, { error: String(e?.message || e) });
+        const msg = String(e?.message || e);
+        if (msg === "superseded") {
+          L("tts superseded by a newer line");
+          try { sendJson(res, 409, { error: "superseded" }); } catch {}
+        } else {
+          L("tts err: " + msg);
+          sendJson(res, 500, { error: msg });
+        }
       }
       return;
     }

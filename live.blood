@@ -401,6 +401,22 @@ pub fn twitch_target(raw: str) -> str {
     "rtmps://live.twitch.tv:443/app/${t}"
 }
 
+/// Owner says take the picture / photo / group photo / say cheese.
+pub fn is_photo_command(text: str) -> bool {
+    let low = std.text.lower(text.trim())
+    if low.len() == 0u64 { return false }
+    let phrases = [
+        "take the picture", "take a picture", "take the photo", "take a photo",
+        "take picture", "take photo", "group photo", "cast photo", "photo together",
+        "picture together", "say cheese", "take our picture", "take our photo",
+        "picture time", "photo time",
+    ]
+    for p in phrases {
+        if std.text.contains(low.clone(), p) { return true }
+    }
+    false
+}
+
 /// True when the ffmpeg tee log says the slave at `index` failed (0 = TikTok,
 /// 1 = YouTube). Pure string check so it can be unit-tested without ffmpeg.
 pub fn target_failed_in_log(log: str, index: u64) -> bool {
@@ -2298,6 +2314,7 @@ pub fn run_live(
         let bishop_next_at: u64 = 0u64
         // Cast group photo: once 10s after the show begins, then every 30 minutes.
         let next_photo_frame: u64 = 300u64
+        let photo_requested: bool = false
         let next_join_greet: u64 = 0u64
         let next_comment: u64 = 0u64
         let chat_ix: u64 = 0u64
@@ -3103,6 +3120,12 @@ pub fn run_live(
                     let chat_say_t = extract_chat_text(aev.text.clone())
                     let ask_joiner_cmd = is_ask_joiner_command(aev.text.clone())
                     let shutdown_cmd = is_shutdown_command(aev.text.clone())
+                    let photo_cmd = is_photo_command(aev.text.clone())
+                    if photo_cmd {
+                        photo_requested = true
+                        app.caption = "CAST GROUP PHOTO"
+                        std.sys.Stdio.write_out("[photo] requested by owner: ${aev.text}\n") catch { _ => () }
+                    }
                     if shutdown_cmd {
                         shutdown_requested = true
                         mixer.stop()
@@ -4867,14 +4890,19 @@ pub fn run_live(
                 failed = true
                 break
             }
-            // Cast group photo (with SHA-256 proof): once near the start, then every 30 min.
-            if i >= next_photo_frame {
+            // Cast group photo (with SHA-256 proof): once near the start, every 30 min,
+            // and on demand when the owner says "take the picture".
+            if i >= next_photo_frame || photo_requested {
+                photo_requested = false
                 next_photo_frame = i + 54000u64
                 let photo_sha = save_cast_photo(frame.clone(), px_w, px_h)
                 if photo_sha.len() > 0u64 {
                     let plog = "[photo] cast photo saved photos/ — sha256 ${photo_sha}\n"
                     std.sys.Stdio.write_out(plog) catch { _ => () }
-                    add_transcript(session, "PHOTO", "Cast group photo taken — sha256 ${photo_sha}")
+                    add_transcript(session, "PHOTO", "Cast group photo taken — the whole cast together on the show. Proof sha256 ${photo_sha}")
+                    flash_name = "CAST GROUP PHOTO".clone()
+                    flash_label = "PROOF SHA256 ${photo_sha[0..12u64]}".clone()
+                    flash_frames = 180u64
                 } else {
                     std.sys.Stdio.write_out("[photo] cast photo failed\n") catch { _ => () }
                 }

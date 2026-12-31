@@ -902,3 +902,10 @@ test "repeat question dedupe catches the human repeating a question during clone
     assert !blood_live.live.is_repeat_question("What do you think about the dog?", "Benji what did you eat for lunch")
     assert !blood_live.live.is_repeat_question("", "hello there")
 }
+
+test "owner photo command is recognized" {
+    assert blood_live.live.is_photo_command("take the picture")
+    assert blood_live.live.is_photo_command("Susan, take a photo of everybody")
+    assert blood_live.live.is_photo_command("say cheese")
+    assert !blood_live.live.is_photo_command("that was a good picture in the movie")
+}
