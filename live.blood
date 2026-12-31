@@ -1410,14 +1410,16 @@ fn worker(
                     blood_live.brain.read_job()
                 }
                 let catalog = blood_live.brain.read_catalog()
-                let job_full = if catalog.len() > 0u64 { "${job}\n\n${catalog}" } else { job.clone() }
+                let memory_notes = try { std.sys.Fs.read_text("memory_notes.txt")? } catch { _ => "" }
+                let notes_block = if memory_notes.trim().len() > 0u64 { "\n\nSTATION MEMORY (things the cast has done and remembers — with proof):\n${memory_notes.trim()}" } else { "" }
+                let job_full = if catalog.len() > 0u64 { "${job}\n\n${catalog}${notes_block}" } else { "${job}${notes_block}" }
                 let abilities = blood_live.abilities.all_text()
                 let job_full2 = "${job_full}\n\nYOUR ABILITIES (you can answer what you can and cannot do):\n${abilities}"
                 let sys = if c.kind == EV_OWNER {
                     let cat = blood_live.brain.read_catalog()
                     let owner_extra = if cat.len() > 0u64 {
-                        "\n\nSTATION CONTEXT — on-air show '${show_name}'. Product facts (use when George asks about the show, prices or products; do not pitch unprompted):\n${cat}"
-                    } else { "" }
+                        "\n\nSTATION CONTEXT — on-air show '${show_name}'. Product facts (use when George asks about the show, prices or products; do not pitch unprompted):\n${cat}${notes_block}"
+                    } else { notes_block }
                     "${blood_live.brain.owner_system_prompt(ch)}${owner_extra}"
                 } else {
                     blood_live.brain.system_prompt_for(ch, job_full2)
@@ -1920,6 +1922,44 @@ pub fn is_repeat_question(a: str, b: str) -> bool {
     hits.saturating_mul(10u64) >= n.saturating_mul(7u64)
 }
 
+/// Take the cast's group photo: save the current stage frame as a PNG, hash it with
+/// SHA-256 and record the proof in photos/manifest.txt ("they were all on the show
+/// together at this moment"). Returns the sha256 string ("" on failure).
+fn save_cast_photo(frame: Vec<u8>, w: u64, h: u64) -> str needs { std.sys.Fs, std.sys.Process } {
+    let mcmd = std.sys.command("/bin/mkdir")
+    std.sys.arg(mut mcmd, "-p")
+    std.sys.arg(mut mcmd, "photos")
+    let _ = try { std.sys.Process.run(mcmd)?; 0u64 } catch { _ => 0u64 }
+    let dcmd = std.sys.command("/bin/date")
+    std.sys.arg(mut dcmd, "+%Y%m%d-%H%M%S")
+    let stamp = try { let o = std.sys.Process.run(dcmd)?; o.stdout.trim().clone() } catch { _ => "now".clone() }
+    let raw = "photos/cast_${stamp}.bgra"
+    let png = "photos/cast_${stamp}.png"
+    let wrote = try { let _ = std.sys.Fs.write(raw.clone(), frame.clone())?; true } catch { _ => false }
+    if !wrote { return "" }
+    let fcmd = std.sys.command("/opt/homebrew/bin/ffmpeg")
+    let args = ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${w}x${h}", "-i", raw.clone(), "-frames:v", "1", png.clone()]
+    for a in args { std.sys.arg(mut fcmd, a) }
+    let ok = try { let _ = std.sys.Process.run(fcmd)?; true } catch { _ => false }
+    std.sys.Fs.remove(raw) catch { _ => () }
+    if !ok { return "" }
+    let scmd = std.sys.command("/usr/bin/shasum")
+    std.sys.arg(mut scmd, "-a")
+    std.sys.arg(mut scmd, "256")
+    std.sys.arg(mut scmd, png.clone())
+    let sha_line = try { let o = std.sys.Process.run(scmd)?; o.stdout.trim().clone() } catch { _ => "" }
+    if sha_line.len() == 0u64 { return "" }
+    let sha = sha_line.split(" ")[0].trim().clone()
+    std.sys.write_text("${png}.sha256", "${sha_line}\n") catch { _ => () }
+    let old = try { std.sys.Fs.read_text("photos/manifest.txt")? } catch { _ => "" }
+    let entry = "${stamp} | ${png} | sha256 ${sha} | cast: ICEMAN, DARIO, SUSAN, BENJI, BISHOP\n"
+    std.sys.write_text("photos/manifest.txt", "${old}${entry}") catch { _ => () }
+    let m_old = try { std.sys.Fs.read_text("memory_notes.txt")? } catch { _ => "" }
+    let m_line = "On ${stamp} the whole cast — ICEMAN, DARIO, SUSAN, BENJI and BISHOP — stood together on the show and took the cast group photo; proof sha256 ${sha} (photos/cast_${stamp}.png). Remember it.\n"
+    std.sys.write_text("memory_notes.txt", "${m_old}${m_line}") catch { _ => () }
+    sha
+}
+
 pub fn run_live(
     max_frames: u64,
     target: str,
@@ -2230,6 +2270,8 @@ pub fn run_live(
         let promo_until: u64 = 0u64
         let next_chatter: u64 = 0u64
         let bishop_next_at: u64 = 0u64
+        // Cast group photo: once 10s after the show begins, then every 30 minutes.
+        let next_photo_frame: u64 = 300u64
         let next_join_greet: u64 = 0u64
         let next_comment: u64 = 0u64
         let chat_ix: u64 = 0u64
@@ -4789,6 +4831,18 @@ pub fn run_live(
             if got != total {
                 failed = true
                 break
+            }
+            // Cast group photo (with SHA-256 proof): once near the start, then every 30 min.
+            if i >= next_photo_frame {
+                next_photo_frame = i + 54000u64
+                let photo_sha = save_cast_photo(frame.clone(), px_w, px_h)
+                if photo_sha.len() > 0u64 {
+                    let plog = "[photo] cast photo saved photos/ — sha256 ${photo_sha}\n"
+                    std.sys.Stdio.write_out(plog) catch { _ => () }
+                    add_transcript(session, "PHOTO", "Cast group photo taken — sha256 ${photo_sha}")
+                } else {
+                    std.sys.Stdio.write_out("[photo] cast photo failed\n") catch { _ => () }
+                }
             }
             // 4. feed encoder: video frame on stdin, this frame's mixed audio into the audio queue
             let wrote = try { let _ = child.write_all(frame.view_of())?; true } catch { _ => false }
