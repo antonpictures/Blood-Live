@@ -20,12 +20,15 @@ function findKokoroUrl() {
   const candidates = [];
   const home = homedir();
   const roots = [
+    join(PROJ, "voice", "node_modules", "kokoro-js", "dist", "kokoro.js"),
     join(PROJ, "node_modules", "kokoro-js", "dist", "kokoro.js"),
     join(PROJ, "..", "Imperial Daily", "node_modules", "kokoro-js", "dist", "kokoro.js"),
     join(home, "Music", "Imperial Daily", "node_modules", "kokoro-js", "dist", "kokoro.js"),
   ];
   for (const r of roots) candidates.push(r);
   const pnpmDirs = [
+    join(PROJ, "voice", "node_modules", ".pnpm"),
+    join(PROJ, "node_modules", ".pnpm"),
     join(PROJ, "..", "Imperial Daily", "node_modules", ".pnpm"),
     join(home, "Music", "Imperial Daily", "node_modules", ".pnpm"),
   ];

@@ -10,7 +10,7 @@ const TOKENS_PER_S = 25;
 export async function loadChatterbox(dir, { lm: lmType, decoder: decType }, provider, numThreads) {
   const req = createRequire(import.meta.url);
   const ort = req("onnxruntime-node");
-  const { Tokenizer } = await import(req.resolve("@huggingface/tokenizers"));
+  const { Tokenizer } = req("@huggingface/tokenizers");
   const json = async (f) => JSON.parse(await readFile(join(dir, f), "utf8"));
   const tok = new Tokenizer(await json("tokenizer.json"), await json("tokenizer_config.json"));
   const opts = { executionProviders: [provider], intraOpNumThreads: numThreads, interOpNumThreads: 1, logSeverityLevel: 3 };

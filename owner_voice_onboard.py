@@ -35,10 +35,18 @@ HANDLE_FILE = os.path.join(PROJ, 'owner_handle.txt')
 MIC_STREAM = os.environ.get('ICEMAN_MIC_STREAM', '/tmp/iceman-mic-stream.raw')
 LOG = '/tmp/blood-live-owner-voice.log'
 READY = '/tmp/blood-live-owner-voice-ready.txt'
-ENDPOINTS = [
-    'http://127.0.0.1:3000/api/voice/profiles',
-    'http://127.0.0.1:3001/api/voice/profiles',
-]
+import os as _os
+_env = _os.environ.get('BLOOD_LIVE_VOICE_URLS', 'http://127.0.0.1:8877/tts,http://127.0.0.1:8878/tts')
+# profile creation lives on the same host, /profiles path
+_hosts = []
+for u in _env.split(','):
+    u = u.strip()
+    if not u:
+        continue
+    # strip trailing /tts to get base
+    base = u[:-4] if u.endswith('/tts') else u
+    _hosts.append(base.rstrip('/') + '/profiles')
+ENDPOINTS = _hosts if _hosts else ['http://127.0.0.1:8877/profiles']
 SR = 48000
 FRAME_BYTES = 3200  # 1600 samples = 1/30 s
 THRESHOLD = float(os.environ.get('ICEMAN_VAD_THRESHOLD', '0.012'))

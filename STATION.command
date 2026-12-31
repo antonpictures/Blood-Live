@@ -64,6 +64,7 @@ if pgrep -f '^\./blood-live live' >/dev/null 2>&1 || pgrep -f "hijack_live.py" >
   pkill -f "ffplay.*blood-live-monitor" >/dev/null 2>&1
   pkill -f "monitor_bridge.py" >/dev/null 2>&1
   pkill -f "kokoro_server.mjs" >/dev/null 2>&1
+  pkill -f "clone_server.mjs" >/dev/null 2>&1
   pkill -f "blood_live_connector.py" >/dev/null 2>&1
   pkill -f "muse_bridge.py" >/dev/null 2>&1
   pkill -f "muse_tab_bridge.py" >/dev/null 2>&1
@@ -241,6 +242,21 @@ pkill -f "kokoro_server.mjs" >/dev/null 2>&1
 sleep 0.2
 nohup /opt/homebrew/bin/node "$PROJ/kokoro_server.mjs" >> "$CAP/kokoro_server.log" 2>&1 &
 echo "› Kokoro voice server starting."
+
+# Standalone clone-voice server (Blood Live owns its voice engine now).
+pkill -f "clone_server.mjs" >/dev/null 2>&1
+sleep 0.2
+nohup /opt/homebrew/bin/node "$PROJ/voice/clone_server.mjs" >> "$CAP/clone_server.log" 2>&1 &
+echo "› Clone voice server starting (127.0.0.1:8877)."
+for i in {1..40}; do
+  curl -s --max-time 1 http://127.0.0.1:8877/health 2>/dev/null | grep -q "ok" && break
+  sleep 0.5
+done
+if curl -s --max-time 1 http://127.0.0.1:8877/health 2>/dev/null | grep -q "ok"; then
+  echo "› Clone voice server ready."
+else
+  echo "› Warning: clone voice server not ready; clone hosts will fall back to Kokoro."
+fi
 
 # Station page + Muse connector on 127.0.0.1:8787 (public page, REST API, MCP).
 pkill -f "blood_live_connector.py" >/dev/null 2>&1

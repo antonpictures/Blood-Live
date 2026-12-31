@@ -4,7 +4,7 @@
 
 <p align="center"><strong>Watch live:</strong> <a href="https://www.youtube.com/@georgeanton/live">YouTube</a> · <a href="https://www.twitch.tv/antonpictures">Twitch</a> · <a href="https://kick.com/antonpictures">Kick</a> · <a href="https://www.tiktok.com/@igeorgeanton/live">TikTok</a></p><p align="center">The cast today: <strong>ICEMAN</strong> (station administrator and Fred-Norris-style sound-effects man), <strong>DARIO</strong> (Anton Suits, Italian fashion-house fusion, the owner's voice and advertising man), <strong>BENJI</strong> (Dell Datacenter Evasion, eating at the mic), <strong>SUSAN</strong> (heart, conscience, news lady — and Susan DeepSeek at the coding desk), and <strong>BISHOP</strong> (the SIFTA oracle — also Bishop of the Alien films, with all that lived history). The real Muse joins as a guest through her own bridge, never as a cast character.</p> They answer comments and greetings, run scripted-but-live scenes with a private 5-step inner thought before every spoken line, read the news wire, play their own Suno music, remember people, and stream to TikTok, YouTube, Kick and Twitch from one encode — with on-screen <strong>LIVE ON</strong> badges showing which networks are actually connected. A local connector exposes the station over REST and MCP so other agents and tools can read it and call the show.
 
-Separate codebase from Imperial Daily; the optional clone-voice feature calls Imperial Daily's local voice API, and falls back to macOS `say` when it is not running.
+Blood Live owns its voice engine now: a standalone Chatterbox-Turbo clone server (`voice/clone_server.mjs`, port 8877) plus the bundled `kokoro_server.mjs`. Imperial Daily is only an optional legacy importer of clone profiles. If the clone engine is down the station falls back to Kokoro per-character voices — never macOS `say`.
 
 ## Quick start — install Blood Live on your own Mac
 
@@ -14,7 +14,7 @@ Anyone can download the station and start their own show with their own voice an
 - macOS with [Blood](https://github.com/anomalyco/blood) installed (`~/.blood/bin` on PATH), `ffmpeg`, `node` and Python 3.13 in `/usr/local/bin/python3`
 - TikTok LIVE Studio (for TikTok) — optional; YouTube/Kick/Twitch targets are simple files in the project folder (`stream_url_youtube.txt`, `stream_url_kick.txt`, `stream_url_twitch.txt`)
 - A brain key at `~/.config/blood-live/opencode_token` (OpenCode Go: the default host model, and the base for `deepseek-v4.1-flash`). Optional: `~/.config/nebius/api_key` (Bishop's pinned DeepSeek V4.1 Flash 1214 and the vision "look"), `~/.config/blood-live/meta_api_key` (Meta Muse guest).
-- A local clone-voice API (Chatterbox) on `http://127.0.0.1:3000/api/voice/tts` or `:3001` for your cloned voice — if it is unavailable the station falls back to macOS voices and still runs. Kokoro voices use the bundled `kokoro_server.mjs` + `kokoro-js` (`npm i kokoro-js`).
+- A standalone clone-voice engine (`voice/clone_server.mjs`, `127.0.0.1:8877`) running Chatterbox-Turbo over your cloned profiles, plus `kokoro_server.mjs` (port 8765) for Kokoro voices. Profiles live in `~/.config/blood-live/voices/`. If the clone engine is unavailable the station falls back to Kokoro per-character voices — never macOS `say`. Install with `./voice_setup.command`.
 
 ### Install and go live
 ```sh

@@ -16,10 +16,9 @@ import tempfile
 import time
 import urllib.request
 
-ENDPOINTS = [
-    "http://127.0.0.1:3000/api/voice/tts",
-    "http://127.0.0.1:3001/api/voice/tts",
-]
+import os as _os
+_env = _os.environ.get("BLOOD_LIVE_VOICE_URLS", "http://127.0.0.1:8877/tts,http://127.0.0.1:8878/tts")
+ENDPOINTS = [u.strip() for u in _env.split(",") if u.strip()]
 LOG = "/tmp/blood-live-clone.log"
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
 
@@ -52,25 +51,36 @@ def main():
     payload = json.dumps({"text": text, "profileId": args.profile, "speed": 1}).encode("utf-8")
     raw = None
     rate = 24000
-    # One request at a time, wait for the answer (do NOT abandon early: an abandoned
-    # request keeps running on the single clone worker and piles up a queue that makes
-    # every later call time out). Try 3000, then 3001 if 3000 is unreachable.
-    for url in ENDPOINTS:
+    # Race both Imperial Daily voice servers (3000 & 3001) at once: whichever
+    # clone worker answers first wins; don't wait for the slower one or retry
+    # serially (that doubled the delay past the show's watchdog).
+    import threading
+    results = []
+    def ask(url):
         try:
             req = urllib.request.Request(url, data=payload, method="POST",
                                          headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 if r.status != 200:
-                    continue
+                    return
                 data = r.read()
-                if len(data) < 4000:
-                    continue
-                rate = int(r.headers.get("x-sample-rate") or 24000)
-                raw = data
-                break
+                if len(data) >= 4000:
+                    results.append((data, int(r.headers.get("x-sample-rate") or 24000)))
         except Exception as e:
             log(f"{url} err {type(e).__name__}: {str(e)[:120]}")
-            continue
+    threads = []
+    for url in ENDPOINTS:
+        t = threading.Thread(target=ask, args=(url,), daemon=True)
+        t.start(); threads.append(t)
+    deadline = time.time() + 32
+    while time.time() < deadline:
+        if results:
+            break
+        if all(not t.is_alive() for t in threads):
+            break
+        time.sleep(0.1)
+    if results:
+        raw, rate = results[0]
     if raw is None:
         log("no endpoint produced audio")
         return 3

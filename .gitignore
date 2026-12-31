@@ -84,3 +84,7 @@ cam_frame.txt
 # per-install owner identity
 /owner_name.txt
 /owner_handle.txt
+
+# standalone voice engine (node deps + generated)
+/voice/node_modules
+/voice/*.log

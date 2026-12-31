@@ -4388,7 +4388,7 @@ pub fn run_live(
             // been true too long with no speech, drop the turn and let the room move on.
             if awaiting && !reply_playing && !mixer.is_speaking() {
                 awaiting_frames += 1u64
-                if awaiting_frames >= 1200u64 {
+                if awaiting_frames >= 1800u64 {
                     awaiting = false
                     awaiting_frames = 0u64
                     preempt_owner = false
