@@ -272,6 +272,52 @@ def cohost_tab():
     return None
 
 
+_popup_empty_since = 0.0
+
+
+def heal_popup_multi():
+    """Co-host window (popupMulti) is a singleton owned by Studio's main process.
+    If it ever renders blank (empty #root), clicking Co-host looks dead. Reload it
+    once; if it stays blank, the only cure is restarting TikTok LIVE Studio."""
+    global _popup_empty_since
+    tab = cohost_tab()
+    if not tab:
+        _popup_empty_since = 0.0
+        return False
+    ws = None
+    probe = "JSON.stringify({txt:(document.body?(document.body.innerText||'').trim().length:0), kids:(document.querySelector('#root')||{childElementCount:0}).childElementCount})"
+    try:
+        ws = websocket.create_connection(tab['webSocketDebuggerUrl'], timeout=5, suppress_origin=True)
+        info = json.loads(eval_js(ws, probe, mid=41) or '{}')
+        if info.get('txt', 0) > 0 or info.get('kids', 0) > 0:
+            _popup_empty_since = 0.0
+            return False
+        now = time.time()
+        if not _popup_empty_since:
+            _popup_empty_since = now
+        if now - _popup_empty_since < 3.0:
+            return False
+        log('popupMulti is blank — reloading the Co-host window')
+        ws.send(json.dumps({'id': 42, 'method': 'Page.reload'}))
+        time.sleep(3.0)
+        info2 = json.loads(eval_js(ws, probe, mid=43) or '{}')
+        if info2.get('txt', 0) > 0 or info2.get('kids', 0) > 0:
+            log('popupMulti recovered by reload')
+            _popup_empty_since = 0.0
+            return True
+        log('popupMulti still blank after reload — restart TikTok LIVE Studio')
+        _popup_empty_since = now
+    except Exception as e:
+        log(f'popupMulti heal error: {type(e).__name__}')
+    finally:
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                pass
+    return False
+
+
 def open_multiguest(ws):
     """Open TikTok Studio's Multi-guest LIVE popup if it is not already open."""
     if popup_tab():
@@ -702,6 +748,7 @@ def sweep(once=False):
         # Keep TikTok's native Multi-guest LIVE panel open and invite anyone shown.
         if os.environ.get('BLOOD_AUTO_MULTIGUEST', '1') != '0':
             try:
+                heal_popup_multi()
                 manage_multiguest(ws)
             except Exception as e:
                 log(f'multi-guest error: {type(e).__name__}')
