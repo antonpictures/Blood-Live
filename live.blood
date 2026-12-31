@@ -1220,7 +1220,7 @@ pub fn is_brb_command(text: str) -> bool {
 /// Leave the BRB board and resume the show.
 pub fn is_back_command(text: str) -> bool {
     let low = std.text.lower(text.trim())
-    for p in ["we're back", "we are back", "back live", "back on air", "resume the show", "resume the stream", "back to the show", "we are live again", "we're live again"] {
+    for p in ["we're back", "we are back", "back live", "back on air", "resume the show", "resume the stream", "back to the show", "we are live again", "we're live again", "i'm back", "im back", "i am back", "back now", "ok i'm back", "okay i'm back"] {
         if std.text.contains(low, p) { return true }
     }
     false
@@ -4623,6 +4623,18 @@ pub fn run_live(
                         } else if cy > 58.0 && cy < 136.0 && cx < 95.0 {
                             // CAM toggle: picture only (bridge already holds the camera).
                             cam_on = !cam_on
+                            // Camera off = the owner is not on camera: show the BRB board so
+                            // the stream never runs unattended on an empty stage. Camera on
+                            // again = back live automatically.
+                            if !cam_on {
+                                brb_mode = true
+                                app.caption = "BRB"
+                                std.sys.Stdio.write_out("[brb] camera off — BRB board on\n") catch { _ => () }
+                            } else if brb_mode {
+                                brb_mode = false
+                                app.caption = "WE ARE BACK"
+                                std.sys.Stdio.write_out("[brb] camera on — back live\n") catch { _ => () }
+                            }
                         } else if cy > 58.0 && cy < 136.0 && cx < 265.0 {
                             // MIC toggle: sound only. Independent of the camera picture.
                             mic_on = !mic_on

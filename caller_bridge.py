@@ -241,6 +241,11 @@ def main():
             except Exception:
                 pass
 
+            # Never caption the station's own program feed: if the BlackHole route is
+            # off, don't keep an old 'bh' selection alive (that made hosts answer their
+            # own lines from BlackHole and produced random-language gibberish).
+            if active == 'bh' and not bh_on:
+                active = 'tiktok'
             # Mirror the active source's newest raw audio into the caption stream.
             src = ({'stream': BH_STREAM} if active == 'bh' else SOURCES[active])
             try:
