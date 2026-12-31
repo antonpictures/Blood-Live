@@ -51,3 +51,16 @@ test "winamp.format_time formats mm:ss" {
     assert blood_live.winamp.format_time(183960u64) == "03:03"
     assert blood_live.winamp.format_time(65000u64) == "01:05"
 }
+
+test "streaming board source controls hit zones" {
+    // prev / next buttons sit below the winamp section (y 606..652)
+    assert blood_live.winamp.hit(60.0, 630.0, 3u64) == 2001u64
+    assert blood_live.winamp.hit(360.0, 630.0, 3u64) == 2002u64
+    // source rows: y 659 + i*50, 40 tall
+    assert blood_live.winamp.hit(200.0, 670.0, 3u64) == 2100u64
+    assert blood_live.winamp.hit(200.0, 720.0, 3u64) == 2101u64
+    assert blood_live.winamp.hit(200.0, 770.0, 3u64) == 2102u64
+    assert blood_live.winamp.hit(200.0, 820.0, 3u64) == 2103u64
+    // gap between source rows hits nothing
+    assert blood_live.winamp.hit(200.0, 705.0, 3u64) == 0u64
+}

@@ -318,14 +318,19 @@ if ! curl -s --max-time 1 http://127.0.0.1:9222/json/list 2>/dev/null | grep -q 
   exit 1
 fi
 
-# Studio stays running (hidden): we read the TikTok push URL from its StartStream,
-# the chat typing/say-hi bridge and the popup cleaner use its CDP. It is never
-# shown on screen — hide it (dock dot only) so only the Blood Live preview is visible.
-for i in {1..10}; do
-  if osascript -e 'tell application "System Events" to set visible of process "TikTok LIVE Studio" to false' 2>/dev/null; then break; fi
-  sleep 0.5
+# Wait until the Studio main window has actually RENDERED its UI (lobby/home text),
+# not just opened its DevTools target: attaching the inspector/automation while the
+# React app is still hydrating leaves the window permanently blank with no Go LIVE
+# button, and the launch then hangs at "Starting broadcast…".
+STUDIO_READY=0
+for i in {1..90}; do
+  if "$PY" "$PROJ/studio_ready.py" >/dev/null 2>&1; then
+    STUDIO_READY=1
+    break
+  fi
+  sleep 1
 done
-echo "› Studio running hidden (not on screen)."
+if [[ $STUDIO_READY -eq 1 ]]; then echo "› Studio UI ready."; else echo "› Warning: Studio UI still blank — continuing anyway."; fi
 
 # Studio UI agent: dismisses "You're on LIVE now", What's new and promo cards.
 # Escape / close X only — it never presses Continue LIVE, End LIVE or Go Live.
@@ -364,6 +369,15 @@ if ! pgrep -f '^\./blood-live live' >/dev/null 2>&1; then
   sleep 4
   exit 1
 fi
+
+# Studio is hidden only AFTER the broadcast is up: hiding it while it is still
+# loading makes Electron throttle the main window and it renders blank forever
+# (no Go LIVE button, so the launch waits at "Starting broadcast…").
+for i in {1..10}; do
+  if osascript -e 'tell application "System Events" to set visible of process "TikTok LIVE Studio" to false' 2>/dev/null; then break; fi
+  sleep 0.5
+done
+echo "› Studio running hidden (not on screen)."
 
 # YouTube auto-live watchdog: clicks Go live when Studio shows encoder data,
 # opens the Studio tab if it was closed, never touches End LIVE/Continue LIVE.

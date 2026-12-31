@@ -23,6 +23,7 @@ letterboxed, so a 16:9 window fills the panel without distortion.
 import argparse
 import json
 import os
+import importlib
 import re
 import signal
 import stat
@@ -298,6 +299,8 @@ def _panel_cmd_watcher(stop):
     and forward them to panel_sources.py, which updates game_window.txt + wid file.
     window_capture re-resolves the window within ~1s."""
     last = None
+    _ps = None
+    last_list = 0.0
     while not stop.get('v'):
         try:
             if PANEL_CMD_F.exists():
@@ -308,6 +311,9 @@ def _panel_cmd_watcher(stop):
                     if raw in ("next", "prev"):
                         subprocess.run([sys.executable, str(Path(__file__).resolve().parent / 'panel_sources.py'), raw],
                                        capture_output=True, timeout=8)
+                    elif raw.startswith("setidx "):
+                        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / 'panel_sources.py'), 'setidx', raw[7:].strip()],
+                                       capture_output=True, timeout=8)
                     elif raw.startswith("set "):
                         subprocess.run([sys.executable, str(Path(__file__).resolve().parent / 'panel_sources.py'), 'set', raw[4:].strip()],
                                        capture_output=True, timeout=8)
@@ -315,6 +321,15 @@ def _panel_cmd_watcher(stop):
                         PANEL_CMD_F.unlink()
                     except Exception:
                         pass
+            # Keep the streaming board's source list fresh (windows open/close).
+            if time.time() - last_list >= 2.0:
+                last_list = time.time()
+                try:
+                    if _ps is None:
+                        _ps = importlib.import_module('panel_sources')
+                    _ps.write_list()
+                except Exception:
+                    _ps = None
         except Exception as e:
             log(f'[panel] cmd watcher error {type(e).__name__}: {str(e)[:80]}')
         time.sleep(0.25)

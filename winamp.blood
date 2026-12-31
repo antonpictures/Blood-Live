@@ -4,7 +4,7 @@ namespace blood_live.winamp
 /// owner-only and is never drawn into the broadcast stage. Audio from the player
 /// is mixed into the show (and the monitor) when playing.
 pub const PANEL_W: u64 = 420u64
-pub const PANEL_H: u64 = 540u64
+pub const PANEL_H: u64 = 880u64
 pub const PLAYLIST_PATH: str = "winamp_clips/playlist.txt"
 /// ICEMAN / owner can queue a command by writing this file from another thread.
 pub const CMD_PATH: str = "/tmp/blood-live-winamp-cmd"
@@ -24,6 +24,10 @@ pub struct PanelState {
     pub pos_ms: u64
     pub len_ms: u64
     pub volume_pct: u64
+    /// Live list of capturable windows for the "WHAT IS STREAMED" section.
+    pub sources: Vec<str> = []
+    /// Active index in `sources` (0-based).
+    pub src_ix: u64 = 0u64
 }
 
 /// Read winamp_clips/playlist.txt: one `Name|wav path` per line; `#` comments skipped.
@@ -136,12 +140,26 @@ pub fn hit(cx: f32, cy: f32, count: u64) -> u64 {
         return 1000u64 + (f2 * 100.0).to_u64()
     }
     // Track rows start at y=320, each 46 high with an 8 px gap (pitch 54).
-    if cy >= 320.0 && cx >= 14.0 && cx <= 406.0 {
+    if cy >= 320.0 && cy <= 500.0 && cx >= 14.0 && cx <= 406.0 {
         let rel = (cy - 320.0) / 54.0
         let row = rel.to_u64()
         let top = 320.0 + row.to_f32() * 54.0
         if cy <= top + 46.0 && row < count {
             return 100u64 + row
+        }
+    }
+    // Streaming board source switcher: prev / next buttons.
+    if cy >= 606.0 && cy <= 652.0 {
+        if cx >= 14.0 && cx <= 204.0 { return 2001u64 }
+        if cx >= 210.0 && cx <= 406.0 { return 2002u64 }
+    }
+    // Source rows start at y=659, each 40 high with a 10 px gap (pitch 50).
+    if cy >= 654.0 && cy <= 856.0 && cx >= 14.0 && cx <= 406.0 {
+        let rel2 = (cy - 659.0) / 50.0
+        let r2 = if rel2 < 0.0 { 0u64 } else { rel2.to_u64() }
+        let top2 = 659.0 + r2.to_f32() * 50.0
+        if cy >= top2 && cy <= top2 + 40.0 && r2 < 4u64 {
+            return 2100u64 + r2
         }
     }
     0u64
@@ -183,9 +201,9 @@ pub fn draw_panel(s: PanelState, mut v: ui.View<Msg>) {
                 font: ui.Font.sized(14.0, ui.FACE_BOLD)
                 color: .Some(gold)
             })
-            v.text("wtitle", "WINAMP", wp)
+            v.text("wtitle", "STREAMING BOARD", wp)
             v.spacer("wgap", .Fill, .Hug)
-            v.text("wowner", "OWNER TOOLS", op)
+            v.text("wowner", "WINAMP · SOURCE", op)
         }
         // LCD display
         let lcdp = v.style(ui.Style {
@@ -295,5 +313,60 @@ pub fn draw_panel(s: PanelState, mut v: ui.View<Msg>) {
         }
         let footp = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_BOLD), color: .Some(dim) })
         v.text("wfoot", "OWNER + ICEMAN CONTROL · PANEL IS NOT BROADCAST", footp)
+
+        // ---- WHAT IS STREAMED: choose which open window the stage panel shows ----
+        let sechp = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_BOLD), color: .Some(gold) })
+        v.row("bshead", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, align: .Center }) { mut v =>
+            v.text("bsheadtxt", "WHAT IS STREAMED  ·  ◀ ▶ TO SWITCH", sechp)
+        }
+        let curbg = v.style(ui.Style {
+            bg: .Some(col(12u8, 28u8, 20u8))
+            border: .Some(green)
+            border_w: 2.0
+            radius: 8.0
+            pad: ui.Insets.xy(12.0, 8.0)
+        })
+        let cur_label = if s.sources.len() == 0u64 { "— no window —".clone() } else if s.src_ix < s.sources.len() { s.sources[s.src_ix].clone() } else { s.sources[0].clone() }
+        let curp = v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_BOLD), color: .Some(ink) })
+        let curc = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_BOLD), color: .Some(green) })
+        v.col("bscur", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, style: curbg, justify: .Center, gap: 2.0 }) { mut v =>
+            v.text("bscurlbl", "ON AIR PANEL", curc)
+            v.text("bscurname", cur_label, curp)
+        }
+        let navbtn = v.style(ui.Style {
+            bg: .Some(panel)
+            border: .Some(gold)
+            border_w: 1.0
+            radius: 6.0
+            font: ui.Font.sized(16.0, ui.FACE_BOLD)
+            color: .Some(gold)
+            text_align: .Some(ui.TextAlign.Center)
+        })
+        v.row("bsnav", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, gap: 10.0, align: .Center }) { mut v =>
+            v.col("bsprev", ui.Box { w: .Fixed { pt: 191.0 }, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center, style: navbtn }) { mut v =>
+                v.text("bsprevl", "◀ PREV", navbtn)
+            }
+            v.col("bsnext", ui.Box { w: .Fixed { pt: 191.0 }, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center, style: navbtn }) { mut v =>
+                v.text("bsnextl", "NEXT ▶", navbtn)
+            }
+        }
+        let si: u64 = 0u64
+        while si < s.sources.len() && si < 4u64 {
+            let is_cur = si == s.src_ix
+            let rowp = v.style(ui.Style {
+                bg: .Some(if is_cur { col(30u8, 72u8, 44u8) } else { panel })
+                border: .Some(if is_cur { green } else { col(58u8, 62u8, 74u8) })
+                border_w: 1.0
+                radius: 6.0
+                pad: ui.Insets.xy(10.0, 6.0)
+                font: ui.Font.sized(15.0, ui.FACE_BOLD)
+                color: .Some(if is_cur { ink } else { col(206u8, 210u8, 222u8) })
+            })
+            v.col("bsrow${si}", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Start, justify: .Center, style: rowp }) { mut v =>
+                let mk = if is_cur { "● " } else { "  " }
+                v.text("bsrowl${si}", "${mk}${si + 1u64}. ${s.sources[si]}", rowp)
+            }
+            si += 1u64
+        }
     }
 }

@@ -10,6 +10,7 @@ ps.GW = os.path.join(TD, "game_window.txt")
 ps.WID_F = os.path.join(TD, "wid.txt")
 ps.NAME_F = os.path.join(TD, "name.txt")
 ps.CMD_F = os.path.join(TD, "cmd.txt")
+ps.LIST_F = os.path.join(TD, "list.txt")
 ps.LOG = os.path.join(TD, "log.txt")
 
 # fake entries
@@ -69,5 +70,17 @@ ps._write_active(entries[0])
 with open(ps.WID_F, "w") as f:
     f.write("999999")
 assert ps.current_index(entries) == 0
+
+# setidx selects by index and write_list reflects active index + labels
+e = ps.setidx(1)
+assert e["app"] == "Google Chrome", e
+lines = open(ps.LIST_F).read().splitlines()
+assert lines[0] == "1", lines
+assert lines[1] == "TikTok LIVE Studio" and "Google Chrome" in lines[2], lines
+ps.write_list()
+assert open(ps.LIST_F).read().splitlines()[0] == "1"
+# setidx wraps out-of-range safely through select
+e = ps.setidx(5)
+assert e is not None and e["app"] == "Safari", e  # 5 % 3 == 2
 
 print("panel_sources selftest: PASS")

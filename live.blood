@@ -1890,7 +1890,7 @@ fn place_owner_tools() needs { std.sys.Process } {
     std.sys.arg(mut cmd, "-e")
     std.sys.arg(mut cmd, "tell process \"blood-live\"")
     std.sys.arg(mut cmd, "-e")
-    std.sys.arg(mut cmd, "set twPos to position of window \"OWNER TOOLS — WINAMP\"")
+    std.sys.arg(mut cmd, "set twPos to position of window \"STREAMING BOARD\"")
     std.sys.arg(mut cmd, "-e")
     std.sys.arg(mut cmd, "set pv to window \"STUDIO PREVIEW (what TikTok sees)\"")
     std.sys.arg(mut cmd, "-e")
@@ -2044,7 +2044,7 @@ pub fn run_live(
     let pv_events: Vec<ui.engine.HostEvent> = Vec.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
     let _ = pv.poll(0u64, mut pv_events.items.slice_mut(0u64, 32u64))
     // Owner-only Winamp tools panel (separate window; never rendered into the stream).
-    let tw = ui.Window.open(blood_live.winamp.PANEL_W.to_f32(), blood_live.winamp.PANEL_H.to_f32(), "OWNER TOOLS — WINAMP", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 320.0, min_h_pt: 480.0 })
+    let tw = ui.Window.open(blood_live.winamp.PANEL_W.to_f32(), blood_live.winamp.PANEL_H.to_f32(), "STREAMING BOARD", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 320.0, min_h_pt: 700.0 })
     defer tw.close()
     if tw.is_open() {
         tw.set_visible(true)
@@ -2464,6 +2464,9 @@ pub fn run_live(
         let winamp_pos: u64 = 0u64
         let winamp_volume: u64 = 75u64
         let winamp_duck: f32 = 1.0f32
+        // Streaming board: list of capturable windows (panel_sources.py writes the list).
+        let panel_sources: Vec<str> = []
+        let panel_src_ix: u64 = 0u64
         std.sys.Fs.remove(blood_live.winamp.CMD_PATH) catch { _ => () }
         // Smoothed RMS loudness of the spoken audio, driving the lip-sync mouth.
         let mouth_smooth: f32 = 0.0
@@ -2472,6 +2475,31 @@ pub fn run_live(
             // Let the preview window settle into its restored screen position, then dock
             // the Winamp tools panel beside it.
             if (i == 90u64 || i == 300u64) && tw.is_open() { place_owner_tools() }
+            // Streaming board source list: refresh from panel_sources.py every 15 frames.
+            if (i % 15u64) == 0u64 {
+                let plist_raw = try { std.sys.Fs.read_text("/tmp/blood-live-panel-list.txt")? } catch { _ => "" }
+                if plist_raw.len() > 0u64 {
+                    let plines = plist_raw.split("\n")
+                    let pnew: Vec<str> = []
+                    let pidx: u64 = 0u64
+                    let pli: u64 = 0u64
+                    while pli < plines.len() {
+                        let pl = plines[pli].trim()
+                        if pl.len() > 0u64 {
+                            if pli == 0u64 {
+                                pidx = std.num.parse_u64(pl.clone()) ?? 0u64
+                            } else {
+                                pnew.push(pl.clone())
+                            }
+                        }
+                        pli += 1u64
+                    }
+                    if pnew.len() > 0u64 {
+                        panel_sources = pnew
+                        panel_src_ix = pidx
+                    }
+                }
+            }
             // Winamp remote command from ICEMAN's hidden reply tag (written by the worker).
             let wcmd_raw = try { std.sys.Fs.read_text(blood_live.winamp.CMD_PATH)? } catch { _ => "" }
             if wcmd_raw.trim().len() > 0u64 {
@@ -4845,6 +4873,8 @@ pub fn run_live(
                     pos_ms: winamp_pos / 48u64,
                     len_ms: winamp_pcm.len() / 48u64,
                     volume_pct: (winamp_volume.to_f32() * winamp_duck).to_u64(),
+                    sources: panel_sources.clone(),
+                    src_ix: panel_src_ix,
                 }
                 wt.invalidate()
                 let wkind = wt.step_host_with(wstate, mut tw, blood_live.winamp.draw_panel)
@@ -4903,6 +4933,20 @@ pub fn run_live(
                             let pct = (code - 1000u64).to_f32() / 100.0
                             winamp_pos = (winamp_pcm.len().to_f32() * pct).to_u64()
                             if winamp_pos >= winamp_pcm.len() { winamp_pos = winamp_pcm.len() - 1u64 }
+                        } else if code == 2001u64 {
+                            std.sys.write_text("/tmp/blood-live-panel-cmd", "prev") catch { _ => () }
+                            std.sys.Stdio.write_out("[board] source prev\n") catch { _ => () }
+                        } else if code == 2002u64 {
+                            std.sys.write_text("/tmp/blood-live-panel-cmd", "next") catch { _ => () }
+                            std.sys.Stdio.write_out("[board] source next\n") catch { _ => () }
+                        } else if code >= 2100u64 && code < 2104u64 {
+                            let pick_i = code - 2100u64
+                            if pick_i < panel_sources.len() {
+                                let scmd = "setidx ${pick_i}"
+                                std.sys.write_text("/tmp/blood-live-panel-cmd", scmd) catch { _ => () }
+                                let sbline = "[board] source setidx ${pick_i}\n"
+                                std.sys.Stdio.write_out(sbline) catch { _ => () }
+                            }
                         }
                     }
                     wi += 1u64

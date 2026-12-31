@@ -30,6 +30,7 @@ GW = os.path.join(ROOT, "game_window.txt")
 WID_F = "/tmp/blood-live-panel-wid.txt"
 NAME_F = "/tmp/blood-live-panel-name.txt"
 CMD_F = "/tmp/blood-live-panel-cmd"
+LIST_F = "/tmp/blood-live-panel-list.txt"
 LOG = "/tmp/blood-live-panel.log"
 
 # Apps whose windows we never capture (system chrome / our own UI).
@@ -151,6 +152,23 @@ def current_index(entries):
     return 0
 
 
+def write_list():
+    """Write the board's source list: line 1 = active index (0-based), then one label per window."""
+    try:
+        entries = enumerate_windows()
+        cur = current_index(entries) if entries else 0
+        lines = [str(cur)]
+        for e in entries:
+            lab = " ".join(e["label"].split())
+            lines.append(lab[:48])
+        tmp = LIST_F + ".tmp"
+        with open(tmp, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        os.replace(tmp, LIST_F)
+    except Exception:
+        pass
+
+
 def select(i):
     entries = enumerate_windows()
     if not entries:
@@ -160,6 +178,7 @@ def select(i):
         e["idx"] = idx + 1
         e["total"] = len(entries)
     _write_active(entries[i])
+    write_list()
     return entries[i]
 
 
@@ -190,8 +209,16 @@ def set_source(name):
                 x["idx"] = idx + 1
                 x["total"] = len(entries)
             _write_active(entries[i])
+            write_list()
             return entries[i]
     return None
+
+
+def setidx(i):
+    entries = enumerate_windows()
+    if not entries:
+        return None
+    return select(i)
 
 
 def cmd_loop():
@@ -210,6 +237,11 @@ def cmd_loop():
                         prev_source()
                     elif raw.startswith("set "):
                         set_source(raw[4:].strip())
+                    elif raw.startswith("setidx "):
+                        try:
+                            setidx(int(raw[7:].strip()))
+                        except Exception:
+                            pass
                     try:
                         os.remove(CMD_F)
                     except Exception:
@@ -240,6 +272,14 @@ def main():
     elif cmd == "set":
         name = " ".join(sys.argv[2:]) if len(sys.argv) > 2 else ""
         e = set_source(name); print(json.dumps(e) if e else "none")
+    elif cmd == "setidx":
+        try:
+            e = setidx(int(sys.argv[2])) if len(sys.argv) > 2 else None
+        except Exception:
+            e = None
+        print(json.dumps(e) if e else "none")
+    elif cmd == "listfile":
+        write_list(); print("ok")
     elif cmd == "watch":
         cmd_loop()
     elif cmd == "init":
@@ -258,6 +298,7 @@ def main():
                 e["idx"] = idx + 1
                 e["total"] = len(entries)
             _write_active(entries[i])
+        write_list()
         print("init done")
     else:
         print("usage: panel_sources.py [show|list|next|prev|set NAME|watch|init]", file=sys.stderr)
