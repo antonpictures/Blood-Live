@@ -4697,6 +4697,9 @@ pub fn run_live(
                         } else if cy > 58.0 && cy < 136.0 && cx < 95.0 {
                             // CAM toggle: picture only (bridge already holds the camera).
                             cam_on = !cam_on
+                            let cb: Vec<u8> = []
+                            if cam_on { cb.push_byte(49u8) } else { cb.push_byte(48u8) }
+                            std.sys.Fs.write("/tmp/iceman-cam-on", cb) catch { _ => () }
                             // Camera off = the owner is not on camera: show the BRB board so
                             // the stream never runs unattended on an empty stage. Camera on
                             // again = back live automatically.
