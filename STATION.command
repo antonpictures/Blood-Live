@@ -293,7 +293,19 @@ sleep 0.2
 nohup /usr/local/bin/python3 -u "$PROJ/muse_tab_bridge.py" >> "$CAP/muse_tab_bridge.log" 2>&1 &
 echo "› Muse tab bridge starting (muse.ai Chrome tab -> Blood Live drop, no clicks)."
 
-# open TikTok LIVE Studio with debug ports
+# open TikTok LIVE Studio with debug ports.
+# Always start from a clean Studio: a leftover hidden Studio from a failed launch
+# holds the single-instance profile lock, and a second instance opens a BLANK
+# main window (no Go LIVE button, so auto_go_live waits forever).
+if pgrep -f "TikTok LIVE Studio.app/Contents/MacOS/TikTok LIVE Studio" >/dev/null 2>&1; then
+  echo "› Closing leftover TikTok LIVE Studio…"
+  pkill -f "TikTok LIVE Studio" >/dev/null 2>&1
+  for i in {1..24}; do
+    pgrep -f "TikTok LIVE Studio.app/Contents/MacOS/TikTok LIVE Studio" >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+  sleep 1
+fi
 echo "› Opening TikTok LIVE Studio…"
 nohup "$STUDIO" --inspect=9229 --remote-debugging-port=9222 >> "$CAP/studio.out" 2>&1 &
 for i in {1..60}; do

@@ -83,9 +83,10 @@ def dismiss_restart_modal():
     return False
 
 def main():
-    deadline = time.time() + 70
+    deadline = time.time() + 90
     c = None
     last_click = 0.0
+    last_note = 0.0
     while time.time() < deadline:
         if blood_running():
             print('auto_go_live: Blood Live started', flush=True)
@@ -110,6 +111,14 @@ def main():
                 if c.js_click('Go LIVE'):
                     last_click = time.time()
                     print('auto_go_live: clicked Go LIVE', flush=True)
+                elif time.time() - last_note > 12.0:
+                    last_note = time.time()
+                    body = ''
+                    try:
+                        body = c.ev("(document.body.innerText||'').replace(/\\s+/g,' ').slice(0,80)")
+                    except Exception:
+                        pass
+                    print('auto_go_live: waiting for Go LIVE button; studio shows: %r' % body, flush=True)
             c.close()
         except Exception:
             try:
