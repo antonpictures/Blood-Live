@@ -448,6 +448,10 @@ auto Go LIVE, Blood Live push). Click it again to stop.
 The preview window has separate **CAM** and **MIC** toggles (CAM starts ON, MIC starts OFF;
 toggle live at any time without restarting).
 
+
+### Panel vision (local Mirage, zero cloud vision)
+`panel_vision.py` reads what is on the shared stage panel without sending pictures to any cloud model: it captures the window in `game_window.txt` via Quartz, measures a tiny 32x20 change signature, and only when the picture changes runs the local 51M-param Mirage model (`bin/mirage`, `native/alice-mirage/`, Cactus engine). The one-line reading goes to `/tmp/blood-live-panel-vision.txt` and into the hosts' context as `PANEL VISION` (a rough hint: big on-screen text + scene label). Weights and engine live in `~/.config/blood-live/models/mirage/` and `~/.config/blood-live/engine/cactus/` (falls back to `~/.cache/cactus/`). Disable with `panel_vision.txt` containing `off`. Cloud models are used only for conversation text.
+
 ## Layout
 
 ```

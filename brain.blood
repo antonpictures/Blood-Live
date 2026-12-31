@@ -319,6 +319,86 @@ pub fn clean_handle(raw: str) -> str {
     if cleaned.len() == 0u64 { "viewer" } else { cleaned }
 }
 
+/// Turn a viewer display name into something a host can say out loud:
+/// strip emoji/symbols/underscores, long digit runs and leet-speak back to letters,
+/// drop decorative/suffix words, keep the first real word, cap 18 chars.
+/// "Ivan_BG1987" -> "Ivan"; "maria_petrova_official" -> "Maria";
+/// "xX_Sl4yer_Xx" -> "Slayer"; "user8472910" -> "" (unsayable, no name).
+pub fn speakable_name(raw: str) -> str {
+    let s = raw.trim()
+    if s.len() == 0u64 { return "" }
+    let words: Vec<str> = []
+    let cur: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c = s.byte(i)
+        let alnum = (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8)
+        if alnum {
+            cur.push_byte(c)
+        } else if cur.len() > 0u64 {
+            let ww = std.text.from_utf8(cur.clone()) ?? ""
+            if ww.len() > 0u64 { words.push(ww.trim().clone()) }
+            cur.clear()
+        }
+        i += 1u64
+    }
+    if cur.len() > 0u64 {
+        let ww = std.text.from_utf8(cur) ?? ""
+        if ww.len() > 0u64 { words.push(ww.trim().clone()) }
+    }
+    let out: Vec<str> = []
+    for w in words {
+        if w.len() == 0u64 { continue }
+        let proc: Vec<u8> = []
+        let j: u64 = 0u64
+        while j < w.len() {
+            let c = w.byte(j)
+            if c >= 48u8 && c <= 57u8 {
+                let r: u64 = j
+                while r < w.len() {
+                    let d = w.byte(r)
+                    if d >= 48u8 && d <= 57u8 { r += 1u64 } else { break }
+                }
+                if r - j == 1u64 {
+                    let m = if c == 48u8 { 111u8 } else if c == 49u8 { 105u8 } else if c == 51u8 { 101u8 } else if c == 52u8 { 97u8 } else if c == 53u8 { 115u8 } else if c == 55u8 { 116u8 } else { 0u8 }
+                    if m != 0u8 { proc.push_byte(m) }
+                }
+                j = r
+            } else {
+                let lc = if c >= 65u8 && c <= 90u8 { c + 32u8 } else { c }
+                if lc >= 97u8 && lc <= 122u8 { proc.push_byte(lc) }
+                j += 1u64
+            }
+        }
+        if proc.len() == 0u64 { continue }
+        let pl = std.text.from_utf8(proc) ?? ""
+        if pl.len() <= 2u64 { continue }
+        let junk = false
+        for jw in ["official", "offical", "real", "live", "tiktok", "instagram", "twitch", "kick", "channel", "stream", "gaming", "gamer", "the", "and", "user", "viewer", "guest", "account", "admin", "mod", "moderator", "xx", "xxx", "yy", "zz"] {
+            if pl == jw { junk = true }
+        }
+        if junk { continue }
+        out.push(pl.clone())
+        break
+    }
+    if out.len() == 0u64 { return "" }
+    let w0 = out[0].clone()
+    let capped = if w0.len() > 18u64 { w0[0u64..18u64].clone() } else { w0.clone() }
+    if capped.len() == 0u64 { return "" }
+    let b0 = capped.byte(0u64)
+    if b0 >= 97u8 && b0 <= 122u8 {
+        let cap: Vec<u8> = []
+        cap.push_byte(b0 - 32u8)
+        let z: u64 = 1u64
+        while z < capped.len() {
+            cap.push_byte(capped.byte(z))
+            z += 1u64
+        }
+        return std.text.from_utf8(cap) ?? capped.clone()
+    }
+    capped.clone()
+}
+
 /// Hard cap on spoken length: first line, at most ~32 words, ended cleanly.
 pub fn shorten_reply(raw: str) -> str {
     shorten_reply_max(raw, 32u64)

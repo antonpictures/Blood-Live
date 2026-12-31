@@ -1417,7 +1417,9 @@ fn worker(
                 let user = if c.kind == EV_SCENE || c.kind == EV_LOOK {
                     c.text.clone()
                 } else {
-                    blood_live.brain.event_turn(c.kind, c.display, c.handle, c.text, c.count, c.platform.clone())
+                    let sp_disp = blood_live.brain.speakable_name(c.display.clone())
+                    let sp_name = if sp_disp.len() > 0u64 { sp_disp } else { "friend".clone() }
+                    blood_live.brain.event_turn(c.kind, sp_name, c.handle, c.text, c.count, c.platform.clone())
                 }
                 let show_name = get_show(session)
                 let job = if show_name.len() > 0u64 {
@@ -1501,10 +1503,15 @@ fn worker(
                 let cohost_ctx_raw = try { std.sys.Fs.read_text("cohost_names.txt")? } catch { _ => "" }
                 let cohost_ctx = cohost_ctx_raw.trim()
                 let cohost_block = if cohost_ctx.len() > 0u64 { "\n\nCO-HOSTS ON THE PANEL RIGHT NOW: ${cohost_ctx}" } else { "" }
+                let pvis_ctx_raw = try { std.sys.Fs.read_text("/tmp/blood-live-panel-vision.txt")? } catch { _ => "" }
+                let pvis_ctx = pvis_ctx_raw.trim()
+                let panel_vision_block = if pvis_ctx.len() > 0u64 {
+                    "\n\nWHAT IS ON THE SHARED PANEL RIGHT NOW (a local Mirage vision read of the shared window — a rough hint: big on-screen text and a scene label, NOT a full description): ${pvis_ctx}\nUse it only when it fits the conversation; comment on what is actually readable there, never invent details beyond it."
+                } else { "" }
                 let sys_ctx_final2 = if know.len() > 0u64 {
-                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}${brb_ctx}"
+                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}${brb_ctx}${panel_vision_block}"
                 } else {
-                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}${brb_ctx}"
+                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}${brb_ctx}${panel_vision_block}"
                 }
                 let show_model = blood_live.brain.model_for_show(show_name)
                 let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop_at(cfg.muse_drop_path.clone()))
@@ -2360,6 +2367,8 @@ pub fn run_live(
         let reply_playing = false
         let agent_speaking_flag = false
         let video_caption_prev: str = ""
+        let panel_vis_prev: str = ""
+        let cast_busy_until: u64 = 0u64
         let video_pending_caption: str = ""
         let video_pending_at: u64 = 0u64
         let video_comment_next: u64 = 0u64
@@ -2724,6 +2733,15 @@ pub fn run_live(
             // flag), ignore its audio captions and do not mix its tapped audio.
             let vself_raw = try { std.sys.Fs.read_text("/tmp/blood-live-video-self")? } catch { _ => "" }
             let vself_on = vself_raw.trim() == "1"
+            // Local Mirage vision read of the shared stage panel (panel_vision.py, zero cloud).
+            let pvis_raw = if vself_on { "" } else { try { std.sys.Fs.read_text("/tmp/blood-live-panel-vision.txt")? } catch { _ => "" } }
+            let pvis_t = pvis_raw.trim()
+            if pvis_t.len() > 0u64 && pvis_t != panel_vis_prev {
+                panel_vis_prev = pvis_t.clone()
+                add_transcript(session, "PANEL", pvis_t.clone())
+                let pvl = "[panel] vision: ${pvis_t}\n"
+                std.sys.Stdio.write_out(pvl) catch { _ => () }
+            }
             let vcap_raw = if vself_on { "" } else { try { std.sys.Fs.read_text("/tmp/blood-live-video-caption.txt")? } catch { _ => "" } }
             let vcap_t = vcap_raw.trim()
             if vcap_t.len() > 0u64 && vcap_t != video_caption_prev {
@@ -3178,7 +3196,7 @@ pub fn run_live(
                         while j > 0u64 {
                             j -= 1u64
                             if !join_watch[j].nudged {
-                                let msg = joiner_question(character_ix, join_watch[j].display.clone())
+                                let msg = joiner_question(character_ix, blood_live.brain.speakable_name(join_watch[j].display.clone()))
                                 send_chat_cmd(msg)
                                 join_watch[j].nudged = true
                                 last_chat_at = i
@@ -3912,7 +3930,7 @@ pub fn run_live(
                 let jw: u64 = 0u64
                 while jw < join_watch.len() {
                     if !join_watch[jw].nudged && i >= join_watch[jw].at + 1350u64 && i >= last_chat_at + 600u64 {
-                        let msg = joiner_question(character_ix, join_watch[jw].display.clone())
+                        let msg = joiner_question(character_ix, blood_live.brain.speakable_name(join_watch[jw].display.clone()))
                         send_chat_cmd(msg)
                         join_watch[jw].nudged = true
                         last_chat_at = i
@@ -4467,6 +4485,15 @@ pub fn run_live(
             // Keep the worker's BRB context file in sync (every 15 frames, cheap).
             if (i % 15u64) == 0u64 {
                 std.sys.write_text("/tmp/blood-live-brb-mode", if brb_mode { "1" } else { "0" }) catch { _ => () }
+            }
+            // Speakers mode: tell voice_listener to pause the owner mic while the cast
+            // is audible (TTS / drops / Winamp) so speakers are never transcribed back
+            // as George and answered as if he spoke.
+            if mixer.is_speaking() || bit_pos < bit_pcm.len() || (winamp_playing && !winamp_paused) {
+                cast_busy_until = i + 12u64
+            }
+            if (i % 3u64) == 0u64 {
+                std.sys.write_text("/tmp/blood-live-cast-speaking", if i < cast_busy_until { "1" } else { "0" }) catch { _ => () }
             }
             // 4. render one frame. Mix this frame's speech first so the mouth follows
             //    the audio being spoken right now (not the previous frame).

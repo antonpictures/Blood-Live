@@ -49,10 +49,12 @@ if pgrep -f '^\./blood-live live' >/dev/null 2>&1 || pgrep -f "hijack_live.py" >
   pkill -f "muse_win_cap.py" >/dev/null 2>&1
   pkill -f "muse_in_feed.py" >/dev/null 2>&1
   pkill -f "video_caption.py" >/dev/null 2>&1
+  pkill -f "panel_vision.py" >/dev/null 2>&1
   pkill -f "caller_bridge.py" >/dev/null 2>&1
   pkill -f "caller_caption.py" >/dev/null 2>&1
   pkill -f "watch_control.py" >/dev/null 2>&1
   pkill -f "monitor_bridge.py" >/dev/null 2>&1
+  rm -f /tmp/blood-live-panel-vision.txt /tmp/blood-live-cast-speaking
   rm -f /tmp/blood-live-game-live.txt /tmp/blood-live-game-audio.on /tmp/blood-live-game-chunk.pcm
   rm -f /tmp/blood-live-muse-chunk.pcm /tmp/blood-live-muse-live.txt /tmp/blood-live-muse-caption.txt
   pkill -f "studio_chat_bridge.py" >/dev/null 2>&1
@@ -425,10 +427,13 @@ if [ -s "$PROJ/game_window.txt" ]; then
   nohup "$PROJ/bin/gametap" --app "$(head -1 "$PROJ/game_window.txt")" --stream /tmp/blood-live-game-stream.raw >> /tmp/blood-live-gametap.log 2>&1 &
   printf '1' > /tmp/blood-live-game-audio.on
   pkill -f "video_caption.py" >/dev/null 2>&1
+  pkill -f "panel_vision.py" >/dev/null 2>&1
   pkill -f "caller_bridge.py" >/dev/null 2>&1
   pkill -f "caller_caption.py" >/dev/null 2>&1
   pkill -f "watch_control.py" >/dev/null 2>&1
+  rm -f /tmp/blood-live-panel-vision.txt /tmp/blood-live-cast-speaking
   nohup /usr/local/bin/python3 -u "$PROJ/video_caption.py" >> /tmp/blood-live-video-caption.log 2>&1 &
+  nohup /usr/local/bin/python3 -u "$PROJ/panel_vision.py" >> /tmp/blood-live-panel-vision.log 2>&1 &
   nohup /usr/local/bin/python3 -u "$PROJ/watch_control.py" >> /tmp/blood-live-watch-control.log 2>&1 &
   nohup /usr/local/bin/python3 -u "$PROJ/caller_bridge.py" >> /tmp/blood-live-caller-tap.log 2>&1 &
   nohup /usr/local/bin/python3 -u "$PROJ/caller_caption.py" >> /tmp/blood-live-caller-caption.log 2>&1 &

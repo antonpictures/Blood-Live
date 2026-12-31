@@ -88,3 +88,6 @@ cam_frame.txt
 # standalone voice engine (node deps + generated)
 /voice/node_modules
 /voice/*.log
+
+# Rust build output for local Mirage vision
+native/alice-mirage/target/

@@ -142,3 +142,13 @@ test "CIQ rule (Compliment, Introduction, Question) is in every host prompt" {
     let o = blood_live.brain.owner_system_prompt(3u64)
     assert o.contains("C.I.Q.")
 }
+
+test "speakable_name turns display names into something a host can say" {
+    assert blood_live.brain.speakable_name("Ivan_BG1987") == "Ivan"
+    assert blood_live.brain.speakable_name("maria_petrova_official") == "Maria"
+    assert blood_live.brain.speakable_name("xX_Sl4yer_Xx") == "Slayer"
+    assert blood_live.brain.speakable_name("user8472910") == ""
+    assert blood_live.brain.speakable_name("🔴🔴🔴") == ""
+    assert blood_live.brain.speakable_name("Night_Owl") == "Night"
+    assert blood_live.brain.speakable_name("") == ""
+}

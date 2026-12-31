@@ -19,6 +19,22 @@ from faster_whisper import WhisperModel
 
 MIC_STREAM = os.environ.get('ICEMAN_MIC_STREAM', '/tmp/iceman-mic-stream.raw')
 EVENTS = os.environ.get('ICEMAN_EVENTS_OUT', '/tmp/blood-live-events.txt')
+# Speakers mode: Blood Live writes "1" while the cast is audible through the speakers.
+SPEAKING_FLAG = os.environ.get('BLOOD_LIVE_SPEAKING_FLAG', '/tmp/blood-live-cast-speaking')
+_mute_cache = {'t': 0.0, 'on': False}
+
+
+def cast_speaking():
+    now = time.time()
+    if now - _mute_cache['t'] < 0.15:
+        return _mute_cache['on']
+    try:
+        on = open(SPEAKING_FLAG).read().strip() == '1'
+    except Exception:
+        on = False
+    _mute_cache['t'] = now
+    _mute_cache['on'] = on
+    return on
 
 
 def owner_handle():
@@ -134,6 +150,16 @@ def main():
                 f.seek(offset)
                 data = f.read(size - offset)
                 offset += len(data)
+            if cast_speaking():
+                # The cast is talking through the speakers right now: drop what the
+                # MacBook mic picked up so the host never hears/answers itself.
+                carry = b''
+                pre = []
+                utter = []
+                in_speech = False
+                speech_frames = 0
+                silence_frames = 0
+                continue
             carry += data
             while len(carry) >= FRAME_BYTES:
                 raw = carry[:FRAME_BYTES]
