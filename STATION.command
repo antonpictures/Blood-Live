@@ -81,6 +81,21 @@ fi
 # ---------------------------------------------------------------- LAUNCH mode
 cd "$PROJ" || exit 1
 
+# Single-launch lock: two overlapping clicks must not start two stations
+# (duplicate window_capture writers scrambled the preview / duplicated bridges).
+LOCK="$CAP/launch.lock"
+if [[ -d "$LOCK" ]]; then
+  LAGE=$(( $(date +%s) - $(stat -f %m "$LOCK" 2>/dev/null || echo 0) ))
+  if [[ $LAGE -lt 90 ]]; then
+    echo "STATION is already launching ($LAGE s ago) — wait a moment."
+    sleep 2
+    exit 0
+  fi
+  rmdir "$LOCK" 2>/dev/null
+fi
+mkdir "$LOCK" 2>/dev/null || { echo "STATION is already launching."; sleep 2; exit 0; }
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+
 SHOW=$("$PY" - "$PROJ/programming.csv" "$PROJ/shows" "$PROJ/schedule.txt" <<'PY'
 import csv, os, sys
 try:
