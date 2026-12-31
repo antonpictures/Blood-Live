@@ -1033,57 +1033,6 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
             }
         }
 
-        if s.show_ui {
-            let camlblcol = if s.cam_on { col(180u8, 255u8, 210u8) } else { ink }
-            let miclblcol = if s.mic_on { col(180u8, 255u8, 210u8) } else { ink }
-            let camcbcol = if s.cam_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
-            let miccbcol = if s.mic_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
-            let charlbl = if s.character == 2u64 { "ICEMAN ⇄" } else if s.character == 1u64 { "BENJI ⇄" } else if s.character == 3u64 { "SUSAN ⇄" } else if s.character == 5u64 { "BISHOP ⇄" } else { "DARIO ⇄" }
-            let chp = v.style(ui.Style {
-                bg: .Some(chip)
-                radius: 999.0
-                pad: ui.Insets.xy(16.0 * s.k, 8.0 * s.k)
-                font: ui.Font.sized(34.0 * s.k, ui.FACE_BOLD)
-                color: .Some(gold)
-            })
-            v.row("camrow", ui.Box { w: .Fill, h: .Hug, gap: 10.0 * s.k, align: .Center }) { mut v =>
-                let camp = v.style(ui.Style {
-                    bg: .Some(chip)
-                    radius: 999.0
-                    pad: ui.Insets.xy(12.0 * s.k, 8.0 * s.k)
-                    font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
-                    color: .Some(camlblcol)
-                })
-                v.row("camtog", ui.Box { w: .Hug, h: .Hug, gap: 8.0 * s.k, align: .Center, style: camp }) { mut v =>
-                    let cbs = v.style(ui.Style { bg: .Some(camcbcol), radius: 6.0 * s.k, border_w: 2.0 * s.k, border: .Some(chip) })
-                    v.rect("cambox", ui.Box { w: .Fixed { pt: 24.0 * s.k }, h: .Fixed { pt: 24.0 * s.k }, style: cbs })
-                    v.text("camlbl", if s.cam_on { "CAM ON" } else { "CAM OFF" }, ui.StyleId.none())
-                }
-                let micp = v.style(ui.Style {
-                    bg: .Some(chip)
-                    radius: 999.0
-                    pad: ui.Insets.xy(12.0 * s.k, 8.0 * s.k)
-                    font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
-                    color: .Some(miclblcol)
-                })
-                v.row("mictog", ui.Box { w: .Hug, h: .Hug, gap: 8.0 * s.k, align: .Center, style: micp }) { mut v =>
-                    let mbs = v.style(ui.Style { bg: .Some(miccbcol), radius: 6.0 * s.k, border_w: 2.0 * s.k, border: .Some(chip) })
-                    v.rect("micbox", ui.Box { w: .Fixed { pt: 24.0 * s.k }, h: .Fixed { pt: 24.0 * s.k }, style: mbs })
-                    v.text("miclbl", if s.mic_on { "MIC ON" } else { "MIC OFF" }, ui.StyleId.none())
-                }
-                v.spacer("gap2", .Fill, .Hug)
-                let sharep = v.style(ui.Style {
-                    bg: .Some(gold)
-                    radius: 999.0
-                    pad: ui.Insets.xy(14.0 * s.k, 8.0 * s.k)
-                    font: ui.Font.sized(26.0 * s.k, ui.FACE_BOLD)
-                    color: .Some(col(20u8, 14u8, 0u8))
-                })
-                v.text("sharebtn", "SHARE", sharep)
-                v.text("charlbl", charlbl, chp)
-            }
-        }
-
         // Spoken caption pops up in the top third of the screen: white bold words with a
         // thick black outline and NO background box, so TikTok's bottom chat and controls
         // never cover the words.
@@ -1281,6 +1230,59 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 }
             }
         }
+        // Switches (CAM/MIC/SHARE/host) drawn AFTER the BRB board so the preview
+        // always shows them on top — the operator never clicks blindly.
+        if s.show_ui {
+            let camlblcol = if s.cam_on { col(180u8, 255u8, 210u8) } else { ink }
+            let miclblcol = if s.mic_on { col(180u8, 255u8, 210u8) } else { ink }
+            let camcbcol = if s.cam_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
+            let miccbcol = if s.mic_on { col(40u8, 220u8, 120u8) } else { col(235u8, 235u8, 244u8) }
+            let charlbl = if s.character == 2u64 { "ICEMAN ⇄" } else if s.character == 1u64 { "BENJI ⇄" } else if s.character == 3u64 { "SUSAN ⇄" } else if s.character == 5u64 { "BISHOP ⇄" } else { "DARIO ⇄" }
+            let chp = v.style(ui.Style {
+                bg: .Some(chip)
+                radius: 999.0
+                pad: ui.Insets.xy(16.0 * s.k, 8.0 * s.k)
+                font: ui.Font.sized(34.0 * s.k, ui.FACE_BOLD)
+                color: .Some(gold)
+            })
+            v.row("camrow", ui.Box { w: .Fill, h: .Hug, gap: 10.0 * s.k, align: .Center }) { mut v =>
+                let camp = v.style(ui.Style {
+                    bg: .Some(chip)
+                    radius: 999.0
+                    pad: ui.Insets.xy(12.0 * s.k, 8.0 * s.k)
+                    font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                    color: .Some(camlblcol)
+                })
+                v.row("camtog", ui.Box { w: .Hug, h: .Hug, gap: 8.0 * s.k, align: .Center, style: camp }) { mut v =>
+                    let cbs = v.style(ui.Style { bg: .Some(camcbcol), radius: 6.0 * s.k, border_w: 2.0 * s.k, border: .Some(chip) })
+                    v.rect("cambox", ui.Box { w: .Fixed { pt: 24.0 * s.k }, h: .Fixed { pt: 24.0 * s.k }, style: cbs })
+                    v.text("camlbl", if s.cam_on { "CAM ON" } else { "CAM OFF" }, ui.StyleId.none())
+                }
+                let micp = v.style(ui.Style {
+                    bg: .Some(chip)
+                    radius: 999.0
+                    pad: ui.Insets.xy(12.0 * s.k, 8.0 * s.k)
+                    font: ui.Font.sized(28.0 * s.k, ui.FACE_BOLD)
+                    color: .Some(miclblcol)
+                })
+                v.row("mictog", ui.Box { w: .Hug, h: .Hug, gap: 8.0 * s.k, align: .Center, style: micp }) { mut v =>
+                    let mbs = v.style(ui.Style { bg: .Some(miccbcol), radius: 6.0 * s.k, border_w: 2.0 * s.k, border: .Some(chip) })
+                    v.rect("micbox", ui.Box { w: .Fixed { pt: 24.0 * s.k }, h: .Fixed { pt: 24.0 * s.k }, style: mbs })
+                    v.text("miclbl", if s.mic_on { "MIC ON" } else { "MIC OFF" }, ui.StyleId.none())
+                }
+                v.spacer("gap2", .Fill, .Hug)
+                let sharep = v.style(ui.Style {
+                    bg: .Some(gold)
+                    radius: 999.0
+                    pad: ui.Insets.xy(14.0 * s.k, 8.0 * s.k)
+                    font: ui.Font.sized(26.0 * s.k, ui.FACE_BOLD)
+                    color: .Some(col(20u8, 14u8, 0u8))
+                })
+                v.text("sharebtn", "SHARE", sharep)
+                v.text("charlbl", charlbl, chp)
+            }
+        }
+
     }
 }
 

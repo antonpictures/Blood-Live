@@ -1480,13 +1480,15 @@ fn worker(
                 } else {
                     ""
                 }
+                let brb_raw = try { std.sys.Fs.read_text("/tmp/blood-live-brb-mode")? } catch { _ => "" }
+                let brb_ctx = if brb_raw.trim() == "1" { "\n\nBRB MODE — THE SHOW KEEPS GOING: the screen shows WILL BE RIGHT BACK because the owner stepped away, but the station stays live. Keep the room alive with all five of you: talk with each other, share news of the day, present different things and bits, ask each other real questions, keep the audience company. Every line must be fresh and generative — never repeat a line, a topic or a catchphrase from the recent transcript." } else { "" }
                 let cohost_ctx_raw = try { std.sys.Fs.read_text("cohost_names.txt")? } catch { _ => "" }
                 let cohost_ctx = cohost_ctx_raw.trim()
                 let cohost_block = if cohost_ctx.len() > 0u64 { "\n\nCO-HOSTS ON THE PANEL RIGHT NOW: ${cohost_ctx}" } else { "" }
                 let sys_ctx_final2 = if know.len() > 0u64 {
-                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}"
+                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}${brb_ctx}"
                 } else {
-                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}"
+                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}${brb_ctx}"
                 }
                 let show_model = blood_live.brain.model_for_show(show_name)
                 let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop_at(cfg.muse_drop_path.clone()))
@@ -3673,7 +3675,7 @@ pub fn run_live(
             }
             // Auto scenes: when the station is quiet and "auto scenes" is on, pick the scene
             // that fits the conversation so far (context -> scene), never repeating the last 3.
-            if auto_scenes && !brb_mode && !away_mode && !scene_active && !presenting && !present_paused && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && scene_defs.len() > 0u64 && !(winamp_playing && !winamp_paused) && !(blood_live.game.live_present() && i - video_last_at < 1800u64) {
+            if auto_scenes && !away_mode && !scene_active && !presenting && !present_paused && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && scene_defs.len() > 0u64 && !(winamp_playing && !winamp_paused) && !(blood_live.game.live_present() && i - video_last_at < 1800u64) {
                 let tr = get_transcript(session)
                 let pick = pick_scene_for_context(scene_defs.clone(), tr)
                 if pick != u64.MAX {
@@ -3711,7 +3713,7 @@ pub fn run_live(
                 next_chatter = i + CAST_CHATTER_FRAMES
                 std.sys.Stdio.write_out("[scene] done ${scene_defs[scene_cur].name} (time cap)\n") catch { _ => () }
             }
-            if scene_active && !brb_mode && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 && scene_defs.len() > 0u64 && i >= scene_next_at && i >= event_hold_until {
+            if scene_active && !awaiting && !reply_playing && !mixer.is_speaking() && pending_events.len() == 0u64 && scene_defs.len() > 0u64 && i >= scene_next_at && i >= event_hold_until {
                 if scene_beat_ix >= scene_defs[scene_cur].beats.len() {
                     scene_active = false
                     scene_paused = false
@@ -3807,7 +3809,9 @@ pub fn run_live(
             // presentation is running, stop idle chatter and show an away caption.
             // Never while the owner's face is on camera — he is right there on screen.
             let cam_face_on = cam_on && !sh_cam.is_none()
-            let away_now = !presenting && intro_stage >= 3u64 && !cam_face_on && owner_is_away(i, last_owner_at, AWAY_AFTER_FRAMES)
+            // While the BRB board is on, the cast deliberately keeps the room alive —
+            // the away guard must not silence it.
+            let away_now = !brb_mode && !presenting && intro_stage >= 3u64 && !cam_face_on && owner_is_away(i, last_owner_at, AWAY_AFTER_FRAMES)
             if away_now && !away_mode {
                 away_mode = true
                 if scene_active && !scene_paused {
@@ -3875,7 +3879,7 @@ pub fn run_live(
             // Flash 1214 inference on Nebius): every ~25 s of open room he comes in
             // with a short, matched commentary line about what the room is discussing
             // right now — processed from the live transcript, always ready to drop in.
-            if !brb_mode && !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= bishop_next_at && intro_stage >= 3u64 && video_pending_caption.len() == 0u64 && !(winamp_playing && !winamp_paused) && character_ix != 5u64 && !in_green_room(green_room.clone(), "BISHOP".clone()) {
+            if !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= bishop_next_at && intro_stage >= 3u64 && video_pending_caption.len() == 0u64 && !(winamp_playing && !winamp_paused) && character_ix != 5u64 && !in_green_room(green_room.clone(), "BISHOP".clone()) {
                 bishop_next_at = i + 750u64
                 next_chatter = i + CAST_CHATTER_FRAMES
                 character_ix = valid_packs[bishop_ix].character
@@ -3899,7 +3903,7 @@ pub fn run_live(
                 next_chatter = i + CAST_CHATTER_FRAMES
                 std.sys.Stdio.write_out("[host] BISHOP background commentary (DeepSeek oracle interjection)\n") catch { _ => () }
             }
-            if !brb_mode && !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && video_pending_caption.len() == 0u64 && !(winamp_playing && !winamp_paused) && !(blood_live.game.live_present() && i - video_last_at < 1800u64) {
+            if !away_mode && !presenting && !scene_active && pending_events.len() == 0u64 && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until && i >= next_chatter && intro_stage >= 3u64 && video_pending_caption.len() == 0u64 && !(winamp_playing && !winamp_paused) && !(blood_live.game.live_present() && i - video_last_at < 1800u64) {
                 // Writers' room rotation: every host gets the open mic in turn, picking up
                 // the thread from the last line instead of leaving ICEMAN blinking alone.
                 let chat_cast = [0u64, 1u64, 3u64, 5u64, 2u64]
@@ -4312,7 +4316,7 @@ pub fn run_live(
             //    "just us" mode. Nothing automatic starts in idle mode. Talking to the
             //    owner pauses a presentation and brings ICEMAN back; it resumes after
             //    the conversation goes quiet.
-            if present_paused && !brb_mode && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until {
+            if present_paused && !awaiting && !reply_playing && !mixer.is_speaking() && i >= hold_until {
                 present_paused = false
                 presenting = true
                 app.cohost = false
@@ -4365,7 +4369,7 @@ pub fn run_live(
                     std.sys.Stdio.write_out("[presentation] finished -> idle\n") catch { _ => () }
                 }
             }
-            if presenting && !brb_mode && !mixer.is_speaking() && !awaiting && i >= hold_until && !muse_speaking {
+            if presenting && !mixer.is_speaking() && !awaiting && i >= hold_until && !muse_speaking {
                 let ci = pitch_ix
                 let pc = clips_list[present_ix][ci].pcm.clone()
                 let pt = clips_list[present_ix][ci].text.clone()
@@ -4408,6 +4412,10 @@ pub fn run_live(
                 video_turn_active = false
                 video_turn_replied = false
                 std.sys.write_text("/tmp/blood-live-video-hold", "0") catch { _ => () }
+            }
+            // Keep the worker's BRB context file in sync (every 15 frames, cheap).
+            if (i % 15u64) == 0u64 {
+                std.sys.write_text("/tmp/blood-live-brb-mode", if brb_mode { "1" } else { "0" }) catch { _ => () }
             }
             // 4. render one frame. Mix this frame's speech first so the mouth follows
             //    the audio being spoken right now (not the previous frame).

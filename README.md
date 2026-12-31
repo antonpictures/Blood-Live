@@ -227,7 +227,7 @@ The station is written in a language called **Blood**. It is also the right meta
 
 **Next — 0 to 3 months**
 - Validate scene thoughts live and watch them appear on the station page during the show.
-- **Visibility-safe mode:** the away guard is built (3 minutes without owner speech pauses idle chatter and shows "George stepped away — back soon."); next is the music-free isolation test to find what triggers platform visibility limits, and an auto-pause option.
+- **Visibility-safe mode:** the away guard is built (3 minutes without owner speech pauses idle chatter and shows "George stepped away — back soon." — never while the owner's face is on camera); the BRB board now keeps the cast active and generative (all five keep talking, news, segments) while showing WILL BE RIGHT BACK, and the CAM/MIC switches stay visible on top of the board in the preview. Next is the music-free isolation test to find what triggers platform visibility limits.
 - Unified viewer chat and memory across TikTok + YouTube, with consent.
 - Real Meta Muse through the Meta Model API once billing is enabled (the bridge picks the key up without a restart), with the tab bridge as fallback.
 - Public HTTPS connector and Meta connector submission; sharper OpenAPI/MCP docs.
