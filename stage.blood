@@ -1213,33 +1213,33 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 v.row("castrow", ui.Box { w: .Fill, h: .Hug, gap: 12.0 * s.k, align: .Center, justify: .Center }) { mut v =>
                     // ICEMAN (2) — blinking on his resting frame only (an expression
                     // frame has its own eyes/mouth, so no neutral blink over it).
-                    let ic_act = s.active_host == 2u64
+                    let ic_act = s.active_host == 2u64 && s.speaking
                     let ic_blink = if ic_act { none_id } else { s.cast_iceman_blink }
                     let ic_mouth = if ic_act { s.mouth } else { none_id }
                     draw_cast_card(mut v, "i", "ICEMAN", ic_act, spk, s.cast_iceman, ic_blink, ic_mouth, none_id, 0.0f32, 0u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
                     // DARIO (0) — expression + mouth + crossfade while active.
-                    let da_act = s.active_host == 0u64
+                    let da_act = s.active_host == 0u64 && s.speaking
                     let da_blink = if da_act { none_id } else { s.cast_dario_blink }
                     let da_mouth = if da_act { s.mouth } else { none_id }
                     let da_fade = if da_act { s.cast_fade } else { none_id }
                     let da_alpha = if da_act { s.cast_fade_alpha } else { 0.0f32 }
                     draw_cast_card(mut v, "d", "DARIO", da_act, spk, s.cast_dario, da_blink, da_mouth, da_fade, da_alpha, 1u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
                     // SUSAN (3)
-                    let su_act = s.active_host == 3u64
+                    let su_act = s.active_host == 3u64 && s.speaking
                     let su_blink = if su_act { none_id } else { s.cast_susan_blink }
                     let su_mouth = if su_act { s.mouth } else { none_id }
                     let su_fade = if su_act { s.cast_fade } else { none_id }
                     let su_alpha = if su_act { s.cast_fade_alpha } else { 0.0f32 }
                     draw_cast_card(mut v, "s", "SUSAN", su_act, spk, s.cast_susan, su_blink, su_mouth, su_fade, su_alpha, 2u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
                     // BENJI (1)
-                    let be_act = s.active_host == 1u64
+                    let be_act = s.active_host == 1u64 && s.speaking
                     let be_blink = if be_act { none_id } else { s.cast_benji_blink }
                     let be_mouth = if be_act { s.mouth } else { none_id }
                     let be_fade = if be_act { s.cast_fade } else { none_id }
                     let be_alpha = if be_act { s.cast_fade_alpha } else { 0.0f32 }
                     draw_cast_card(mut v, "b", "BENJI", be_act, spk, s.cast_benji, be_blink, be_mouth, be_fade, be_alpha, 3u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
                     // BISHOP (5) — like ICEMAN: blink on the resting frame only.
-                    let bi_act = s.active_host == 5u64
+                    let bi_act = s.active_host == 5u64 && s.speaking
                     let bi_blink = if bi_act { none_id } else { s.cast_bishop_blink }
                     let bi_mouth = if bi_act { s.mouth } else { none_id }
                     draw_cast_card(mut v, "p", "BISHOP", bi_act, spk, s.cast_bishop, bi_blink, bi_mouth, none_id, 0.0f32, 4u64, t, s.k, cw, chh, ow, oh, bar_ok, dim_bar, s.wave_level)
