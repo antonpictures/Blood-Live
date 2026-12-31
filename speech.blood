@@ -134,5 +134,14 @@ pub fn pcm_for_show(show_name: str, text: str, path: str, voice: str) -> Vec<i16
         let pcm2 = kokoro_pcm(text, "/tmp/blood-live-kokoro.txt", path, kv)
         if pcm2.len() > 0u64 { return pcm2 }
     }
+    // Never fall back to the robotic macOS `say` voice (Stephen Hawking) for a
+    // clone-voice host: if the clone engine times out, use a realistic Kokoro
+    // voice for that character instead.
+    if profile.len() > 0u64 {
+        let low = std.text.lower(show_name)
+        let kfb = if std.text.contains(low, "bishop") { "bm_lewis" } else if std.text.contains(low, "iceman") { "bm_george" } else if std.text.contains(low, "benji") { "am_puck" } else { "am_fenrir" }
+        let pcm3 = kokoro_pcm(text, "/tmp/blood-live-kokoro.txt", path, kfb)
+        if pcm3.len() > 0u64 { return pcm3 }
+    }
     say_pcm(text, path, voice)
 }
