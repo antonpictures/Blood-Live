@@ -29,6 +29,7 @@ try:
             txt = m.get('result', {}).get('result', {}).get('value', '') or ''
             break
     ws.close()
-    sys.exit(0 if len(txt) > 150 else 1)
+    ready = ('Help Center' in txt or 'Studio view' in txt or '3 valid go-LIVE days' in txt) and len(txt) > 300
+    sys.exit(0 if ready else 1)
 except Exception:
     sys.exit(1)

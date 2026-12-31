@@ -55,12 +55,49 @@ def enumerate_windows():
     if Q is None:
         return []
     try:
-        ws = Q.CGWindowListCopyWindowInfo(
+        # On-screen windows (the normal list) PLUS, for any app with no on-screen
+        # window, its largest off-screen window (TikTok LIVE Studio is kept hidden
+        # in the dock; its main window must stay selectable/shareable). This keeps
+        # the list short instead of listing every invisible helper window.
+        on_ws = Q.CGWindowListCopyWindowInfo(
             Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements,
+            Q.kCGNullWindowID,
+        )
+        all_ws = Q.CGWindowListCopyWindowInfo(
+            Q.kCGWindowListOptionAll | Q.kCGWindowListExcludeDesktopElements,
             Q.kCGNullWindowID,
         )
     except Exception:
         return []
+    on_ids = set()
+    for w in on_ws:
+        try:
+            on_ids.add(int(w.get("kCGWindowNumber", 0)))
+        except Exception:
+            pass
+    on_owners = {str(w.get("kCGWindowOwnerName", "")).strip() for w in on_ws if int(w.get("kCGWindowNumber", 0)) in on_ids and int(w.get("kCGWindowLayer", 0)) == 0}
+    off_best = {}
+    for w in all_ws:
+        try:
+            wid = int(w.get("kCGWindowNumber", 0))
+        except Exception:
+            continue
+        if wid in on_ids or wid <= 0:
+            continue
+        owner = str(w.get("kCGWindowOwnerName", "")).strip()
+        if not owner or owner in SKIP_OWNERS or owner in on_owners:
+            continue
+        if int(w.get("kCGWindowLayer", 0)) != 0:
+            continue
+        b = w.get("kCGWindowBounds") or {}
+        ww, hh = int(b.get("Width", 0)), int(b.get("Height", 0))
+        if ww < 600 or hh < 400:
+            continue
+        area = ww * hh
+        if owner not in off_best or area > off_best[owner][0]:
+            off_best[owner] = (area, wid)
+    keep_off = {v[1] for v in off_best.values()}
+    ws = [w for w in all_ws if int(w.get("kCGWindowNumber", 0)) in on_ids or int(w.get("kCGWindowNumber", 0)) in keep_off]
     out = []
     for w in ws:
         if int(w.get("kCGWindowLayer", 0)) != 0:

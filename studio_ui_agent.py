@@ -31,6 +31,8 @@ LOG = Path('/tmp/blood-live-studio-ui.log')
 PROBE = r"""
 (() => {
   const t = document.body.innerText || '';
+  const dlg = [...document.querySelectorAll('[role=dialog],[aria-modal=true],.semi-modal,.ant-modal,.tiktok-modal')];
+  const dlgTxt = dlg.map(e => e.innerText || '').join(' ');
   const btns = [...document.querySelectorAll('button,[role=button],div[aria-label]')];
   const txt = (e) => (e.innerText || '').trim();
   const has = (s) => btns.some(b => txt(b) === s);
@@ -43,7 +45,7 @@ PROBE = r"""
     live_modal: /You're on LIVE now|already on LIVE/i.test(t),
     continue_live: has('Continue LIVE'),
     end_live: has('End LIVE'),
-    what_new: /What's new/i.test(t),
+    what_new: /What's new/i.test(dlgTxt),
     cohost: /Suggested creators|Quick invites/i.test(t),
     has_close: !!closeBtn,
     dialogs: document.querySelectorAll('[role=dialog]').length
@@ -66,9 +68,14 @@ DISMISS = r"""
       if (r.width > 0 && r.height > 0) { b.click(); out.push('close'); }
     }
   }
-  for (const k of ['Escape', 'Esc']) {
-    document.dispatchEvent(new KeyboardEvent('keydown', {key: k, keyCode: 27, which: 27, bubbles: true}));
-    document.dispatchEvent(new KeyboardEvent('keyup', {key: k, keyCode: 27, which: 27, bubbles: true}));
+  // Only press Escape when a real modal dialog is open: a global Escape cancels
+  // the Go-LIVE setup route and leaves the Studio main window blank.
+  const modalOpen = document.querySelectorAll('[role=dialog],[aria-modal=true],.semi-modal,.ant-modal,.tiktok-modal').length > 0;
+  if (modalOpen) {
+    for (const k of ['Escape', 'Esc']) {
+      document.dispatchEvent(new KeyboardEvent('keydown', {key: k, keyCode: 27, which: 27, bubbles: true}));
+      document.dispatchEvent(new KeyboardEvent('keyup', {key: k, keyCode: 27, which: 27, bubbles: true}));
+    }
   }
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   return JSON.stringify({actions: out});

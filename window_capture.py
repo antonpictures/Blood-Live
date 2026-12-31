@@ -190,8 +190,10 @@ def cg_window_id(Q, app):
     """
     pref = _preferred_wid()
     try:
+        # Include hidden/offscreen windows (OptionAll): TikTok LIVE Studio is hidden
+        # in the dock during the show but its window must stay capturable.
         ws = Q.CGWindowListCopyWindowInfo(
-            Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements,
+            Q.kCGWindowListOptionAll | Q.kCGWindowListExcludeDesktopElements,
             Q.kCGNullWindowID)
     except Exception:
         return None

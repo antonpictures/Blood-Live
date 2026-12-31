@@ -330,7 +330,14 @@ for i in {1..90}; do
   fi
   sleep 1
 done
-if [[ $STUDIO_READY -eq 1 ]]; then echo "› Studio UI ready."; else echo "› Warning: Studio UI still blank — continuing anyway."; fi
+if [[ $STUDIO_READY -eq 1 ]]; then
+  echo "› Studio UI ready."
+  # Let the lobby finish loading its camera/source widgets before clicking Go LIVE:
+  # clicking during the first paint can leave the Go-LIVE setup view blank.
+  sleep 6
+else
+  echo "› Warning: Studio UI still blank — continuing anyway."
+fi
 
 # Studio UI agent: dismisses "You're on LIVE now", What's new and promo cards.
 # Escape / close X only — it never presses Continue LIVE, End LIVE or Go Live.

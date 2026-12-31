@@ -45,6 +45,19 @@ class CDP:
     def ev(self, expr):
         r = self.send('Runtime.evaluate', {'expression': expr, 'returnByValue': True})
         return (r.get('result', {}) or {}).get('value', '')
+    def reload(self):
+        try:
+            self.ws.send(json.dumps({'id': 9999, 'method': 'Page.reload'}))
+        except Exception:
+            pass
+    def has_button(self, text):
+        """True when a visible button with this exact text exists."""
+        r = self.ev("""(function(){var bs=Array.from(document.querySelectorAll('button'));
+          for(var i=0;i<bs.length;i++){var e=bs[i];
+            if((e.innerText||'').trim()===%s){var r=e.getBoundingClientRect();
+              if(r.width>0&&r.height>0&&!e.disabled) return 'yes';}}
+          return '';})()""" % json.dumps(text))
+        return r == 'yes'
     def js_click(self, text):
         """Dispatch a real DOM click on the visible button with this exact text."""
         r = self.ev("""(function(){var bs=Array.from(document.querySelectorAll('button'));
@@ -83,10 +96,16 @@ def dismiss_restart_modal():
     return False
 
 def main():
-    deadline = time.time() + 90
+    deadline = time.time() + 150
     c = None
     last_click = 0.0
     last_note = 0.0
+    # The lobby "Go LIVE" button appears before the app is fully hydrated; clicking
+    # it too early wedges the setup route on a blank screen. Require the button to
+    # stay visible for 12 consecutive seconds before the first click.
+    seen_since = 0.0
+    blank_since = 0.0
+    last_reload = 0.0
     while time.time() < deadline:
         if blood_running():
             print('auto_go_live: Blood Live started', flush=True)
@@ -107,9 +126,30 @@ def main():
         try:
             # keep one connection; reconnect every iteration is fine (short-lived)
             c = CDP(main['webSocketDebuggerUrl'])
-            if time.time() - last_click > 3.0:
+            txt = c.ev("document.body.innerText||''")
+            if len(txt.strip()) < 120:
+                if blank_since == 0.0:
+                    blank_since = time.time()
+                if time.time() - blank_since > 6.0 and time.time() - last_reload > 15.0:
+                    c.reload()
+                    last_reload = time.time()
+                    blank_since = 0.0
+                    print('auto_go_live: Studio main window blank — reloaded it', flush=True)
+                    time.sleep(4.0)
+                    c.close()
+                    continue
+            else:
+                blank_since = 0.0
+            has_go = c.has_button('Go LIVE')
+            if has_go:
+                if seen_since == 0.0:
+                    seen_since = time.time()
+            else:
+                seen_since = 0.0
+            if has_go and time.time() - seen_since >= 12.0 and time.time() - last_click > 3.0:
                 if c.js_click('Go LIVE'):
                     last_click = time.time()
+                    seen_since = 0.0
                     print('auto_go_live: clicked Go LIVE', flush=True)
                 elif time.time() - last_note > 12.0:
                     last_note = time.time()
