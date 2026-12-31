@@ -272,7 +272,7 @@ pub fn event_turn(kind: u64, display: str, handle: str, text: str, count: u64, p
     }
     if kind == 14u64 {
         let said = neutralize_fence(clean_comment(text))
-        return "A real human caller just joined the live show through the TikTok Multi-guest line and said: \"${said}\"\nYou are speaking to them live on air. Answer them directly like a warm, quick, confident radio host in your own character — acknowledge what they actually said, ask one natural follow-up if it fits, and keep it to 1 or 2 short spoken sentences, at most 28 words. Do not talk over them, do not pitch unless they ask, no emoji, no markdown."
+        return "A real human caller / co-host on the live show just said: \"${said}\"\nYou are speaking to them live on air. Answer them directly like a warm, quick, confident radio host in your own character — acknowledge what they actually said, ask one natural follow-up if it fits, and keep it to 1 or 2 short spoken sentences, at most 28 words. IMPORTANT LANGUAGE RULE: if the caller is Spanish-speaking (Speak/answer in SPANISH — español — in simple, warm Spanish; for Shira/Cira always answer in Spanish), otherwise mirror their language. Do not talk over them, do not pitch unless they ask, no emoji, no markdown."
     }
     if kind == 13u64 {
         let ctx_raw = neutralize_fence(std.text.replace(text, "\n", " "))
