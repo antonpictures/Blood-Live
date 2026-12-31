@@ -2270,6 +2270,7 @@ pub fn run_live(
         let ability_paging = false
         let hold_until: u64 = 0u64
         let awaiting = false
+        let awaiting_frames: u64 = 0u64
         let awaiting_kind: u64 = EV_COMMENT
         let reply_playing = false
         let agent_speaking_flag = false
@@ -2827,6 +2828,7 @@ pub fn run_live(
             }
             if reply_playing && !mixer.is_speaking() {
                 reply_playing = false
+                app.caption = ""
                 hold_until = i + HOLD_FRAMES
                 if scene_active {
                     scene_next_at = i + scene_gap_frames
@@ -3172,6 +3174,10 @@ pub fn run_live(
                             intro_music_pos = 0u64
                             cap_chunks = []
                             cap_total = 0u64
+                            // "stop the music" also stops the Winamp player (not just the music bed).
+                            winamp_playing = false
+                            winamp_paused = false
+                            winamp_pos = 0u64
                             app.caption = "MUSIC STOPPED"
                             std.sys.Stdio.write_out("[music] stopped\n") catch { _ => () }
                         } else if music_tracks.len() > 0u64 {
@@ -4313,6 +4319,22 @@ pub fn run_live(
                 let pline = "[pitch] ${pt}\n"
                 std.sys.Stdio.write_out(pline) catch { _ => () }
                 add_transcript(session, speaker_name(character_ix), pt.clone())
+            }
+            // Self-recovery watchdog: a turn that never comes back (slow/failed model or
+            // voice, a dropped event) must never leave the cast frozen. If awaiting has
+            // been true too long with no speech, drop the turn and let the room move on.
+            if awaiting && !reply_playing && !mixer.is_speaking() {
+                awaiting_frames += 1u64
+                if awaiting_frames >= 1200u64 {
+                    awaiting = false
+                    awaiting_frames = 0u64
+                    preempt_owner = false
+                    hold_until = i
+                    app.caption = ""
+                    std.sys.Stdio.write_out("[watchdog] turn took too long — room unfrozen, agents resume\n") catch { _ => () }
+                }
+            } else if !awaiting {
+                awaiting_frames = 0u64
             }
             // Release the video once the video-comment turn is finished (or after a timeout
             // if it was preempted), so the watch-party resumes by itself.
