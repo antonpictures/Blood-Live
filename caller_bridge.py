@@ -26,6 +26,10 @@ STREAM = '/tmp/blood-live-caller-stream.raw'
 BH_CHUNK = '/tmp/blood-live-caller-bh-chunk.pcm'
 BH_STREAM = '/tmp/blood-live-caller-bh-stream.raw'
 BH_FLAG = '/tmp/blood-live-bh-caller-on'
+# WhatsApp calls are PRIVATE by default: only captured when the operator opts in
+# (`touch /tmp/blood-live-wa-tap-on`) — otherwise a phone call would be captioned
+# and answered on the live stream. TikTok co-host tap is always on.
+WA_FLAG = '/tmp/blood-live-wa-tap-on'
 
 SOURCES = {
     'tiktok': {
@@ -179,6 +183,17 @@ def main():
             if time.time() - last_scan >= 1.0:
                 last_scan = time.time()
                 for name, src in SOURCES.items():
+                    if name == 'whatsapp' and not os.path.exists(WA_FLAG):
+                        child = children.get(name)
+                        if child is not None:
+                            try:
+                                child.terminate()
+                            except Exception:
+                                pass
+                            children[name] = None
+                            last_pid[name] = None
+                            log('whatsapp tap off (private call — touch /tmp/blood-live-wa-tap-on to share)')
+                        continue
                     pid = pid_for(name)
                     child = children.get(name)
                     if pid is None:
@@ -217,7 +232,7 @@ def main():
                         log(f'{name} tap start pid={pid} tap={c.pid}')
 
             tchunk = read_chunk(SOURCES['tiktok']['chunk'])
-            wchunk = read_chunk(SOURCES['whatsapp']['chunk'])
+            wchunk = read_chunk(SOURCES['whatsapp']['chunk']) if os.path.exists(WA_FLAG) else b''
             bh_on = os.path.exists(BH_FLAG)
             bchunk = read_chunk(BH_CHUNK) if bh_on else b''
             pt = peak_of(tchunk)
