@@ -167,14 +167,41 @@ def cg_load():
         return None
 
 
+PANEL_WID_F = Path('/tmp/blood-live-panel-wid.txt')
+
+
+def _preferred_wid():
+    try:
+        v = int(PANEL_WID_F.read_text().strip())
+        if v > 0:
+            return v
+    except Exception:
+        pass
+    return 0
+
+
 def cg_window_id(Q, app):
-    """CGWindowID of `app`'s biggest real on-screen window (front window's tab)."""
+    """CGWindowID of the panel's chosen window.
+
+    Prefers the exact CGWindowID recorded by panel_sources.py (so two Chrome
+    windows are distinguishable); falls back to the app's biggest on-screen
+    window when that window no longer exists.
+    """
+    pref = _preferred_wid()
     try:
         ws = Q.CGWindowListCopyWindowInfo(
             Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements,
             Q.kCGNullWindowID)
     except Exception:
         return None
+    # Exact match first.
+    if pref:
+        for w in ws:
+            if int(w.get('kCGWindowNumber', 0)) == pref:
+                if int(w.get('kCGWindowLayer', 0)) == 0:
+                    b = w.get('kCGWindowBounds') or {}
+                    if int(b.get('Width', 0)) >= 160 and int(b.get('Height', 0)) >= 120:
+                        return pref
     best = None
     for w in ws:
         if str(w.get('kCGWindowOwnerName', '')) != app:
@@ -262,6 +289,36 @@ def _share_watcher(stop):
         except Exception as e:
             log(f'[share] error {type(e).__name__}: {str(e)[:80]}')
         time.sleep(0.25)
+
+PANEL_CMD_F = Path('/tmp/blood-live-panel-cmd')
+
+
+def _panel_cmd_watcher(stop):
+    """Consume panel next/prev/set commands (written by Blood Live's ◀/▶ clicks)
+    and forward them to panel_sources.py, which updates game_window.txt + wid file.
+    window_capture re-resolves the window within ~1s."""
+    last = None
+    while not stop.get('v'):
+        try:
+            if PANEL_CMD_F.exists():
+                mt = PANEL_CMD_F.stat().st_mtime_ns
+                if mt != last:
+                    last = mt
+                    raw = PANEL_CMD_F.read_text().strip()
+                    if raw in ("next", "prev"):
+                        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / 'panel_sources.py'), raw],
+                                       capture_output=True, timeout=8)
+                    elif raw.startswith("set "):
+                        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / 'panel_sources.py'), 'set', raw[4:].strip()],
+                                       capture_output=True, timeout=8)
+                    try:
+                        PANEL_CMD_F.unlink()
+                    except Exception:
+                        pass
+        except Exception as e:
+            log(f'[panel] cmd watcher error {type(e).__name__}: {str(e)[:80]}')
+        time.sleep(0.25)
+
 
 def log(msg):
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
@@ -396,6 +453,7 @@ def main():
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
     threading.Thread(target=_share_watcher, args=(stop,), daemon=True).start()
+    threading.Thread(target=_panel_cmd_watcher, args=(stop,), daemon=True).start()
 
     if engine == 'cg':
         # Quartz window-image capture: one exact window's surface, at panel size.

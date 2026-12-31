@@ -366,6 +366,10 @@ sleep 0.2
 nohup "$PY" -u "$PROJ/poe_watch.py" >> /tmp/blood-live-poe.log 2>&1 &
 echo "› PoE2 watcher started (Client.txt -> /tmp/blood-live-game.txt)."
 
+# Panel source list (◀/▶ cycling): enumerate open windows, pick TikTok LIVE Studio
+# (or Chrome) as the default, write game_window.txt + wid + name files.
+"$PY" -u "$PROJ/panel_sources.py" init >/dev/null 2>&1 || true
+
 # Window capture: whatever game_window.txt names goes into the 16:9 stage panel.
 if [ -s "$PROJ/game_window.txt" ]; then
   if [ ! -x "$PROJ/bin/screencap" ] && [ -f "$PROJ/screencap.swift" ]; then

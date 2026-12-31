@@ -58,6 +58,8 @@ pub struct OnAir {
     pub game_note: str = ""
     /// A live window capture is driving the game panel (bypasses the co-host layout).
     pub game_live: bool = false
+    /// Label of the window currently shared in the panel ("TikTok LIVE Studio · 1/5"), shown in the preview."""
+    pub panel_label: str = ""
     /// The pill is a patch/install progress note rather than a gameplay note.
     pub game_patch: bool = false
     /// Networks actually live right now (used by station status, not drawn on video).
@@ -1109,7 +1111,34 @@ pub fn draw_stage(s: OnAir, mut v: ui.View<Msg>) {
                 } else if show_game {
                     // Full content width (1080 - 2*64 pad) at the source's 800:520 ratio:
                     // 952 x 619 — the gameplay reads big on a phone.
-                    v.image("game", ui.Size { w: 1020.0 * s.k, h: 663.0 * s.k }, s.game)
+                    v.stack("gamewrap", ui.Box { w: .Fixed { pt: 1020.0 * s.k }, h: .Fixed { pt: 663.0 * s.k }, align: .Center, justify: .Center }) { mut v =>
+                        v.image("game", ui.Size { w: 1020.0 * s.k, h: 663.0 * s.k }, s.game)
+                        if s.show_ui {
+                            let nav = v.style(ui.Style {
+                                bg: .Some(col(0u8, 0u8, 0u8))
+                                radius: 999.0
+                                pad: ui.Insets.xy(16.0 * s.k, 10.0 * s.k)
+                                font: ui.Font.sized(44.0 * s.k, ui.FACE_BOLD)
+                                color: .Some(gold)
+                            })
+                            v.row("panelnav", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, align: .Center, pad: ui.Insets.xy(12.0 * s.k, 0.0) }) { mut v =>
+                                v.text("panel_prev", "◀", nav)
+                                v.text("panel_next", "▶", nav)
+                            }
+                            if s.panel_label.len() > 0u64 {
+                                let pill = v.style(ui.Style {
+                                    bg: .Some(col(0u8, 0u8, 0u8))
+                                    radius: 999.0
+                                    pad: ui.Insets.xy(12.0 * s.k, 6.0 * s.k)
+                                    font: ui.Font.sized(22.0 * s.k, ui.FACE_BOLD)
+                                    color: .Some(soft)
+                                })
+                                v.col("panellabelwrap", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Center }) { mut v =>
+                                    v.text("panellabel", s.panel_label, pill)
+                                }
+                            }
+                        }
+                    }
                 }
                 // Yellow call-to-action on a solid black plate sits directly under the game
                 // panel so TikTok's bottom chat/title overlay never covers it on a phone.

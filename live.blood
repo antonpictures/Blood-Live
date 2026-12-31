@@ -4621,6 +4621,7 @@ pub fn run_live(
                 app.k = 0.375
                 app.cam_on = cam_on
                 app.mic_on = mic_on
+                app.panel_label = app.panel_label
                 app.cam_zoom = cam_zoom
                 app.cam_ox = cam_ox
                 app.cam_oy = cam_oy
@@ -4635,6 +4636,8 @@ pub fn run_live(
                 app.show_ui = true
                 app.character = character_ix
                 app.cohost = !presenting && !app.game_on
+                let panel_lbl_raw = try { std.sys.Fs.read_text("/tmp/blood-live-panel-name.txt")? } catch { _ => "" }
+                app.panel_label = panel_lbl_raw.trim()
                 let pv_faces = if character_ix == 2u64 { pv_faces_i } else if character_ix == 1u64 { pv_faces_d } else if character_ix == 3u64 { pv_faces_s } else if character_ix == 5u64 { pv_faces_b } else { pv_faces_g }
                 app.face = blood_live.stage.face_at(pv_faces, current_face)
                 app.mouth = if character_ix == 2u64 {
@@ -4690,7 +4693,30 @@ pub fn run_live(
                         // starts a possible camera drag (a click cycles the face on release).
                         let cx: f32 = ev.a.to_f32() / 16.0
                         let cy: f32 = ev.b.to_f32() / 16.0
-                        if cy > 330.0 && cy < 455.0 && cx > 5.0 && cx < 400.0 {
+                        // Panel ◀/▶ arrows (preview only): rotate the shared window source.
+                        let prev_id = ui.Id.root().child("rootstack").child("stage").child("center").child("gamewrap").child("panelnav").child("panel_prev")
+                        let next_id = ui.Id.root().child("rootstack").child("stage").child("center").child("gamewrap").child("panelnav").child("panel_next")
+                        let prev_rect_opt = wp.rect_of(prev_id)
+                        let next_rect_opt = wp.rect_of(next_id)
+                        let panel_arrow_hit: u64 = 0u64
+                        if prev_rect_opt is .Some(pr) {
+                            if cx >= pr.x / 0.375f32 && cx <= (pr.x + pr.w) / 0.375f32 && cy >= pr.y / 0.375f32 && cy <= (pr.y + pr.h) / 0.375f32 {
+                                panel_arrow_hit = 1u64
+                            }
+                        }
+                        if panel_arrow_hit == 0u64 && next_rect_opt is .Some(nr) {
+                            if cx >= nr.x / 0.375f32 && cx <= (nr.x + nr.w) / 0.375f32 && cy >= nr.y / 0.375f32 && cy <= (nr.y + nr.h) / 0.375f32 {
+                                panel_arrow_hit = 2u64
+                            }
+                        }
+                        if panel_arrow_hit > 0u64 && !brb_mode {
+                            let cmd_bytes: Vec<u8> = if panel_arrow_hit == 1u64 { [112u8, 114u8, 101u8, 118u8] } else { [110u8, 101u8, 120u8, 116u8] }
+                            std.sys.Fs.write("/tmp/blood-live-panel-cmd", cmd_bytes) catch { _ => () }
+                            let pline = if panel_arrow_hit == 1u64 { "[panel] prev requested\n" } else { "[panel] next requested\n" }
+                            std.sys.Stdio.write_out(pline) catch { _ => () }
+                            cam_press = false
+                            cam_dragging = false
+                        } else if cy > 330.0 && cy < 455.0 && cx > 5.0 && cx < 400.0 {
                             // Cast row click: pick that card and let that host talk next.
                             let rel: f32 = (cx - 7.875) / 78.75
                             let pick_i: i64 = rel.to_i64()
