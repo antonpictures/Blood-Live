@@ -1955,8 +1955,25 @@ fn save_cast_photo(frame: Vec<u8>, w: u64, h: u64) -> str needs { std.sys.Fs, st
     let entry = "${stamp} | ${png} | sha256 ${sha} | cast: ICEMAN, DARIO, SUSAN, BENJI, BISHOP\n"
     std.sys.write_text("photos/manifest.txt", "${old}${entry}") catch { _ => () }
     let m_old = try { std.sys.Fs.read_text("memory_notes.txt")? } catch { _ => "" }
-    let m_line = "On ${stamp} the whole cast — ICEMAN, DARIO, SUSAN, BENJI and BISHOP — stood together on the show and took the cast group photo; proof sha256 ${sha} (photos/cast_${stamp}.png). Remember it.\n"
-    std.sys.write_text("memory_notes.txt", "${m_old}${m_line}") catch { _ => () }
+    // Keep all non-photo memories, but only the LAST TWO cast group photos in the
+    // cast's memory — the fresh one plus the one before it, with love and care.
+    let keep: Vec<str> = []
+    let photo_lines: Vec<str> = []
+    for ln in m_old.split("\n") {
+        let lt = ln.trim()
+        if lt.len() == 0u64 { continue }
+        if std.text.contains(lt, "cast group photo") {
+            photo_lines.push(lt.clone())
+        } else {
+            keep.push(lt.clone())
+        }
+    }
+    if photo_lines.len() > 0u64 {
+        keep.push(photo_lines[photo_lines.len() - 1u64].clone())
+    }
+    let m_line = "On ${stamp} the whole cast — ICEMAN, DARIO, SUSAN, BENJI and BISHOP — stood together on the show and took the cast group photo; proof sha256 ${sha} (photos/cast_${stamp}.png). Remember it with love and care."
+    keep.push(m_line.clone())
+    std.sys.write_text("memory_notes.txt", "${std.text.join(keep, "\n")}\n") catch { _ => () }
     sha
 }
 
