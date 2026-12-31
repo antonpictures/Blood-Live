@@ -730,6 +730,14 @@ def sweep(once=False):
             except Exception:
                 actions = []
             log(f"cleaned: {st} -> {actions}")
+        # A leftover empty darwin modal overlay (z-index 9999, full-screen) blocks
+        # every click in Studio — the window looks alive but no button responds.
+        try:
+            healed = eval_js(ws, "(() => { const o=document.getElementById('darwin-modal-overlay'); if(!o) return 'none'; if(o.childElementCount===0 && !(o.innerText||'').trim()){ o.remove(); return 'removed'; } return 'kept'; })()", mid=12)
+            if healed == 'removed':
+                log('removed stale darwin-modal-overlay (window was click-dead)')
+        except Exception:
+            pass
         closed = close_live_modal_targets()
         # Auto co-host: if a Co-host panel asks for Quick invites, send it once.
         if os.environ.get('BLOOD_AUTO_COHOST', '1') != '0':
