@@ -1480,10 +1480,13 @@ fn worker(
                 } else {
                     ""
                 }
+                let cohost_ctx_raw = try { std.sys.Fs.read_text("cohost_names.txt")? } catch { _ => "" }
+                let cohost_ctx = cohost_ctx_raw.trim()
+                let cohost_block = if cohost_ctx.len() > 0u64 { "\n\nCO-HOSTS ON THE PANEL RIGHT NOW: ${cohost_ctx}" } else { "" }
                 let sys_ctx_final2 = if know.len() > 0u64 {
-                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}"
+                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}"
                 } else {
-                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}"
+                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}"
                 }
                 let show_model = blood_live.brain.model_for_show(show_name)
                 let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop_at(cfg.muse_drop_path.clone()))
