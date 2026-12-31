@@ -338,8 +338,10 @@ def manage_multiguest(main_ws=None):
 COHOST_JOIN = r"""
 (() => {
   const out = [];
+  const limit = 2;
   const btns = [...document.querySelectorAll('button,[role=button]')];
   for (const b of btns) {
+    if (out.length >= limit) break;
     const s = (b.innerText || '').trim();
     if (!/^Join$/i.test(s)) continue;
     const r = b.getBoundingClientRect();
@@ -385,7 +387,7 @@ COHOST_JOIN_STATE = r"""
 """
 
 
-def join_cohost(ws, loops=10):
+def join_cohost(ws, loops=6):
     """TikTok Studio join flow: Tools -> Co-host (main window), then in the
     Co-host popup window (popupMulti) click every visible Join button on
     creators who are co-hosting, scrolling for more. The main window's DOM
@@ -417,6 +419,8 @@ def join_cohost(ws, loops=10):
             if fresh:
                 joined += fresh
                 time.sleep(0.8)
+            if len(joined) >= 3:
+                break
             sc = eval_js(pws, COHOST_SCROLL, mid=82) or '{}'
             try:
                 more = json.loads(sc).get('scrolled', False)
@@ -604,9 +608,17 @@ def watch_events_for_button_requests():
                 continue
             text = line.split('|')[-1].strip()
             low = text.lower()
-            # Co-host JOIN flow: "join the cohost", "click join", "join him/them",
-            # "press join", "join on co-host" — opens Co-host and clicks every Join.
-            if re.search(r'\b(join|joins|joining)\b', low) and re.search(r'(co[\s-]?host|creator|them|him|her|guest|the join|button|click|press|host|list)', low):
+            if 'coding desk' in low or 'coding room' in low:
+                continue
+            if re.search(r"\b(cannot|can't|not able|doesn't work|does not work|stuck|why doesn't|cannot click)\b", low):
+                continue
+            # Co-host JOIN flow — explicit commands only (short and command-shaped):
+            #   "join", "join him", "join them", "join the co-host",
+            #   "click join", "press join", "tap join", "join join join"
+            is_join_cmd = bool(re.match(
+                r'^(ok(ay)?,?\s+)?(please\s+)?(join|joins|joining)\b',
+                low.strip())) or bool(re.search(r'\b(click|press|tap)\s+(the\s+)?join\b', low))
+            if is_join_cmd and len(low) <= 120:
                 log(f'voice join request: {text[:120]}')
                 tab = studio_tab()
                 if not tab:
