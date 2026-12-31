@@ -130,3 +130,15 @@ test "idle chatter keeps the thread and passes the mic in the writers' room" {
     assert t.contains("top their joke")
     assert !t.contains("wonder aloud about something genuine")
 }
+
+test "CIQ rule (Compliment, Introduction, Question) is in every host prompt" {
+    let p0 = blood_live.brain.system_prompt_for(0u64, "")
+    assert p0.contains("C.I.Q.")
+    assert p0.contains("Compliment")
+    assert p0.contains("Introduction")
+    assert p0.contains("Question")
+    let p5 = blood_live.brain.system_prompt_for(5u64, "")
+    assert p5.contains("C.I.Q.")
+    let o = blood_live.brain.owner_system_prompt(3u64)
+    assert o.contains("C.I.Q.")
+}
