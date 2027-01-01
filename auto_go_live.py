@@ -58,6 +58,31 @@ class CDP:
               if(r.width>0&&r.height>0&&!e.disabled) return 'yes';}}
           return '';})()""" % json.dumps(text))
         return r == 'yes'
+    def click_button(self, text):
+        """Trusted mouse click (CDP Input.dispatchMouseEvent) on the visible button
+        with this exact text. A synthetic JS MouseEvent can leave Studio's Go-LIVE
+        setup route blank; a trusted click renders the studio view properly."""
+        pos = self.ev("""(function(){var bs=Array.from(document.querySelectorAll('button'));
+          for(var i=0;i<bs.length;i++){var e=bs[i];
+            if((e.innerText||'').trim()===%s&&!e.disabled){var r=e.getBoundingClientRect();
+              if(r.width>0&&r.height>0) return JSON.stringify({x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)});}}
+          return '';})()""" % json.dumps(text))
+        if not pos:
+            return False
+        try:
+            pt = json.loads(pos)
+        except Exception:
+            return False
+        x, y = pt.get('x', 0), pt.get('y', 0)
+        if x <= 0 or y <= 0:
+            return False
+        for tp in ('mouseMoved', 'mousePressed', 'mouseReleased'):
+            try:
+                self.send('Input.dispatchMouseEvent', {'type': tp, 'x': x, 'y': y, 'button': 'left', 'clickCount': 1})
+            except Exception:
+                return False
+        return True
+
     def js_click(self, text):
         """Dispatch a real DOM click on the visible button with this exact text."""
         r = self.ev("""(function(){var bs=Array.from(document.querySelectorAll('button'));
@@ -147,10 +172,11 @@ def main():
             else:
                 seen_since = 0.0
             if has_go and time.time() - seen_since >= 12.0 and time.time() - last_click > 3.0:
-                if c.js_click('Go LIVE'):
+                clicked = c.click_button('Go LIVE')
+                if clicked:
                     last_click = time.time()
                     seen_since = 0.0
-                    print('auto_go_live: clicked Go LIVE', flush=True)
+                    print('auto_go_live: clicked Go LIVE (trusted mouse)', flush=True)
                 elif time.time() - last_note > 12.0:
                     last_note = time.time()
                     body = ''
