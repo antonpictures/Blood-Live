@@ -1404,6 +1404,9 @@ fn worker(
     cfg: blood_live.brain.BrainCfg,
 ) needs { http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, std.sys.Stdio } {
     defer std.sync.Shared.release_mutex<Session>(move session)
+    // SIFTA block clock: refresh the cached Bitcoin tip while the worker is idle
+    // (never on the frame loop). One free public block-explorer request per 10 min.
+    let last_block_refresh_ms: u64 = 0u64
     loop {
         let item = take_event(session)
         if item is .Some(c) {
@@ -1486,6 +1489,13 @@ fn worker(
                 } else {
                     ""
                 }
+                // SIFTA block-time memory: the chain tip right now, how to translate
+                // height into human time, and this host's own not-yet-faded memories
+                // (each stamped with the block height it happened in).
+                let sifta_id = host_code(ch)
+                let sifta_mem = blood_live.sifta.prompt_for(sifta_id.clone(), 10u64)
+                let sifta_preds_now = blood_live.sifta.predictions_for(sifta_id.clone(), blood_live.sifta.tip().height)
+                let sifta_ctx = if sifta_preds_now.len() > 0u64 { "${sifta_mem}${sifta_preds_now}" } else { sifta_mem }
                 let tline = blood_live.brain.local_time_line()
                 let time_ctx = if tline.len() > 0u64 {
                     "\n\nCURRENT LOCAL TIME (station time): ${tline}. Use the right time of day in greetings and answers (good morning / afternoon / evening); if asked what time it is, answer from this and never guess."
@@ -1509,9 +1519,9 @@ fn worker(
                     "\n\nWHAT IS ON THE SHARED PANEL RIGHT NOW (a local Mirage vision read of the shared window — a rough hint: big on-screen text and a scene label, NOT a full description): ${pvis_ctx}\nUse it only when it fits the conversation; comment on what is actually readable there, never invent details beyond it."
                 } else { "" }
                 let sys_ctx_final2 = if know.len() > 0u64 {
-                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}${brb_ctx}${panel_vision_block}"
+                    "${sys_ctx_final}\n\n${know}${roster_ctx}${people_ctx}${time_ctx}${sifta_ctx}${transcript_ctx}${cohost_block}${brb_ctx}${panel_vision_block}"
                 } else {
-                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${transcript_ctx}${cohost_block}${brb_ctx}${panel_vision_block}"
+                    "${sys_ctx_final}${roster_ctx}${people_ctx}${time_ctx}${sifta_ctx}${transcript_ctx}${cohost_block}${brb_ctx}${panel_vision_block}"
                 }
                 let show_model = blood_live.brain.model_for_show(show_name)
                 let muse_ctx = blood_live.brain.muse_drop_block(blood_live.brain.read_muse_drop_at(cfg.muse_drop_path.clone()))
@@ -1611,6 +1621,11 @@ fn worker(
             })
         } else {
             if session_closed(session) { break }
+            let block_now_ms = std.perf.now_ns() / 1_000_000u64
+            if block_now_ms > last_block_refresh_ms + 600000u64 {
+                last_block_refresh_ms = block_now_ms
+                let _ = blood_live.sifta.refresh_cache()
+            }
             let slept = try { std.tasks.sleep(std.time.millis(40))?; true } catch { _ => false }
             if !slept { break }
         }
@@ -2016,7 +2031,7 @@ pub fn run_live(
     voice: str,
     model: str,
     fifo_path: str,
-) -> u8 needs { ui.WindowHost, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, http.Client, blood_live.stream.Posix, std.sys.Env } fails { std.sys.IoError } {
+) -> u8 needs { ui.WindowHost, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, http.Client, blood_live.stream.Posix, std.sys.Env, std.sys.Random } fails { std.sys.IoError } {
     let sh = ui.Window.open(blood_live.stage.STAGE_W.to_f32(), blood_live.stage.STAGE_H.to_f32(), "S For Sale Stage", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
     if !sh.is_open() {
         std.sys.Stdio.write_out("live: window open failed\n")?
@@ -2865,6 +2880,14 @@ pub fn run_live(
                     continue
                 }
                 add_transcript(session, speaker_name(r.character), r.text.clone())
+                // SIFTA: the line just spoken becomes a block-stamped memory — the
+                // local experience/view rows, chained and sealed to the cached tip.
+                let sifta_kind = if r.kind == EV_OWNER { "owner".clone() } else if r.kind == EV_COMMENT { "comment".clone() } else if r.kind == EV_CAST { "cast".clone() } else if r.kind == EV_SCENE { "scene".clone() } else if r.kind == EV_MUSE { "muse".clone() } else if r.kind == EV_CHAT { "chat".clone() } else { "show".clone() }
+                let sifta_ok = blood_live.sifta.remember_reply(speaker_name(r.character), r.handle.clone(), r.comment.clone(), r.text.clone(), sifta_kind)
+                if sifta_ok {
+                    let sifta_log = "[sifta] ${speaker_name(r.character)} remembered at block ${blood_live.sifta.tip().height}\n"
+                    std.sys.Stdio.write_out(sifta_log) catch { _ => () }
+                }
                 if r.kind == EV_VIDEO { video_turn_replied = true }
                 app.caption = r.text.clone()
                 app.handle = r.handle.clone()

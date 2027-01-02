@@ -1,0 +1,375 @@
+namespace blood_live.sifta_tests
+
+fn make_view(entity: str, claim: str, scope: str, half_life: u64, w: u64, h: u64) -> blood_live.sifta.View {
+    blood_live.sifta.View {
+        experience_id: "e1".clone(),
+        entity_id: entity.clone(),
+        role: "speaker".clone(),
+        way: "show".clone(),
+        view_text: "${entity}: a memory".clone(),
+        claim_kind: claim.clone(),
+        scope: scope.clone(),
+        recorded_height: h,
+        valid_from_height: h,
+        valid_to_height: 0u64,
+        weight0: w,
+        half_life_blocks: half_life,
+        last_reinforced_height: h,
+        verdict: "".clone(),
+    }
+}
+
+fn make_exp(id: str, h: u64, prev: str) -> blood_live.sifta.Experience {
+    blood_live.sifta.Experience {
+        experience_id: id.clone(),
+        height: h,
+        block_hash: "000000000000000000022c87da4c18254e1a791ed574dbdbe45151409b563802".clone(),
+        median_time_past: 1798904005u64,
+        summary: "BISHOP: a line".clone(),
+        receipt: "receipt".clone(),
+        prev_experience_hash: prev.clone(),
+        created_ms: 0u64,
+    }
+}
+
+fn lines_contain(lines: Vec<str>, needle: str) -> bool {
+    for ln in lines {
+        if ln.contains(needle.clone()) { return true }
+    }
+    false
+}
+
+test "sifta.clean strips separators and caps length" {
+    let c = blood_live.sifta.clean("hi|there\nyou\rrock", 40u64)
+    assert c == "hi there you rock"
+    let long = blood_live.sifta.clean("abcdefghijklmnop", 8u64)
+    assert long == "abcdefgh"
+}
+
+test "sifta block cache: remember dedupes by height, keeps ascending, tip is last" {
+    let a = blood_live.sifta.BlockRef { height: 100u64, hash: "aaa".clone(), median_time: 1000u64 }
+    let b = blood_live.sifta.BlockRef { height: 200u64, hash: "bbb".clone(), median_time: 2000u64 }
+    let c = blood_live.sifta.BlockRef { height: 200u64, hash: "ccc".clone(), median_time: 3000u64 }
+    let blocks = blood_live.sifta.remember_block([], a.clone())
+    assert blocks.len() == 1u64
+    blocks = blood_live.sifta.remember_block(blocks.clone(), b.clone())
+    assert blocks.len() == 2u64
+    assert blocks[1].height == 200u64
+    blocks = blood_live.sifta.remember_block(blocks.clone(), c.clone())
+    assert blocks.len() == 2u64
+    assert blocks[1].hash == "ccc"
+    let t = blood_live.sifta.latest_block(blocks.clone())
+    assert t.height == 200u64
+    assert t.hash == "ccc"
+    let got = blood_live.sifta.block_at(blocks.clone(), 100u64)
+    if got is .Some(found) { assert found.hash == "aaa" } else { assert false }
+    let missing = blood_live.sifta.block_at(blocks.clone(), 999u64)
+    assert missing.is_none()
+    let empty = blood_live.sifta.latest_block([])
+    assert empty.height == 0u64
+}
+
+test "sifta block line and cache roundtrip" {
+    let raw = "982787|000000000000000000022c87da4c18254e1a791ed574dbdbe45151409b563802|1798901703"
+    let parsed = blood_live.sifta.parse_block_line(raw.clone())
+    if parsed is .Some(b) {
+        assert b.height == 982787u64
+        assert b.median_time == 1798901703u64
+        assert blood_live.sifta.encode_block(b.clone()) == raw
+    } else { assert false }
+    assert blood_live.sifta.parse_block_line("0||0").is_none()
+    assert blood_live.sifta.parse_block_line("garbage").is_none()
+}
+
+test "sifta utc_stamp renders wall-clock courtesy time" {
+    assert blood_live.sifta.utc_stamp(1798904005u64) == "2027-01-02 15:33 UTC"
+    assert blood_live.sifta.utc_stamp(1798848000u64) == "2027-01-02 00:00 UTC"
+}
+
+test "sifta human_ago translates a height into human words" {
+    assert blood_live.sifta.human_ago(982787u64, 982787u64) == "this block (just now)"
+    assert blood_live.sifta.human_ago(982787u64, 982786u64) == "1 block ago (~10 min)"
+    assert blood_live.sifta.human_ago(982787u64, 982784u64) == "3 blocks ago (~30 min)"
+    assert blood_live.sifta.human_ago(982787u64, 982667u64) == "120 blocks ago (~20h)"
+    assert blood_live.sifta.human_ago(982787u64, 982587u64) == "~1 day ago (200 blocks)"
+    assert blood_live.sifta.human_ago(982787u64, 982800u64) == "in the future"
+}
+
+test "sifta effective_weight halves by block height with no decay job" {
+    let v = make_view("BISHOP", "observed", "broadcast", 144u64, 1000u64, 1000u64)
+    assert blood_live.sifta.effective_weight(v.clone(), 1000u64) == 1000u64
+    assert blood_live.sifta.effective_weight(v.clone(), 1144u64) == 500u64
+    assert blood_live.sifta.effective_weight(v.clone(), 1288u64) == 250u64
+    assert blood_live.sifta.effective_weight(v.clone(), 1000u64 + 144u64 * 20u64) == 0u64
+    let immortal = make_view("BISHOP", "observed", "broadcast", 0u64, 1000u64, 1000u64)
+    assert blood_live.sifta.effective_weight(immortal.clone(), 9999999u64) == 1000u64
+}
+
+test "sifta visibility: private stays private, self-myth stays its owner's, owner sees all" {
+    let priv_v = make_view("SUSAN", "observed", "private", 144u64, 1000u64, 1000u64)
+    assert blood_live.sifta.visible_to(priv_v.clone(), "SUSAN".clone())
+    assert !blood_live.sifta.visible_to(priv_v.clone(), "BENJI".clone())
+    assert blood_live.sifta.visible_to(priv_v.clone(), "IOAN".clone())
+    let myth = make_view("BENJI", "self_myth", "broadcast", 144u64, 1000u64, 1000u64)
+    assert blood_live.sifta.visible_to(myth.clone(), "BENJI".clone())
+    assert !blood_live.sifta.visible_to(myth.clone(), "SUSAN".clone())
+    assert blood_live.sifta.visible_to(myth.clone(), "IOAN".clone())
+    let onair = make_view("BISHOP", "observed", "broadcast", 1008u64, 3000u64, 1000u64)
+    assert blood_live.sifta.visible_to(onair.clone(), "SUSAN".clone())
+    assert blood_live.sifta.visible_to(onair.clone(), "BENJI".clone())
+}
+
+test "sifta chain hashes link experiences and verify_chain catches an edited summary" {
+    let e1 = make_exp("e1", 100u64, blood_live.sifta.GENESIS_HASH.clone())
+    let h1 = blood_live.sifta.experience_hash(e1.clone())
+    assert h1.len() == 64u64
+    let e2 = make_exp("e2", 101u64, h1.clone())
+    let chain: Vec<blood_live.sifta.Experience> = []
+    chain.push(e1.clone())
+    chain.push(e2.clone())
+    assert blood_live.sifta.verify_chain(chain.clone())
+    assert blood_live.sifta.chain_head(chain.clone()) == blood_live.sifta.experience_hash(e2.clone())
+    let edited = blood_live.sifta.Experience { experience_id: e1.experience_id.clone(), height: e1.height, block_hash: e1.block_hash.clone(), median_time_past: e1.median_time_past, summary: "BISHOP: rewritten".clone(), receipt: e1.receipt.clone(), prev_experience_hash: e1.prev_experience_hash.clone(), created_ms: e1.created_ms }
+    let broken: Vec<blood_live.sifta.Experience> = []
+    broken.push(edited.clone())
+    broken.push(e2.clone())
+    assert blood_live.sifta.experience_hash(edited.clone()) != h1
+    assert !blood_live.sifta.verify_chain(broken.clone())
+}
+
+test "sifta commitment hash is salted, block-bound and detects edits" {
+    let e = make_exp("e1", 100u64, blood_live.sifta.GENESIS_HASH.clone())
+    let canon = blood_live.sifta.canonical_experience(e.clone())
+    let salt_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".clone()
+    let salt_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".clone()
+    let bh = e.block_hash.clone()
+    let c1 = blood_live.sifta.commit_hash(salt_a.clone(), canon.clone(), bh.clone())
+    let c1_again = blood_live.sifta.commit_hash(salt_a.clone(), canon.clone(), bh.clone())
+    let c2 = blood_live.sifta.commit_hash(salt_b.clone(), canon.clone(), bh.clone())
+    let c3 = blood_live.sifta.commit_hash(salt_a.clone(), canon.clone(), "0000000000000000000000000000000000000000000000000000000000000001".clone())
+    assert c1.len() == 64u64
+    assert c1 == c1_again
+    assert c1 != c2
+    assert c1 != c3
+    let commit = blood_live.sifta.Commitment { experience_id: "e1".clone(), height: 100u64, block_hash: bh.clone(), salt: salt_a.clone(), commit_hash: c1.clone(), status: "local".clone() }
+    assert blood_live.sifta.verify_commitment(e.clone(), commit.clone())
+    let bad = blood_live.sifta.Commitment { experience_id: "e1".clone(), height: 100u64, block_hash: bh.clone(), salt: salt_b.clone(), commit_hash: c1.clone(), status: "local".clone() }
+    assert !blood_live.sifta.verify_commitment(e.clone(), bad.clone())
+}
+
+test "sifta encode/parse roundtrip for experience and view lines" {
+    let v = make_view("BISHOP", "observed", "broadcast", 1008u64, 3000u64, 982787u64)
+    let line = blood_live.sifta.encode_view(v.clone())
+    let back = blood_live.sifta.parse_view_line(line.clone())
+    if back is .Some(p) {
+        assert p.entity_id == "BISHOP"
+        assert p.claim_kind == "observed"
+        assert p.scope == "broadcast"
+        assert p.recorded_height == 982787u64
+        assert p.weight0 == 3000u64
+        assert p.half_life_blocks == 1008u64
+        assert p.last_reinforced_height == 982787u64
+    } else { assert false }
+    assert blood_live.sifta.parse_view_line("a|b").is_none()
+    let e = make_exp("e1", 982787u64, blood_live.sifta.GENESIS_HASH.clone())
+    let eline = blood_live.sifta.encode_experience(e.clone())
+    let eback = blood_live.sifta.parse_experience_line(eline.clone())
+    if eback is .Some(q) {
+        assert q.experience_id == "e1"
+        assert q.height == 982787u64
+        assert q.summary == e.summary
+    } else { assert false }
+    assert blood_live.sifta.parse_experience_line("too|short").is_none()
+    assert blood_live.sifta.parse_entity_line("nope").is_none()
+}
+
+test "sifta append_turn stamps height, chains prev hash, writes view and salted commitment (MemFs)" {
+    provide { std.sys.MemFs } {
+        let tip = blood_live.sifta.BlockRef { height: 982787u64, hash: "000000000000000000022c87da4c18254e1a791ed574dbdbe45151409b563802".clone(), median_time: 1798904005u64 }
+        let salt = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".clone()
+        let ok = blood_live.sifta.append_turn("BISHOP".clone(), "viewer1".clone(), "Hey Bishop".clone(), "Proof first, always.".clone(), "comment".clone(), tip.clone(), salt.clone(), 1798904005000u64)
+        assert ok
+        let exps = blood_live.sifta.load_experiences()
+        assert exps.len() == 1u64
+        assert exps[0].experience_id == "exp-982787-1"
+        assert exps[0].height == 982787u64
+        assert exps[0].block_hash == tip.hash
+        assert exps[0].prev_experience_hash == blood_live.sifta.GENESIS_HASH
+        assert exps[0].summary == "BISHOP: Proof first, always."
+        let views = blood_live.sifta.load_views()
+        assert views.len() == 1u64
+        assert views[0].entity_id == "BISHOP"
+        assert views[0].role == "speaker"
+        assert views[0].claim_kind == "observed"
+        assert views[0].scope == "broadcast"
+        assert views[0].weight0 == blood_live.sifta.BASE_WEIGHT
+        assert views[0].half_life_blocks == blood_live.sifta.BANTER_HALF_LIFE
+        assert views[0].recorded_height == 982787u64
+        let commits = blood_live.sifta.load_commitments()
+        assert commits.len() == 1u64
+        assert commits[0].status == "local"
+        assert blood_live.sifta.verify_commitment(exps[0].clone(), commits[0].clone())
+        assert blood_live.sifta.verify_chain(exps.clone())
+        // Benji promises something — salient, longer half-life, and chained to turn 1.
+        let ok2 = blood_live.sifta.append_turn("BENJI".clone(), "viewer2".clone(), "Benji?".clone(), "I promise I was eating at the board.".clone(), "comment".clone(), tip.clone(), salt.clone(), 1798904060000u64)
+        assert ok2
+        let exps2 = blood_live.sifta.load_experiences()
+        assert exps2.len() == 2u64
+        assert exps2[1].experience_id == "exp-982787-2"
+        assert exps2[1].prev_experience_hash == blood_live.sifta.experience_hash(exps2[0].clone())
+        assert blood_live.sifta.verify_chain(exps2.clone())
+        let views2 = blood_live.sifta.load_views()
+        assert views2.len() == 2u64
+        assert views2[1].entity_id == "BENJI"
+        assert views2[1].weight0 == blood_live.sifta.SALIENT_WEIGHT
+        assert views2[1].half_life_blocks == blood_live.sifta.SALIENT_HALF_LIFE
+        let ents = blood_live.sifta.load_entities()
+        let found: bool = false
+        for e in ents.clone() {
+            if e.entity_id == "BISHOP" && e.first_seen_height == 982787u64 { found = true }
+            if e.entity_id == "BENJI" && e.first_seen_height == 982787u64 { found = true }
+        }
+        assert found
+        // No block time → no invented height, nothing written.
+        let dead = blood_live.sifta.BlockRef { height: 0u64, hash: "".clone(), median_time: 0u64 }
+        let wrote = blood_live.sifta.append_turn("BISHOP".clone(), "".clone(), "".clone(), "Should not be stored.".clone(), "show".clone(), dead.clone(), salt.clone(), 1u64)
+        assert !wrote
+        assert blood_live.sifta.load_experiences().len() == 2u64
+    }
+}
+
+test "sifta recall drops faded banter, keeps salient memories, respects private and self_myth" {
+    provide { std.sys.MemFs } {
+        let tip = blood_live.sifta.BlockRef { height: 982000u64, hash: "000000000000000000022c87da4c18254e1a791ed574dbdbe45151409b563802".clone(), median_time: 1798904005u64 }
+        let salt = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".clone()
+        let ok1 = blood_live.sifta.append_turn("BISHOP".clone(), "".clone(), "".clone(), "Good morning, good morning.".clone(), "show".clone(), tip.clone(), salt.clone(), 1u64)
+        assert ok1
+        let tip2 = blood_live.sifta.BlockRef { height: 982010u64, hash: "000000000000000000022c87da4c18254e1a791ed574dbdbe45151409b563802".clone(), median_time: 1798904005u64 }
+        let ok2 = blood_live.sifta.append_turn("BENJI".clone(), "".clone(), "".clone(), "I promise I was eating at the board the whole time.".clone(), "show".clone(), tip2.clone(), salt.clone(), 2u64)
+        assert ok2
+        let exps = blood_live.sifta.load_experiences()
+        let views = blood_live.sifta.load_views()
+        // 3000 blocks later (20+ days): morning banter has evaporated, the promise still lives.
+        let later = blood_live.sifta.recall_lines(exps.clone(), views.clone(), "BISHOP".clone(), 985000u64, 10u64)
+        assert later.len() == 1u64
+        assert later[0].contains("promise")
+        assert later[0].contains("height 982010")
+        assert later[0].contains("SUSAN") == false
+        // At the time it happened both are vivid, newest first.
+        let then = blood_live.sifta.recall_lines(exps.clone(), views.clone(), "BISHOP".clone(), 982010u64, 10u64)
+        assert then.len() == 2u64
+        assert then[0].contains("promise")
+        // A private view owned by SUSAN is not legible to BISHOP.
+        let exps3 = blood_live.sifta.Experience { experience_id: "exp-982020-3".clone(), height: 982020u64, block_hash: tip.hash.clone(), median_time_past: 1798904005u64, summary: "SUSAN: secret thought".clone(), receipt: "r".clone(), prev_experience_hash: blood_live.sifta.chain_head(exps.clone()), created_ms: 3u64 }
+        let mut_exps = exps.clone()
+        mut_exps.push(exps3.clone())
+        let mut_views = views.clone()
+        mut_views.push(blood_live.sifta.View { experience_id: "exp-982020-3".clone(), entity_id: "SUSAN".clone(), role: "speaker".clone(), way: "show".clone(), view_text: "SUSAN: secret thought".clone(), claim_kind: "observed".clone(), scope: "private".clone(), recorded_height: 982020u64, valid_from_height: 982020u64, valid_to_height: 0u64, weight0: 100000u64, half_life_blocks: 1008u64, last_reinforced_height: 982020u64, verdict: "".clone() })
+        let for_bishop = blood_live.sifta.recall_lines(mut_exps.clone(), mut_views.clone(), "BISHOP".clone(), 982020u64, 10u64)
+        assert !lines_contain(for_bishop.clone(), "secret thought".clone())
+        let for_susan = blood_live.sifta.recall_lines(mut_exps.clone(), mut_views.clone(), "SUSAN".clone(), 982020u64, 10u64)
+        assert lines_contain(for_susan.clone(), "secret thought".clone())
+        let for_owner = blood_live.sifta.recall_lines(mut_exps.clone(), mut_views.clone(), "IOAN".clone(), 982020u64, 10u64)
+        assert lines_contain(for_owner.clone(), "secret thought".clone())
+        // Benji's self-myth is his alone; Susan never sees it, Benji recalls it tagged self_myth.
+        let mut_views2 = mut_views.clone()
+        mut_views2.push(blood_live.sifta.View { experience_id: "exp-982020-3".clone(), entity_id: "BENJI".clone(), role: "speaker".clone(), way: "show".clone(), view_text: "BENJI: I was eating at the board (my truth)".clone(), claim_kind: "self_myth".clone(), scope: "broadcast".clone(), recorded_height: 982020u64, valid_from_height: 982020u64, valid_to_height: 0u64, weight0: 100000u64, half_life_blocks: 1008u64, last_reinforced_height: 982020u64, verdict: "".clone() })
+        let susan_lines = blood_live.sifta.recall_lines(mut_exps.clone(), mut_views2.clone(), "SUSAN".clone(), 982020u64, 10u64)
+        assert !lines_contain(susan_lines.clone(), "my truth".clone())
+        let benji_lines = blood_live.sifta.recall_lines(mut_exps.clone(), mut_views2.clone(), "BENJI".clone(), 982020u64, 10u64)
+        assert lines_contain(benji_lines.clone(), "my truth".clone())
+        assert lines_contain(benji_lines.clone(), "self_myth".clone())
+    }
+}
+
+test "sifta prompt_for includes current block height and the host's stamped memories (MemFs)" {
+    provide { std.sys.MemFs } {
+        let tip = blood_live.sifta.BlockRef { height: 982787u64, hash: "000000000000000000022c87da4c18254e1a791ed574dbdbe45151409b563802".clone(), median_time: 1798904005u64 }
+        let cache: Vec<blood_live.sifta.BlockRef> = []
+        cache.push(tip.clone())
+        blood_live.sifta.save_block_cache(cache)
+        let salt = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".clone()
+        let ok = blood_live.sifta.append_turn("BISHOP".clone(), "".clone(), "".clone(), "Proof first, always.".clone(), "show".clone(), tip.clone(), salt.clone(), 1798904005000u64)
+        assert ok
+        let p = blood_live.sifta.prompt_for("BISHOP".clone(), 10u64)
+        assert p.contains("block height 982787")
+        assert p.contains("YOUR MEMORIES")
+        assert p.contains("BISHOP: Proof first, always.")
+        assert p.contains("proof ")
+        let p_susan = blood_live.sifta.prompt_for("SUSAN".clone(), 10u64)
+        assert p_susan.contains("block height 982787")
+        let p_ioan = blood_live.sifta.prompt_for("IOAN".clone(), 10u64)
+        assert p_ioan.contains("Proof first, always.")
+        // Nothing stored at all → no prompt block.
+        std.sys.Fs.remove(blood_live.sifta.EXPERIENCES_PATH.clone()) catch { _ => () }
+        std.sys.Fs.remove(blood_live.sifta.VIEWS_PATH.clone()) catch { _ => () }
+        std.sys.Fs.remove(blood_live.sifta.CACHE_PATH.clone()) catch { _ => () }
+        let empty = blood_live.sifta.prompt_for("BISHOP".clone(), 10u64)
+        assert empty == ""
+    }
+}
+
+test "sifta sealed predictions open only at their target height and seals detect edits (MemFs)" {
+    provide { std.sys.MemFs } {
+        let tip = blood_live.sifta.BlockRef { height: 982787u64, hash: "000000000000000000022c87da4c18254e1a791ed574dbdbe45151409b563802".clone(), median_time: 1798904005u64 }
+        let salt = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".clone()
+        let none_future = blood_live.sifta.seal_prediction("BENJI".clone(), 982787u64, "Not in the future.".clone(), tip.clone(), salt.clone())
+        assert none_future.is_none()
+        let sealed = blood_live.sifta.seal_prediction("BENJI".clone(), 982800u64, "Susan walks off set before this height.".clone(), tip.clone(), salt.clone())
+        if sealed is .Some(p) {
+            assert p.prediction_id == "pred-982800-982787-1"
+            assert p.sealed_height == 982787u64
+            assert p.revealed_height == 0u64
+            assert p.seal_hash.len() == 64u64
+            assert blood_live.sifta.verify_prediction_seal(p.clone())
+            let preds = blood_live.sifta.load_predictions()
+            assert preds.len() == 1u64
+            let early = blood_live.sifta.reveal_prediction(p.prediction_id.clone(), 982799u64)
+            assert early.is_none()
+            let opened = blood_live.sifta.reveal_prediction(p.prediction_id.clone(), 982800u64)
+            if opened is .Some(r) {
+                assert r.revealed_height == 982800u64
+                assert r.text == "Susan walks off set before this height."
+                assert blood_live.sifta.verify_prediction_seal(r.clone())
+            } else { assert false }
+            assert !blood_live.sifta.judge_prediction(p.prediction_id.clone(), "maybe".clone())
+            assert blood_live.sifta.judge_prediction(p.prediction_id.clone(), "miss".clone())
+            let judged = blood_live.sifta.load_predictions()
+            assert judged[0].verdict == "miss"
+            let tampered = blood_live.sifta.Prediction { prediction_id: p.prediction_id.clone(), entity_id: p.entity_id.clone(), target_height: p.target_height, sealed_height: p.sealed_height, seal_hash: p.seal_hash.clone(), text: "I never said that.".clone(), salt: p.salt.clone(), revealed_height: 982800u64, verdict: "".clone() }
+            assert !blood_live.sifta.verify_prediction_seal(tampered.clone())
+        } else { assert false }
+    }
+}
+
+test "sifta verify_all audits chain, views, commitments and seals (MemFs)" {
+    provide { std.sys.MemFs } {
+        let tip = blood_live.sifta.BlockRef { height: 982787u64, hash: "000000000000000000022c87da4c18254e1a791ed574dbdbe45151409b563802".clone(), median_time: 1798904005u64 }
+        let salt = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".clone()
+        let ok = blood_live.sifta.append_turn("DARIO".clone(), "".clone(), "".clone(), "The suit is the man.".clone(), "show".clone(), tip.clone(), salt.clone(), 1u64)
+        assert ok
+        let (fine, ne, nv, nc, np) = blood_live.sifta.verify_all()
+        assert fine
+        assert ne == 1u64
+        assert nv == 1u64
+        assert nc == 1u64
+        assert np == 0u64
+        // Tamper with the stored experience summary; verify_all must notice via the commitment.
+        let exps = blood_live.sifta.load_experiences()
+        let edited = blood_live.sifta.Experience { experience_id: exps[0].experience_id.clone(), height: exps[0].height, block_hash: exps[0].block_hash.clone(), median_time_past: exps[0].median_time_past, summary: "DARIO: rewritten by hand".clone(), receipt: exps[0].receipt.clone(), prev_experience_hash: exps[0].prev_experience_hash.clone(), created_ms: exps[0].created_ms }
+        let broken_list: Vec<blood_live.sifta.Experience> = []
+        broken_list.push(edited.clone())
+        blood_live.sifta.save_experiences(broken_list)
+        let (broken, _, _, _, _) = blood_live.sifta.verify_all()
+        assert !broken
+    }
+}
+
+test "sifta fresh store has no commitments (MemFs)" {
+    provide { std.sys.MemFs } {
+        let n = blood_live.sifta.load_commitments().len()
+        assert n == 0u64
+        let ents = blood_live.sifta.load_entities()
+        assert ents.len() == 7u64
+    }
+}

@@ -81,6 +81,7 @@ Runtime knobs worth knowing:
 | `admins.txt` | TikTok handles allowed to give admin chat commands |
 | `shows/<show>/` | per-show packs: `pitch.txt`, `job.txt`, `voice.txt`, `model.txt`, scene cues |
 | `people_memory.txt` | remembered viewers/people — local, gitignored, never exposed through the connector |
+| `sifta/` | SIFTA block-time memory (entities, experiences, views, commitments, sealed predictions) — local, gitignored; the words stay on this Mac, only salted hashes can ever be timestamped (`SIFTA_MEMORY.md`) |
 
 ### 2. Talk to the station on air (voice + admin chat)
 
@@ -184,7 +185,7 @@ blood check && blood test && blood build blood_live.main -o blood-live
 /usr/local/bin/python3 muse_tab_bridge_selftest.py
 ```
 
-Current: `blood check` ok · `blood test` **109/109** · connector selftest `ALL PASS`.
+Current: `blood check` ok · `blood test` **168/168** · connector selftest `ALL PASS`.
 
 ## Whitepaper — agents that know us, so we can know each other
 
@@ -201,7 +202,7 @@ Most "AI media" removes the human and generates everything. We think that is bac
 - **People first:** returning viewers are remembered (`people_memory.txt`), hosts greet by name, news comes from a live RSS wire (Susan is the news lady), music is the creator's own Suno catalogue.
 - **One encode, four platforms:** ffmpeg `tee` fans the same H.264/AAC stream to TikTok, YouTube, Kick and Twitch; a failing secondary target never kills the main stream, and the stage shows `LIVE ON` badges only for the networks actually connected.
 - **The connector:** an authenticated local REST + MCP server with a public station page, a live transcript, and read-only access to the hosts' private inner thoughts — the station's mind, inspectable by the operator.
-- **Built in Blood:** typed effects (`needs`/`provide`) bounds on every external touch (files, network, clock, processes); in-memory filesystem tests (`std.sys.MemFs`); property tests (`std.Tape`); `blood check` / `blood test` / `blood build` in seconds, with `blood test` currently at 147/147.
+- **Built in Blood:** typed effects (`needs`/`provide`) bounds on every external touch (files, network, clock, processes); in-memory filesystem tests (`std.sys.MemFs`); property tests (`std.Tape`); `blood check` / `blood test` / `blood build` in seconds, with `blood test` currently at 168/168.
 
 ### Principles we will not compromise
 
@@ -892,6 +893,29 @@ Bridges (started by STATION, all read-only, no account needed):
 Each bridge turns a viewer's **first message** into a `join` event (Kick/Twitch/YouTube don't publish reliable anonymous join events) and later messages into `comment` events, with a per-platform seen-handle file in `~/.config/blood-live/` so a returning viewer is not re-announced as new every stream.
 
 Follower counts (best-effort, public pages/APIs, 60 s cache): `GET /api/public/followers` returns `tiktok`, `youtube`, `kick`, `twitch`, plus `kick_viewers` when Kick is live.
+
+## SIFTA — the cast remembers at Bitcoin block height
+
+Every line a host speaks on air is written to the local SIFTA tables (`sifta/`) and
+stamped with the Bitcoin **block height** and **block hash** it happened in — the free,
+verifiable time server that only goes up. Each host's prompt carries the current height
+and its own not-yet-faded memories ("[height 982788 · this block · observed] BISHOP: …");
+memory strength halves by block height alone, so banter fades over days and anything
+that mattered lasts weeks, with no background job. A host never reads another host's
+private thought or self-myth. Each memory also gets a salted hash commitment bound to
+its block hash; `sifta-anchor` sends the batch to the free OpenTimestamps calendar — the
+chain sees a hash, the words stay home. Predictions can be sealed at one height and
+opened at a future one (`sifta-predict` / `sifta-reveal` / `sifta-judge`).
+
+```sh
+blood run . -- sifta-tip          # free time server → height + hash
+blood run . -- sifta-recall BISHOP 10
+blood run . -- sifta-verify       # chain + views + commitments + seals
+blood run . -- sifta-demo         # one real example row at the live tip
+```
+
+Full design, file formats, example row and honest limits: **`SIFTA_MEMORY.md`**.
+Tests: `sifta_tests.blood`.
 
 ## Sound effects and "Say hi" taps
 

@@ -91,3 +91,6 @@ cam_frame.txt
 
 # Rust build output for local Mirage vision
 native/alice-mirage/target/
+
+# SIFTA block-time memory (local runtime state: words stay on this Mac)
+/sifta/

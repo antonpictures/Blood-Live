@@ -1,0 +1,1192 @@
+namespace blood_live.sifta
+
+// SIFTA — block-time organism memory for the Blood Live cast.
+//
+// Every memory a character speaks is written to three local tables and stamped
+// with the Bitcoin block it happened in:
+//   entities         — any natural-language intelligence (cast, owner, viewers, Muse…)
+//   experiences      — one event, chained to height + block hash + previous experience
+//   experience_views — who believes/remembers it, how, and how long it stays vivid
+//
+// The words never leave this Mac. Each experience also gets a salted commitment
+// hash bound to its block hash; commitments can be batched into a free
+// OpenTimestamps calendar receipt (see `submit_ots`) — hashes on the chain, words
+// in the vault.
+//
+// Distance in time is measured in blocks (10 minutes each), never wall clock.
+// A remembered line fades by block height alone: `effective_weight` halves every
+// `half_life_blocks` with no background job — closing the laptop lets the chain
+// advance and the memory quietly evaporate.
+
+pub const DIR: str = "sifta"
+pub const ENTITIES_PATH: str = "sifta/entities.tsv"
+pub const EXPERIENCES_PATH: str = "sifta/experiences.tsv"
+pub const VIEWS_PATH: str = "sifta/views.tsv"
+pub const COMMITMENTS_PATH: str = "sifta/commitments.tsv"
+pub const PREDICTIONS_PATH: str = "sifta/predictions.tsv"
+pub const CACHE_PATH: str = "sifta/block_cache.tsv"
+pub const RECEIPTS_DIR: str = "sifta/receipts"
+
+pub const MAX_EXPERIENCES: u64 = 2000u64
+pub const MAX_CACHE: u64 = 512u64
+pub const GENESIS_HASH: str = "0000000000000000000000000000000000000000000000000000000000000000"
+pub const OWNER_ID: str = "IOAN"
+
+/// Banter weight: 1000, halves every 144 blocks (~1 day). Drops under MIN_WEIGHT
+/// after about six days without being refreshed.
+pub const BASE_WEIGHT: u64 = 1000u64
+pub const BANTER_HALF_LIFE: u64 = 144u64
+/// Salient lines (promises, secrets, love, betrayal…): 3000, halves every 1008
+/// blocks (~1 week), so they stay vivid for roughly two months.
+pub const SALIENT_WEIGHT: u64 = 3000u64
+pub const SALIENT_HALF_LIFE: u64 = 1008u64
+/// A memory weaker than this is treated as evaporated: not shown to a host.
+pub const MIN_WEIGHT: u64 = 20u64
+
+/// OpenTimestamps proof file header — the public, free Bitcoin timestamping proof
+/// format (31 bytes: NUL + "OpenTimestamps" + NUL NUL + "Proof" + NUL + 8 magic bytes).
+pub const OTS_MAGIC: str = "\u{0}OpenTimestamps\u{0}\u{0}Proof\u{0}\u{bf}\u{89}\u{e2}\u{e8}\u{84}\u{e8}\u{92}\u{94}"
+pub const OTS_ALICE: str = "https://alice.btc.calendar.opentimestamps.org"
+pub const OTS_BOB: str = "https://bob.btc.calendar.opentimestamps.org"
+pub const BLOCKS_API: str = "https://blockstream.info/api/blocks"
+pub const BLOCKS_API_FALLBACK: str = "https://mempool.space/api/v1/blocks"
+
+/// A Bitcoin block a memory is stamped to.
+pub struct BlockRef {
+    pub height: u64
+    pub hash: str
+    pub median_time: u64
+}
+
+/// Any natural-language intelligence the organism has met.
+pub struct Entity {
+    pub entity_id: str
+    pub kind: str
+    pub name: str
+    pub first_seen_height: u64
+    pub notes: str
+}
+
+/// One event, chained to a block and to the experience before it.
+pub struct Experience {
+    pub experience_id: str
+    pub height: u64
+    pub block_hash: str
+    pub median_time_past: u64
+    pub summary: str
+    pub receipt: str
+    pub prev_experience_hash: str
+    pub created_ms: u64
+}
+
+/// One mind's memory of one experience. `claim_kind` separates what was
+/// observed on air from a character's own myth or a sealed prediction; `scope`
+/// governs who may recall it (private = only its owner, broadcast = everyone).
+pub struct View {
+    pub experience_id: str
+    pub entity_id: str
+    pub role: str
+    pub way: str
+    pub view_text: str
+    pub claim_kind: str
+    pub scope: str
+    pub recorded_height: u64
+    pub valid_from_height: u64
+    pub valid_to_height: u64
+    pub weight0: u64
+    pub half_life_blocks: u64
+    pub last_reinforced_height: u64
+    pub verdict: str
+}
+
+/// Salted hash commitment for one experience. Never contains the words — only
+/// `salt`, the commitment and the block hash it was bound to.
+pub struct Commitment {
+    pub experience_id: str
+    pub height: u64
+    pub block_hash: str
+    pub salt: str
+    pub commit_hash: str
+    pub status: str
+}
+
+/// A future plan sealed at one height and opened at another (Carnac envelope).
+pub struct Prediction {
+    pub prediction_id: str
+    pub entity_id: str
+    pub target_height: u64
+    pub sealed_height: u64
+    pub seal_hash: str
+    pub text: str
+    pub salt: str
+    pub revealed_height: u64
+    pub verdict: str
+}
+
+@derive(std.Json)
+pub struct BlockSummary {
+    pub id: str,
+    pub height: u64,
+    pub timestamp: u64,
+    pub mediantime: u64,
+}
+
+// ── text helpers ────────────────────────────────────────────────────────────
+
+/// Keep TSV fields flat and safe: no pipes or line breaks, trim, cap length.
+pub fn clean(raw: str, maxlen: u64) -> str {
+    let one = std.text.join(raw.split("|"), " ")
+    let two = std.text.join(one.split("\n"), " ")
+    let three = std.text.join(two.split("\r"), " ")
+    let t = three.trim()
+    if t.len() > maxlen {
+        return t[0..t.floor_char_boundary(maxlen)].trim().clone()
+    }
+    t.clone()
+}
+
+fn sha_hex(text: str) -> str {
+    let b = std.bytes.of_str(text.clone())
+    std.enc.hex_32(std.crypto.sha256(b.view_of()))
+}
+
+fn read_text_or(path: str, fallback: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(path)? } catch { _ => fallback }
+}
+
+fn ensure_dir() needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(DIR) catch { _ => () }
+}
+
+// ── entities ────────────────────────────────────────────────────────────────
+
+/// The cast the station already knows. `first_seen_height` is 0 until the
+/// organism first writes a memory for that entity.
+pub fn default_entities() -> Vec<Entity> {
+    let out: Vec<Entity> = []
+    out.push(Entity { entity_id: "IOAN".clone(), kind: "human".clone(), name: "Ioan George Anton".clone(), first_seen_height: 0u64, notes: "the Architect, owner of the station".clone() })
+    out.push(Entity { entity_id: "BISHOP".clone(), kind: "cast".clone(), name: "Bishop".clone(), first_seen_height: 0u64, notes: "SIFTA oracle, quiet, precise, proof-first".clone() })
+    out.push(Entity { entity_id: "SUSAN".clone(), kind: "cast".clone(), name: "Susan".clone(), first_seen_height: 0u64, notes: "the heart, news anchor and conscience".clone() })
+    out.push(Entity { entity_id: "DARIO".clone(), kind: "cast".clone(), name: "Dario".clone(), first_seen_height: 0u64, notes: "Anton Suits host, Italian fashion-house soul".clone() })
+    out.push(Entity { entity_id: "ICEMAN".clone(), kind: "cast".clone(), name: "ICEMAN".clone(), first_seen_height: 0u64, notes: "the sound-effects man, talks less".clone() })
+    out.push(Entity { entity_id: "BENJI".clone(), kind: "cast".clone(), name: "Benji".clone(), first_seen_height: 0u64, notes: "Dell Datacenter Evasion host, eats at the mic".clone() })
+    out.push(Entity { entity_id: "MUSE".clone(), kind: "muse".clone(), name: "Muse".clone(), first_seen_height: 0u64, notes: "transferred guest via the Muse bridge".clone() })
+    out
+}
+
+/// Line format: entity_id|kind|name|first_seen_height|notes
+pub fn parse_entity_line(raw: str) -> Option<Entity> {
+    let line = raw.trim()
+    if line.len() == 0u64 { return Option.None }
+    let p = line.split("|")
+    if p.len() < 5u64 { return Option.None }
+    let id = p[0].trim().clone()
+    if id.len() == 0u64 { return Option.None }
+    Option.Some { value: Entity {
+        entity_id: id,
+        kind: p[1].trim().clone(),
+        name: p[2].trim().clone(),
+        first_seen_height: std.num.parse_u64(p[3].trim()) ?? 0u64,
+        notes: p[4].trim().clone(),
+    } }
+}
+
+pub fn encode_entity(e: Entity) -> str {
+    "${clean(e.entity_id.clone(), 40u64)}|${clean(e.kind.clone(), 20u64)}|${clean(e.name.clone(), 80u64)}|${e.first_seen_height}|${clean(e.notes.clone(), 200u64)}"
+}
+
+pub fn load_entities() -> Vec<Entity> needs { std.sys.Fs } {
+    let raw = read_text_or(ENTITIES_PATH.clone(), "".clone())
+    let out: Vec<Entity> = []
+    for line in raw.split("\n") {
+        let parsed = parse_entity_line(line)
+        if parsed is .Some(e) { out.push(e) }
+    }
+    if out.len() == 0u64 { return default_entities() }
+    out
+}
+
+pub fn save_entities(entities: Vec<Entity>) needs { std.sys.Fs } {
+    ensure_dir()
+    let parts: Vec<str> = []
+    for e in entities { parts.push(encode_entity(e)) }
+    std.sys.write_text(ENTITIES_PATH.clone(), "${std.text.join(parts, "\n")}\n") catch { _ => () }
+}
+
+// ── experiences ─────────────────────────────────────────────────────────────
+
+/// Line format: experience_id|height|block_hash|median_time_past|summary|receipt|prev_experience_hash|created_ms
+pub fn parse_experience_line(raw: str) -> Option<Experience> {
+    let line = raw.trim()
+    if line.len() == 0u64 { return Option.None }
+    let p = line.split("|")
+    if p.len() < 8u64 { return Option.None }
+    let id = p[0].trim().clone()
+    if id.len() == 0u64 { return Option.None }
+    Option.Some { value: Experience {
+        experience_id: id,
+        height: std.num.parse_u64(p[1].trim()) ?? 0u64,
+        block_hash: p[2].trim().clone(),
+        median_time_past: std.num.parse_u64(p[3].trim()) ?? 0u64,
+        summary: p[4].trim().clone(),
+        receipt: p[5].trim().clone(),
+        prev_experience_hash: p[6].trim().clone(),
+        created_ms: std.num.parse_u64(p[7].trim()) ?? 0u64,
+    } }
+}
+
+pub fn encode_experience(e: Experience) -> str {
+    "${clean(e.experience_id.clone(), 80u64)}|${e.height}|${clean(e.block_hash.clone(), 80u64)}|${e.median_time_past}|${clean(e.summary.clone(), 300u64)}|${clean(e.receipt.clone(), 80u64)}|${clean(e.prev_experience_hash.clone(), 80u64)}|${e.created_ms}"
+}
+
+pub fn load_experiences() -> Vec<Experience> needs { std.sys.Fs } {
+    let raw = read_text_or(EXPERIENCES_PATH.clone(), "".clone())
+    let out: Vec<Experience> = []
+    for line in raw.split("\n") {
+        let parsed = parse_experience_line(line)
+        if parsed is .Some(e) { out.push(e) }
+    }
+    out
+}
+
+pub fn save_experiences(experiences: Vec<Experience>) needs { std.sys.Fs } {
+    ensure_dir()
+    let parts: Vec<str> = []
+    for e in experiences { parts.push(encode_experience(e)) }
+    std.sys.write_text(EXPERIENCES_PATH.clone(), "${std.text.join(parts, "\n")}\n") catch { _ => () }
+}
+
+// ── views ───────────────────────────────────────────────────────────────────
+
+/// Line format: experience_id|entity_id|role|way|view_text|claim_kind|scope|recorded_height|valid_from_height|valid_to_height|weight0|half_life_blocks|last_reinforced_height|verdict
+pub fn parse_view_line(raw: str) -> Option<View> {
+    let line = raw.trim()
+    if line.len() == 0u64 { return Option.None }
+    let p = line.split("|")
+    if p.len() < 14u64 { return Option.None }
+    let eid = p[0].trim().clone()
+    if eid.len() == 0u64 { return Option.None }
+    Option.Some { value: View {
+        experience_id: eid,
+        entity_id: p[1].trim().clone(),
+        role: p[2].trim().clone(),
+        way: p[3].trim().clone(),
+        view_text: p[4].trim().clone(),
+        claim_kind: p[5].trim().clone(),
+        scope: p[6].trim().clone(),
+        recorded_height: std.num.parse_u64(p[7].trim()) ?? 0u64,
+        valid_from_height: std.num.parse_u64(p[8].trim()) ?? 0u64,
+        valid_to_height: std.num.parse_u64(p[9].trim()) ?? 0u64,
+        weight0: std.num.parse_u64(p[10].trim()) ?? 0u64,
+        half_life_blocks: std.num.parse_u64(p[11].trim()) ?? 0u64,
+        last_reinforced_height: std.num.parse_u64(p[12].trim()) ?? 0u64,
+        verdict: p[13].trim().clone(),
+    } }
+}
+
+pub fn encode_view(v: View) -> str {
+    "${clean(v.experience_id.clone(), 80u64)}|${clean(v.entity_id.clone(), 40u64)}|${clean(v.role.clone(), 20u64)}|${clean(v.way.clone(), 20u64)}|${clean(v.view_text.clone(), 300u64)}|${clean(v.claim_kind.clone(), 20u64)}|${clean(v.scope.clone(), 20u64)}|${v.recorded_height}|${v.valid_from_height}|${v.valid_to_height}|${v.weight0}|${v.half_life_blocks}|${v.last_reinforced_height}|${clean(v.verdict.clone(), 20u64)}"
+}
+
+pub fn load_views() -> Vec<View> needs { std.sys.Fs } {
+    let raw = read_text_or(VIEWS_PATH.clone(), "".clone())
+    let out: Vec<View> = []
+    for line in raw.split("\n") {
+        let parsed = parse_view_line(line)
+        if parsed is .Some(v) { out.push(v) }
+    }
+    out
+}
+
+pub fn save_views(views: Vec<View>) needs { std.sys.Fs } {
+    ensure_dir()
+    let parts: Vec<str> = []
+    for v in views { parts.push(encode_view(v)) }
+    std.sys.write_text(VIEWS_PATH.clone(), "${std.text.join(parts, "\n")}\n") catch { _ => () }
+}
+
+// ── commitments ─────────────────────────────────────────────────────────────
+
+/// Line format: experience_id|height|block_hash|salt|commit_hash|status
+pub fn parse_commitment_line(raw: str) -> Option<Commitment> {
+    let line = raw.trim()
+    if line.len() == 0u64 { return Option.None }
+    let p = line.split("|")
+    if p.len() < 6u64 { return Option.None }
+    let id = p[0].trim().clone()
+    if id.len() == 0u64 { return Option.None }
+    Option.Some { value: Commitment {
+        experience_id: id,
+        height: std.num.parse_u64(p[1].trim()) ?? 0u64,
+        block_hash: p[2].trim().clone(),
+        salt: p[3].trim().clone(),
+        commit_hash: p[4].trim().clone(),
+        status: p[5].trim().clone(),
+    } }
+}
+
+pub fn encode_commitment(c: Commitment) -> str {
+    "${clean(c.experience_id.clone(), 80u64)}|${c.height}|${clean(c.block_hash.clone(), 80u64)}|${clean(c.salt.clone(), 80u64)}|${clean(c.commit_hash.clone(), 80u64)}|${clean(c.status.clone(), 20u64)}"
+}
+
+pub fn load_commitments() -> Vec<Commitment> needs { std.sys.Fs } {
+    let raw = read_text_or(COMMITMENTS_PATH.clone(), "".clone())
+    let out: Vec<Commitment> = []
+    for line in raw.split("\n") {
+        let parsed = parse_commitment_line(line)
+        if parsed is .Some(c) { out.push(c) }
+    }
+    out
+}
+
+pub fn save_commitments(commitments: Vec<Commitment>) needs { std.sys.Fs } {
+    ensure_dir()
+    let parts: Vec<str> = []
+    for c in commitments { parts.push(encode_commitment(c)) }
+    std.sys.write_text(COMMITMENTS_PATH.clone(), "${std.text.join(parts, "\n")}\n") catch { _ => () }
+}
+
+// ── predictions (sealed future on the same height axis) ─────────────────────
+
+/// Line format: prediction_id|entity_id|target_height|sealed_height|seal_hash|text|salt|revealed_height|verdict
+pub fn parse_prediction_line(raw: str) -> Option<Prediction> {
+    let line = raw.trim()
+    if line.len() == 0u64 { return Option.None }
+    let p = line.split("|")
+    if p.len() < 9u64 { return Option.None }
+    let id = p[0].trim().clone()
+    if id.len() == 0u64 { return Option.None }
+    Option.Some { value: Prediction {
+        prediction_id: id,
+        entity_id: p[1].trim().clone(),
+        target_height: std.num.parse_u64(p[2].trim()) ?? 0u64,
+        sealed_height: std.num.parse_u64(p[3].trim()) ?? 0u64,
+        seal_hash: p[4].trim().clone(),
+        text: p[5].trim().clone(),
+        salt: p[6].trim().clone(),
+        revealed_height: std.num.parse_u64(p[7].trim()) ?? 0u64,
+        verdict: p[8].trim().clone(),
+    } }
+}
+
+pub fn encode_prediction(p: Prediction) -> str {
+    "${clean(p.prediction_id.clone(), 80u64)}|${clean(p.entity_id.clone(), 40u64)}|${p.target_height}|${p.sealed_height}|${clean(p.seal_hash.clone(), 80u64)}|${clean(p.text.clone(), 240u64)}|${clean(p.salt.clone(), 80u64)}|${p.revealed_height}|${clean(p.verdict.clone(), 20u64)}"
+}
+
+pub fn load_predictions() -> Vec<Prediction> needs { std.sys.Fs } {
+    let raw = read_text_or(PREDICTIONS_PATH.clone(), "".clone())
+    let out: Vec<Prediction> = []
+    for line in raw.split("\n") {
+        let parsed = parse_prediction_line(line)
+        if parsed is .Some(p) { out.push(p) }
+    }
+    out
+}
+
+pub fn save_predictions(predictions: Vec<Prediction>) needs { std.sys.Fs } {
+    ensure_dir()
+    let parts: Vec<str> = []
+    for p in predictions { parts.push(encode_prediction(p)) }
+    std.sys.write_text(PREDICTIONS_PATH.clone(), "${std.text.join(parts, "\n")}\n") catch { _ => () }
+}
+
+/// The seal commits to (salt, entity, target height, text). Until the text and
+/// salt are revealed nobody can tell what was prophesied, but the author cannot
+/// swap the prophecy later without breaking the seal.
+pub fn prediction_seal_hash(entity_id: str, target_height: u64, text: str, salt: str) -> str {
+    sha_hex("${salt}|${clean(entity_id.clone(), 40u64)}|${target_height}|${clean(text.clone(), 240u64)}")
+}
+
+pub fn verify_prediction_seal(p: Prediction) -> bool {
+    if p.seal_hash.len() != 64u64 { return false }
+    let again = prediction_seal_hash(p.entity_id.clone(), p.target_height, p.text.clone(), p.salt.clone())
+    again == p.seal_hash
+}
+
+// ── block cache ─────────────────────────────────────────────────────────────
+
+/// Line format: height|hash|median_time_past
+pub fn parse_block_line(raw: str) -> Option<BlockRef> {
+    let line = raw.trim()
+    if line.len() == 0u64 { return Option.None }
+    let p = line.split("|")
+    if p.len() < 3u64 { return Option.None }
+    let h = std.num.parse_u64(p[0].trim()) ?? 0u64
+    let hash = p[1].trim().clone()
+    if h == 0u64 || hash.len() == 0u64 { return Option.None }
+    Option.Some { value: BlockRef { height: h, hash, median_time: std.num.parse_u64(p[2].trim()) ?? 0u64 } }
+}
+
+pub fn encode_block(b: BlockRef) -> str {
+    "${b.height}|${clean(b.hash.clone(), 80u64)}|${b.median_time}"
+}
+
+pub fn load_block_cache() -> Vec<BlockRef> needs { std.sys.Fs } {
+    let raw = read_text_or(CACHE_PATH.clone(), "".clone())
+    let out: Vec<BlockRef> = []
+    for line in raw.split("\n") {
+        let parsed = parse_block_line(line)
+        if parsed is .Some(b) { out.push(b) }
+    }
+    out
+}
+
+pub fn save_block_cache(blocks: Vec<BlockRef>) needs { std.sys.Fs } {
+    ensure_dir()
+    let parts: Vec<str> = []
+    for b in blocks { parts.push(encode_block(b)) }
+    std.sys.write_text(CACHE_PATH.clone(), "${std.text.join(parts, "\n")}\n") catch { _ => () }
+}
+
+/// Insert a block into the ascending cache (replacing the same height), drop the
+/// oldest entries past MAX_CACHE. Newest is always last.
+pub fn remember_block(blocks: Vec<BlockRef>, b: BlockRef) -> Vec<BlockRef> {
+    let out: Vec<BlockRef> = []
+    let mut_done: bool = false
+    for x in blocks {
+        if x.height == b.height { continue }
+        if !mut_done && x.height > b.height {
+            out.push(BlockRef { height: b.height, hash: b.hash.clone(), median_time: b.median_time })
+            mut_done = true
+        }
+        out.push(BlockRef { height: x.height, hash: x.hash.clone(), median_time: x.median_time })
+    }
+    if !mut_done {
+        out.push(BlockRef { height: b.height, hash: b.hash.clone(), median_time: b.median_time })
+    }
+    while out.len() > MAX_CACHE {
+        let _ = out.try_remove(0u64)
+    }
+    out
+}
+
+/// Highest-height block known locally. height 0 means no block time yet (offline,
+/// first run) — the caller must not invent a height in that case.
+pub fn latest_block(blocks: Vec<BlockRef>) -> BlockRef {
+    if blocks.len() == 0u64 {
+        return BlockRef { height: 0u64, hash: "".clone(), median_time: 0u64 }
+    }
+    let last = blocks[blocks.len() - 1u64]
+    BlockRef { height: last.height, hash: last.hash.clone(), median_time: last.median_time }
+}
+
+/// Look up a height in the local cache (the "vlookup" — an integer key).
+pub fn block_at(blocks: Vec<BlockRef>, height: u64) -> Option<BlockRef> {
+    for b in blocks {
+        if b.height == height {
+            return Option.Some { value: BlockRef { height: b.height, hash: b.hash.clone(), median_time: b.median_time } }
+        }
+    }
+    Option.None
+}
+
+pub fn tip() -> BlockRef needs { std.sys.Fs } {
+    latest_block(load_block_cache())
+}
+
+/// Wall-clock courtesy for humans: unix seconds → "YYYY-MM-DD HH:MM UTC".
+pub fn utc_stamp(secs: u64) -> str {
+    let days = (secs / 86400u64).to_i64()
+    let rem = secs % 86400u64
+    let date = std.time.civil_from_days(days)
+    let iso = std.text.show(date)
+    let hh = rem / 3600u64
+    let mm = (rem % 3600u64) / 60u64
+    let h1 = if hh < 10u64 { "0${hh}" } else { "${hh}" }
+    let m1 = if mm < 10u64 { "0${mm}" } else { "${mm}" }
+    "${iso} ${h1}:${m1} UTC"
+}
+
+/// Translate a height difference into human courtesy language. The height is
+/// the truth; this is only the border translation for people who don't speak it.
+pub fn human_ago(now_height: u64, then_height: u64) -> str {
+    if then_height > now_height { return "in the future".clone() }
+    let d = now_height - then_height
+    if d == 0u64 { return "this block (just now)".clone() }
+    if d < 6u64 { return "${d} block${plural(d)} ago (~${d * 10u64} min)".clone() }
+    if d < 144u64 { return "${d} blocks ago (~${(d * 10u64) / 60u64}h)".clone() }
+    let days = d / 144u64
+    "~${days} day${plural(days)} ago (${d} blocks)".clone()
+}
+
+fn plural(n: u64) -> str {
+    if n == 1u64 { "".clone() } else { "s".clone() }
+}
+
+/// Short readable form of a block hash: the leading zeros are all alike, so show
+/// a prefix and the tail that distinguishes the block.
+fn block_tag(h: str) -> str {
+    if h.len() < 20u64 { return h.clone() }
+    "${h[0..10u64]}…${h[h.len() - 6u64..h.len()]}"
+}
+
+pub fn describe_ref(b: BlockRef) -> str {
+    if b.height == 0u64 { return "no block time yet (chain not consulted)".clone() }
+    let when = if b.median_time > 0u64 { utc_stamp(b.median_time) } else { "median time unknown".clone() }
+    "block height ${b.height} · hash ${block_tag(b.hash.clone())} · ${when}"
+}
+
+fn short_hash(h: str, n: u64) -> str {
+    if h.len() <= n { return h.clone() }
+    h[0..n].clone()
+}
+
+// ── network: the free public time server (no key, no account) ───────────────
+
+fn fetch_tip_json(url: str) -> Option<BlockSummary> needs { http.Client } {
+    let req = http.ClientRequest.get(url.clone()).with_timeout(http.ClientTimeout { connect_ms: 1500u64, headers_ms: 2500u64, total_ms: 4000u64, idle_ms: 2500u64 })
+    let resp = try { http.Client.execute(req)?.filter_status_ok()? } catch { _ => return Option.None }
+    let list: Vec<BlockSummary> = try { resp.json()? } catch { _ => return Option.None }
+    if list.len() == 0u64 { return Option.None }
+    let first = list[0]
+    Option.Some { value: BlockSummary { id: first.id.clone(), height: first.height, timestamp: first.timestamp, mediantime: first.mediantime } }
+}
+
+/// Ask the free block explorers for the current tip (one request, no API key).
+/// Tries blockstream.info first, then mempool.space. Returns None offline.
+pub fn refresh_cache() -> Option<BlockRef> needs { http.Client, std.sys.Fs } {
+    let first = fetch_tip_json(BLOCKS_API.clone())
+    let mut_picked: bool = false
+    let ref_a: BlockRef = BlockRef { height: 0u64, hash: "".clone(), median_time: 0u64 }
+    let ref_now = if first is .Some(s) {
+        mut_picked = true
+        BlockRef { height: s.height, hash: s.id.clone(), median_time: s.mediantime }
+    } else {
+        ref_a
+    }
+    let chosen: Option<BlockRef> = if mut_picked {
+        Option.Some { value: ref_now }
+    } else {
+        let second = fetch_tip_json(BLOCKS_API_FALLBACK.clone())
+        if second is .Some(s2) {
+            Option.Some { value: BlockRef { height: s2.height, hash: s2.id.clone(), median_time: s2.mediantime } }
+        } else {
+            Option.None
+        }
+    }
+    if chosen is .Some(b) {
+        let blocks = remember_block(load_block_cache(), b.clone())
+        save_block_cache(blocks)
+        return Option.Some { value: b }
+    }
+    Option.None
+}
+
+// ── hash chain + commitments ────────────────────────────────────────────────
+
+/// The exact bytes a commitment is over: everything that defines the experience.
+pub fn canonical_experience(e: Experience) -> str {
+    "${e.experience_id}|${e.height}|${e.block_hash}|${e.median_time_past}|${e.summary}|${e.receipt}|${e.prev_experience_hash}"
+}
+
+/// Hash of an experience row — SIFTA's own chain inside Bitcoin's.
+pub fn experience_hash(e: Experience) -> str {
+    sha_hex(canonical_experience(e))
+}
+
+pub fn chain_head(experiences: Vec<Experience>) -> str {
+    if experiences.len() == 0u64 { return GENESIS_HASH.clone() }
+    let last = experiences[experiences.len() - 1u64]
+    experience_hash(last)
+}
+
+/// Recompute the entire chain: every experience must name the hash of the one
+/// before it (genesis for the first). Catches any edited or reordered line.
+pub fn verify_chain(experiences: Vec<Experience>) -> bool {
+    let prev = GENESIS_HASH.clone()
+    for e in experiences {
+        if e.prev_experience_hash != prev { return false }
+        prev = experience_hash(e)
+    }
+    true
+}
+
+/// Salted commitment bound to the block hash:
+///   SHA256( salt + "\n" + canonical_experience + "\n" + block_hash )
+/// The salt keeps the words unguessable from the hash; the block hash proves the
+/// commitment could not have existed before that block did (once timestamped).
+pub fn commit_hash(salt: str, canonical: str, block_hash: str) -> str {
+    sha_hex("${salt}\n${canonical}\n${block_hash}")
+}
+
+pub fn verify_commitment(e: Experience, c: Commitment) -> bool {
+    if c.experience_id != e.experience_id { return false }
+    if c.block_hash != e.block_hash { return false }
+    let again = commit_hash(c.salt.clone(), canonical_experience(e), c.block_hash.clone())
+    again == c.commit_hash
+}
+
+// ── memory strength: pheromone evaporation measured in blocks ───────────────
+
+/// Weight of a view at a given chain height. Halves every `half_life_blocks`
+/// since it was last reinforced; `half_life_blocks == 0` never evaporates (a
+/// character's core seed). Computed on read — no decay job ever runs.
+pub fn effective_weight(v: View, at_height: u64) -> u64 {
+    let hl = v.half_life_blocks
+    if hl == 0u64 { return v.weight0 }
+    if at_height <= v.last_reinforced_height { return v.weight0 }
+    let mut_delta = at_height - v.last_reinforced_height
+    let mut_steps = mut_delta / hl
+    let mut_w = v.weight0
+    let mut_i: u64 = 0u64
+    while mut_i < mut_steps && mut_w > 0u64 {
+        mut_w = mut_w / 2u64
+        mut_i += 1u64
+    }
+    mut_w
+}
+
+/// A line is "salient" when it touches the things people never forget. Those
+/// get 3x weight and a week-long half-life instead of a day.
+pub fn is_salient(text: str) -> bool {
+    let low = std.text.lower(text.clone())
+    for w in ["love", "hate", "promise", "secret", "never forget", "remember this", "swear", "marry", "betray", "forever", "forgive", "apologize"] {
+        if low.contains(w) { return true }
+    }
+    false
+}
+
+/// Visibility rule for a memory: a view is legible to `viewer` unless it is
+/// private to another mind (so characters cannot read each other's private
+/// thoughts) or it is another character's self-myth. The owner (IOAN) sees all.
+pub fn visible_to(v: View, viewer: str) -> bool {
+    if viewer == OWNER_ID { return true }
+    if v.scope == "private" && v.entity_id != viewer { return false }
+    if v.claim_kind == "self_myth" && v.entity_id != viewer { return false }
+    true
+}
+
+// ── writing memories ────────────────────────────────────────────────────────
+
+fn entity_exists(entities: Vec<Entity>, id: str) -> bool {
+    for e in entities {
+        if e.entity_id == id { return true }
+    }
+    false
+}
+
+fn mark_first_seen(entities: Vec<Entity>, id: str, height: u64) -> Vec<Entity> {
+    let out: Vec<Entity> = []
+    for e in entities {
+        if e.entity_id == id && e.first_seen_height == 0u64 {
+            out.push(Entity { entity_id: e.entity_id.clone(), kind: e.kind.clone(), name: e.name.clone(), first_seen_height: height, notes: e.notes.clone() })
+        } else {
+            out.push(Entity { entity_id: e.entity_id.clone(), kind: e.kind.clone(), name: e.name.clone(), first_seen_height: e.first_seen_height, notes: e.notes.clone() })
+        }
+    }
+    out
+}
+
+fn keeps_experience(experiences: Vec<Experience>, id: str) -> bool {
+    for e in experiences {
+        if e.experience_id == id { return true }
+    }
+    false
+}
+
+/// Write one spoken line as an experience at the current block: the experience
+/// row (height, block hash, receipt), the speaker's broadcast view (decaying
+/// banter or salient memory), and a salted commitment hash bound to the block.
+/// Words stay in these local files; only the commitment can ever go further.
+pub fn append_turn(
+    speaker_id: str,
+    handle: str,
+    comment: str,
+    text: str,
+    kind: str,
+    tip_ref: BlockRef,
+    salt: str,
+    created_ms: u64,
+) -> bool needs { std.sys.Fs } {
+    if tip_ref.height == 0u64 { return false }
+    let speaker = clean(speaker_id.clone(), 40u64)
+    if speaker.len() == 0u64 { return false }
+    let spoken = clean(text.clone(), 260u64)
+    if spoken.len() == 0u64 { return false }
+    ensure_dir()
+    let mut_entities = load_entities()
+    let entities2 = if entity_exists(mut_entities.clone(), speaker.clone()) {
+        mark_first_seen(mut_entities.clone(), speaker.clone(), tip_ref.height)
+    } else {
+        let grown: Vec<Entity> = []
+        for e in mut_entities.clone() { grown.push(e.clone()) }
+        grown.push(Entity { entity_id: speaker.clone(), kind: "cast".clone(), name: speaker.clone(), first_seen_height: tip_ref.height, notes: "first met by the organism on air".clone() })
+        grown
+    }
+    save_entities(entities2.clone())
+
+    let mut_exps = load_experiences()
+    let mut_views = load_views()
+    let mut_commits = load_commitments()
+
+    let n = mut_exps.len() + 1u64
+    let eid = "exp-${tip_ref.height}-${n}"
+    let line = "${speaker}: ${spoken}"
+    let summary = clean(line.clone(), 300u64)
+    let receipt = sha_hex("${kind}|${handle}|${comment}|${text}")
+    let prev = chain_head(mut_exps.clone())
+    let exp = Experience {
+        experience_id: eid.clone(),
+        height: tip_ref.height,
+        block_hash: clean(tip_ref.hash.clone(), 80u64),
+        median_time_past: tip_ref.median_time,
+        summary: summary.clone(),
+        receipt,
+        prev_experience_hash: prev,
+        created_ms,
+    }
+    let salient = is_salient(text.clone())
+    let w0 = if salient { SALIENT_WEIGHT } else { BASE_WEIGHT }
+    let hl = if salient { SALIENT_HALF_LIFE } else { BANTER_HALF_LIFE }
+    let view = View {
+        experience_id: eid.clone(),
+        entity_id: speaker.clone(),
+        role: "speaker".clone(),
+        way: "show".clone(),
+        view_text: clean(line.clone(), 300u64),
+        claim_kind: "observed".clone(),
+        scope: "broadcast".clone(),
+        recorded_height: tip_ref.height,
+        valid_from_height: tip_ref.height,
+        valid_to_height: 0u64,
+        weight0: w0,
+        half_life_blocks: hl,
+        last_reinforced_height: tip_ref.height,
+        verdict: "".clone(),
+    }
+    mut_exps.push(exp.clone())
+    mut_views.push(view)
+    if salt.len() >= 32u64 {
+        let ch = commit_hash(salt.clone(), canonical_experience(exp.clone()), clean(tip_ref.hash.clone(), 80u64))
+        mut_commits.push(Commitment {
+            experience_id: eid.clone(),
+            height: tip_ref.height,
+            block_hash: clean(tip_ref.hash.clone(), 80u64),
+            salt: clean(salt.clone(), 80u64),
+            commit_hash: ch,
+            status: "local".clone(),
+        })
+    }
+    while mut_exps.len() > MAX_EXPERIENCES {
+        let _ = mut_exps.try_remove(0u64)
+    }
+    let kept_views: Vec<View> = []
+    for v in mut_views {
+        if keeps_experience(mut_exps.clone(), v.experience_id.clone()) { kept_views.push(v.clone()) }
+    }
+    let kept_commits: Vec<Commitment> = []
+    for c in mut_commits {
+        if keeps_experience(mut_exps.clone(), c.experience_id.clone()) { kept_commits.push(c.clone()) }
+    }
+    save_experiences(mut_exps)
+    save_views(kept_views)
+    save_commitments(kept_commits)
+    true
+}
+
+// ── recall: prompt-ready memory block for one character ─────────────────────
+
+/// One line of memory rendered for a host prompt.
+pub fn format_view(v: View, now_height: u64, proof: str) -> str {
+    let tag = if v.claim_kind == "self_myth" {
+        "self_myth".clone()
+    } else if v.claim_kind == "observed" {
+        "observed".clone()
+    } else {
+        v.claim_kind.clone()
+    };
+    let scope_tag = if v.scope == "broadcast" { "".clone() } else { " · ${v.scope}".clone() }
+    let ago = human_ago(now_height, v.recorded_height)
+    "- [height ${v.recorded_height} · ${ago} · ${tag}${scope_tag}] ${v.view_text} (proof ${short_hash(proof.clone(), 12u64)})".clone()
+}
+
+/// Recalled memories for `viewer`, newest and strongest first. A view is kept
+/// only if it is visible to the viewer and its weight at `now_height` is at
+/// least MIN_WEIGHT; faded lines are simply absent (lazy block-time evaporation).
+/// `experiences` supplies the order and each experience's chain hash.
+pub fn recall_lines(experiences: Vec<Experience>, views: Vec<View>, viewer: str, now_height: u64, limit: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let i_start = experiences.len()
+    let mut_i = i_start
+    while mut_i > 0u64 && out.len() < limit {
+        mut_i -= 1u64
+        let e = experiences[mut_i]
+        let mut_picked = false
+        for v in views.clone() {
+            if mut_picked { continue }
+            if v.experience_id != e.experience_id { continue }
+            if !visible_to(v.clone(), viewer.clone()) { continue }
+            if effective_weight(v.clone(), now_height) < MIN_WEIGHT { continue }
+            out.push(format_view(v.clone(), now_height, experience_hash(e.clone())))
+            mut_picked = true
+        }
+    }
+    out
+}
+
+/// The block handed to a host prompt: where the chain is now, how to speak about
+/// height to humans, and that host's own not-yet-faded memories.
+pub fn prompt_for(viewer: str, limit: u64) -> str needs { std.sys.Fs } {
+    let now = tip()
+    let experiences = load_experiences()
+    let views = load_views()
+    let now_h = if now.height > 0u64 { now.height } else { chain_head(experiences).len() * 0u64 }
+    let lines = recall_lines(experiences.clone(), views.clone(), viewer.clone(), now_h, limit)
+    if now.height == 0u64 && lines.len() == 0u64 { return "".clone() }
+    let now_txt = if now.height > 0u64 {
+        "Right now the Bitcoin chain is at block height ${now.height} (block hash ${block_tag(now.hash.clone())}, median-time ${utc_stamp(now.median_time)}).".clone()
+    } else {
+        "The chain has not been consulted yet; no height is known right now.".clone()
+    }
+    let head = "\n\nBLOCK-TIME MEMORY (SIFTA) — the station's clock is the Bitcoin block height. ${now_txt} Every memory below is stamped at the block height it happened in. Humans do not speak height: when you talk to George or viewers, translate it (\"a few minutes ago\", \"yesterday\", \"last week\") — but keep the height when it matters that nobody can fake when it happened.".clone()
+    if lines.len() == 0u64 {
+        return "${head}\nYou have no vivid memories stored at a height yet — remember who you are and what is said right now.".clone()
+    }
+    let body = std.text.join(lines, "\n")
+    "${head}\nYOUR MEMORIES (newest and strongest first; faded lines drop off by themselves — never invent a memory that is not here):\n${body}".clone()
+}
+
+/// One-line prompt summary of a character's sealed future predictions that are
+/// still waiting for their target height.
+pub fn predictions_for(viewer: str, now_height: u64) -> str needs { std.sys.Fs } {
+    let preds = load_predictions()
+    let parts: Vec<str> = []
+    for p in preds {
+        if p.entity_id != viewer { continue }
+        if p.revealed_height > 0u64 { continue }
+        if p.target_height <= now_height { continue }
+        let d = p.target_height - now_height
+        parts.push("sealed at height ${p.sealed_height}, opens at height ${p.target_height} (in ${d} block${plural(d)}): \"${p.text}\" (seal ${short_hash(p.seal_hash.clone(), 12u64)})".clone())
+    }
+    if parts.len() == 0u64 { return "".clone() }
+    "\n\nYOUR SEALED PREDICTIONS (you committed to these before the target height; open them when the chain reaches it): ${std.text.join(parts, " | ")}".clone()
+}
+
+// ── predictions: seal, reveal, judge ────────────────────────────────────────
+
+/// Seal a claim about a future height. Fails (None) if the target is not in the
+/// future of the given tip. The text and salt stay local until reveal.
+pub fn seal_prediction(entity_id: str, target_height: u64, text: str, tip_ref: BlockRef, salt: str) -> Option<Prediction> needs { std.sys.Fs } {
+    if tip_ref.height == 0u64 || target_height <= tip_ref.height { return Option.None }
+    let who = clean(entity_id.clone(), 40u64)
+    let free = clean(text.clone(), 240u64)
+    if who.len() == 0u64 || free.len() == 0u64 || salt.len() < 32u64 { return Option.None }
+    ensure_dir()
+    let mut_preds = load_predictions()
+    let n = mut_preds.len() + 1u64
+    let pid = "pred-${target_height}-${tip_ref.height}-${n}"
+    let seal = prediction_seal_hash(who.clone(), target_height, free.clone(), salt.clone())
+    let pred = Prediction { prediction_id: pid.clone(), entity_id: who.clone(), target_height, sealed_height: tip_ref.height, seal_hash: seal, text: free.clone(), salt: clean(salt.clone(), 80u64), revealed_height: 0u64, verdict: "".clone() }
+    mut_preds.push(pred.clone())
+    save_predictions(mut_preds)
+    Option.Some { value: pred }
+}
+
+/// Open the envelope once the chain reaches the target height. Returns None if
+/// the target has not arrived yet (you cannot open the future early).
+pub fn reveal_prediction(prediction_id: str, now_height: u64) -> Option<Prediction> needs { std.sys.Fs } {
+    let preds = load_predictions()
+    let out: Vec<Prediction> = []
+    let mut_found: bool = false
+    let result: Prediction = Prediction { prediction_id: "".clone(), entity_id: "".clone(), target_height: 0u64, sealed_height: 0u64, seal_hash: "".clone(), text: "".clone(), salt: "".clone(), revealed_height: 0u64, verdict: "".clone() }
+    for p in preds {
+        let mut_p = Prediction { prediction_id: p.prediction_id.clone(), entity_id: p.entity_id.clone(), target_height: p.target_height, sealed_height: p.sealed_height, seal_hash: p.seal_hash.clone(), text: p.text.clone(), salt: p.salt.clone(), revealed_height: p.revealed_height, verdict: p.verdict.clone() }
+        if p.prediction_id == prediction_id && p.revealed_height == 0u64 && now_height >= p.target_height {
+            mut_p.revealed_height = now_height
+            mut_found = true
+            result.prediction_id = mut_p.prediction_id.clone()
+            result.entity_id = mut_p.entity_id.clone()
+            result.target_height = mut_p.target_height
+            result.sealed_height = mut_p.sealed_height
+            result.seal_hash = mut_p.seal_hash.clone()
+            result.text = mut_p.text.clone()
+            result.salt = mut_p.salt.clone()
+            result.revealed_height = now_height
+            result.verdict = mut_p.verdict.clone()
+        }
+        out.push(mut_p)
+    }
+    if !mut_found { return Option.None }
+    save_predictions(out)
+    Option.Some { value: result }
+}
+
+/// Record whether a revealed prediction came true ("hit" or "miss").
+pub fn judge_prediction(prediction_id: str, verdict: str) -> bool needs { std.sys.Fs } {
+    if verdict != "hit" && verdict != "miss" { return false }
+    let preds = load_predictions()
+    let out: Vec<Prediction> = []
+    let mut_found: bool = false
+    for p in preds {
+        let mut_v = p.verdict.clone()
+        if p.prediction_id == prediction_id && p.revealed_height > 0u64 {
+            mut_v = verdict.clone()
+            mut_found = true
+        }
+        out.push(Prediction { prediction_id: p.prediction_id.clone(), entity_id: p.entity_id.clone(), target_height: p.target_height, sealed_height: p.sealed_height, seal_hash: p.seal_hash.clone(), text: p.text.clone(), salt: p.salt.clone(), revealed_height: p.revealed_height, verdict: mut_v })
+    }
+    if !mut_found { return false }
+    save_predictions(out)
+    true
+}
+
+// ── OpenTimestamps: free public time server receipts ────────────────────────
+
+fn http_get_text(url: str) -> str needs { http.Client } {
+    let req = http.ClientRequest.get(url.clone()).with_timeout(http.ClientTimeout { connect_ms: 1500u64, headers_ms: 2500u64, total_ms: 4000u64, idle_ms: 2500u64 })
+    let resp = try { http.Client.execute(req)?.filter_status_ok()? } catch { _ => return "".clone() }
+    try { resp.text()? } catch { _ => "".clone() }
+}
+
+fn http_post_digest(url: str, move digest: Vec<u8>) -> Vec<u8> needs { http.Client } {
+    let base = http.ClientRequest.post(url.clone()).with_bytes_body(digest)
+    let req = try {
+        let r1 = base.with_header("Content-Type", "application/octet-stream")?
+        let r2 = r1.with_header("Accept", "application/vnd.opentimestamps.v1")?
+        r2.with_header("User-Agent", "blood-live-sifta/0.1")?
+    } catch { _ => return Vec.new<u8>() }
+    let resp = try { http.Client.execute(req)?.filter_status_ok()? } catch { _ => return Vec.new<u8>() }
+    let bytes = resp.bytes()
+    let out: Vec<u8> = []
+    for b in bytes { out.push_byte(b) }
+    out
+}
+
+/// Submit a 32-byte commitment digest to a free OpenTimestamps calendar. The
+/// response is the calendar's timestamp commitment. Wrapped with the OTS magic
+/// header (magic, version 1, OpSHA256, digest, calendar timestamp) it is a
+/// standard `.ots` proof file — verifiable by anyone, no account, no fees.
+pub fn submit_ots(commit_hex: str) -> Option<Vec<u8>> needs { http.Client } {
+    let digest = try { std.enc.hex_decode_vec(commit_hex.clone())? } catch { _ => return Option.None }
+    if digest.len() != 32u64 { return Option.None }
+    let mut_d: Vec<u8> = []
+    for b in digest.clone() { mut_d.push_byte(b) }
+    let mut_body = http_post_digest("${OTS_ALICE.clone()}/digest", mut_d.clone())
+    if mut_body.len() == 0u64 {
+        mut_body = http_post_digest("${OTS_BOB.clone()}/digest", mut_d)
+    }
+    if mut_body.len() == 0u64 { return Option.None }
+    let proof: Vec<u8> = []
+    // 31-byte magic header, version 0x01, OpSHA256 tag 0x08, the 32-byte digest,
+    // then the calendar's serialized timestamp over that digest.
+    let magic: Vec<u8> = [0u8, 79u8, 112u8, 101u8, 110u8, 84u8, 105u8, 109u8, 101u8, 115u8, 116u8, 97u8, 109u8, 112u8, 115u8, 0u8, 0u8, 80u8, 114u8, 111u8, 111u8, 102u8, 0u8, 191u8, 137u8, 226u8, 232u8, 132u8, 232u8, 146u8, 148u8]
+    for b in magic { proof.push_byte(b) }
+    proof.push_byte(1u8)
+    proof.push_byte(8u8)
+    for b in digest { proof.push_byte(b) }
+    for b in mut_body { proof.push_byte(b) }
+    Option.Some { value: proof }
+}
+
+/// Queue every still-local commitment into one OTS-calendar batch receipt at
+/// `sifta/receipts/ots-<count>.ots` and mark them "submitted". Non-blocking for
+/// the show (a CLI command runs this), offline leaves everything "local".
+pub fn anchor_pending() -> u64 needs { http.Client, std.sys.Fs } {
+    let commits = load_commitments()
+    let pending: Vec<Commitment> = []
+    for c in commits.clone() {
+        if c.status == "local" { pending.push(c.clone()) }
+    }
+    if pending.len() == 0u64 { return 0u64 }
+    // Batch commitment: one digest over all pending commit hashes in order.
+    let parts: Vec<str> = []
+    for c in pending.clone() { parts.push("${c.experience_id}:${c.commit_hash}".clone()) }
+    let batch_hex = sha_hex("sifta-batch-v1\n${std.text.join(parts, "\n")}")
+    let proof_opt = submit_ots(batch_hex.clone())
+    if proof_opt is .Some(proof) {
+        std.sys.Fs.make_dir_all(RECEIPTS_DIR.clone()) catch { _ => () }
+        // One proof file per batch, named for the first experience it covers
+        // (unique across the store, so later batches can never overwrite it).
+        let path = "${RECEIPTS_DIR}/${pending[0u64].experience_id}.ots"
+        std.sys.Fs.write(path.clone(), proof) catch { _ => return 0u64 }
+        let out: Vec<Commitment> = []
+        for c in commits {
+            if c.status == "local" {
+                out.push(Commitment { experience_id: c.experience_id.clone(), height: c.height, block_hash: c.block_hash.clone(), salt: c.salt.clone(), commit_hash: c.commit_hash.clone(), status: "submitted".clone() })
+            } else {
+                out.push(c.clone())
+            }
+        }
+        save_commitments(out)
+        return pending.len()
+    }
+    0u64
+}
+
+// ── verification ────────────────────────────────────────────────────────────
+
+/// Full local audit: chain intact, every view belongs to a stored experience,
+/// every commitment recomputes, and every sealed prediction's seal holds.
+/// Returns (ok, experiences, views, commitments, predictions).
+pub fn verify_all() -> (bool, u64, u64, u64, u64) needs { std.sys.Fs } {
+    let exps = load_experiences()
+    let views = load_views()
+    let commits = load_commitments()
+    let preds = load_predictions()
+    let mut_ok = verify_chain(exps.clone())
+    for v in views.clone() {
+        if !keeps_experience(exps.clone(), v.experience_id.clone()) { mut_ok = false }
+    }
+    for c in commits.clone() {
+        let mut_match = false
+        for e in exps.clone() {
+            if e.experience_id == c.experience_id {
+                if verify_commitment(e, c.clone()) { mut_match = true }
+            }
+        }
+        if !mut_match { mut_ok = false }
+    }
+    for p in preds.clone() {
+        if !verify_prediction_seal(p) { mut_ok = false }
+    }
+    (mut_ok, exps.len(), views.len(), commits.len(), preds.len())
+}
+
+// ── CLI helpers (called from main.blood) ────────────────────────────────────
+
+fn now_ms() -> u64 needs { std.sys.Clock } {
+    let wall = std.sys.Clock.wall()
+    let ns = wall.ns
+    if ns < 0i64 { return 0u64 }
+    (ns / 1_000_000i64).to_u64()
+}
+
+pub fn new_salt() -> str needs { std.sys.Random } {
+    let raw = try { std.sys.Random.bytes(32u64)? } catch { _ => return "".clone() }
+    std.enc.hex_str(raw.view_of())
+}
+
+/// One spoken line from a host becomes a block-stamped memory. Reads the local
+/// block cache only (never the network) so the show loop cannot stall on it.
+pub fn remember_reply(speaker_id: str, handle: str, comment: str, text: str, kind: str) -> bool needs { std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    let tip_ref = tip()
+    if tip_ref.height == 0u64 { return false }
+    let salt = new_salt()
+    let ms = now_ms()
+    append_turn(speaker_id, handle, comment, text, kind, tip_ref, salt, ms)
+}
+
+// ── CLI entry points (main.blood: `blood-live sifta-…`) ─────────────────────
+
+/// `sifta-tip` — ask the free time server for the current block and print it.
+pub fn cli_tip() -> u8 needs { std.sys.Fs, http.Client, std.sys.Stdio } {
+    let fresh = refresh_cache()
+    let now = tip()
+    let msg = if fresh is .Some(b) {
+        "sifta: time server answered — ${describe_ref(b.clone())}\n".clone()
+    } else if now.height > 0u64 {
+        "sifta: time server unreachable — last cached ${describe_ref(now.clone())}\n".clone()
+    } else {
+        "sifta: no block time yet (time server unreachable and no cache)\n".clone()
+    }
+    std.sys.Stdio.write_out(msg) catch { _ => () }
+    if now.height == 0u64 { 1u8 } else { 0u8 }
+}
+
+/// `sifta-demo` — write one real example row at the live tip and print the three
+/// local table rows plus the chain hash, so anyone can audit the format.
+pub fn cli_demo() -> u8 needs { std.sys.Fs, http.Client, std.sys.Stdio, std.sys.Random, std.sys.Clock } {
+    let _ = refresh_cache()
+    let now = tip()
+    if now.height == 0u64 {
+        std.sys.Stdio.write_out("sifta-demo: no block time (offline and no cache) — nothing invented, nothing written\n") catch { _ => () }
+        return 1u8
+    }
+    let salt = new_salt()
+    if salt.len() < 32u64 {
+        std.sys.Stdio.write_out("sifta-demo: no random source for a salt — refusing to write an unsalted commitment\n") catch { _ => () }
+        return 1u8
+    }
+    let ms = now_ms()
+    let said = "Today the Blood Live cast started keeping its memories at Bitcoin block height: every line spoken on air is written to the local SIFTA tables, stamped with that block's hash, and sealed with a salted commitment. No private words go on-chain.".clone()
+    let ok = append_turn("BISHOP".clone(), "IOAN".clone(), "SIFTA goes live on the station".clone(), said.clone(), "owner".clone(), now.clone(), salt.clone(), ms)
+    if !ok {
+        std.sys.Stdio.write_out("sifta-demo: write failed\n") catch { _ => () }
+        return 1u8
+    }
+    let exps = load_experiences()
+    let views = load_views()
+    let commits = load_commitments()
+    let last_e = exps[exps.len() - 1u64]
+    let last_v = views[views.len() - 1u64]
+    let last_c = commits[commits.len() - 1u64]
+    let chain_ok = verify_chain(exps.clone())
+    let out = "sifta-demo: example row written at ${describe_ref(now.clone())}\n  experience: ${encode_experience(last_e.clone())}\n  view:       ${encode_view(last_v.clone())}\n  commitment: ${encode_commitment(last_c.clone())}\n  chain hash: ${experience_hash(last_e.clone())}\n  chain ok:   ${chain_ok}\n"
+    std.sys.Stdio.write_out(out) catch { _ => () }
+    0u8
+}
+
+/// `sifta-recall <entity> [limit]` — what one host would recall right now.
+pub fn cli_recall(entity: str, limit: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let block = if limit == 0u64 { 10u64 } else { limit }
+    let p = prompt_for(entity.clone(), block)
+    if p.len() == 0u64 {
+        std.sys.Stdio.write_out("sifta-recall: nothing remembered yet for ${entity} (no block time, no memories)\n") catch { _ => () }
+        return 0u8
+    }
+    std.sys.Stdio.write_out("${p.trim()}\n") catch { _ => () }
+    0u8
+}
+
+/// `sifta-verify` — audit chain, views, commitments and prediction seals.
+pub fn cli_verify() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let (ok, ne, nv, nc, np) = verify_all()
+    let status = if ok { "OK".clone() } else { "BROKEN".clone() }
+    std.sys.Stdio.write_out("sifta-verify: ${status} — ${ne} experiences, ${nv} views, ${nc} commitments, ${np} predictions\n") catch { _ => () }
+    if ok { 0u8 } else { 1u8 }
+}
+
+/// `sifta-anchor` — send every still-local commitment to the free OTS calendar
+/// as one batch proof (sifta/receipts/batch-<n>.ots).
+pub fn cli_anchor() -> u8 needs { std.sys.Fs, http.Client, std.sys.Stdio } {
+    let n = anchor_pending()
+    if n == 0u64 {
+        std.sys.Stdio.write_out("sifta-anchor: nothing new anchored (no local commitments, or the calendar was unreachable)\n") catch { _ => () }
+        return 0u8
+    }
+    std.sys.Stdio.write_out("sifta-anchor: ${n} commitment(s) submitted to the OpenTimestamps calendar — proof in ${RECEIPTS_DIR}/\n") catch { _ => () }
+    0u8
+}
+
+/// `sifta-predict <entity> <target_height> <text…>` — seal a claim about a future height.
+pub fn cli_predict(entity: str, target_height: u64, text: str) -> u8 needs { std.sys.Fs, http.Client, std.sys.Stdio, std.sys.Random } {
+    let _ = refresh_cache()
+    let now = tip()
+    if now.height == 0u64 {
+        std.sys.Stdio.write_out("sifta-predict: no block time — cannot seal a future height\n") catch { _ => () }
+        return 1u8
+    }
+    let salt = new_salt()
+    let sealed = seal_prediction(entity.clone(), target_height, text.clone(), now.clone(), salt.clone())
+    if sealed is .Some(p) {
+        std.sys.Stdio.write_out("sifta-predict: sealed ${p.prediction_id} by ${p.entity_id} at height ${p.sealed_height}, opens at height ${p.target_height}\n  seal: ${p.seal_hash}\n") catch { _ => () }
+        return 0u8
+    }
+    std.sys.Stdio.write_out("sifta-predict: target height must be in the future of the current tip (${now.height}) and the text and salt must be present\n") catch { _ => () }
+    1u8
+}
+
+/// `sifta-reveal <prediction_id>` — open an envelope once its target height has arrived.
+pub fn cli_reveal(prediction_id: str) -> u8 needs { std.sys.Fs, http.Client, std.sys.Stdio } {
+    let _ = refresh_cache()
+    let now = tip()
+    let opened = reveal_prediction(prediction_id.clone(), now.height)
+    if opened is .Some(p) {
+        let seal_ok = verify_prediction_seal(p.clone())
+        std.sys.Stdio.write_out("sifta-reveal: ${p.prediction_id} by ${p.entity_id} — sealed at height ${p.sealed_height}, opened at height ${p.revealed_height}\n  prophecy: ${p.text}\n  seal ok: ${seal_ok}\n") catch { _ => () }
+        return 0u8
+    }
+    std.sys.Stdio.write_out("sifta-reveal: not due yet, unknown, or already opened (tip ${now.height})\n") catch { _ => () }
+    1u8
+}
+
+/// `sifta-judge <prediction_id> <hit|miss>` — record whether a revealed call came true.
+pub fn cli_judge(prediction_id: str, verdict: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let ok = judge_prediction(prediction_id.clone(), verdict.clone())
+    if ok {
+        std.sys.Stdio.write_out("sifta-judge: ${prediction_id} → ${verdict}\n") catch { _ => () }
+        return 0u8
+    }
+    std.sys.Stdio.write_out("sifta-judge: unknown prediction, not revealed yet, or verdict not hit/miss\n") catch { _ => () }
+    1u8
+}
